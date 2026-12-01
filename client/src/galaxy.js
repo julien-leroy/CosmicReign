@@ -1,0 +1,380 @@
+// ===== Carte galactique (Three.js) : disque spiral en relief, nébuleuses, niveaux de détail =====
+import {PT, STARS, ZT} from './data.js';
+import {st, F, P, SY, Z, majors, owned, range, bus, esc, rnd, clamp} from './state.js';
+import {fleetPos, atWar} from './sim.js';
+
+const THREE = window.THREE;
+export const GX = {visible: true, sel: null, target: null, hover: null};
+let R = null;
+const gauss = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(6.283 * v); };
+const armAngle = (arm, r) => arm * Math.PI / 2 + r * .0105;
+
+function radialTex(stops, size = 64) {
+  const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d'), h = size / 2;
+  const gr = g.createRadialGradient(h, h, 0, h, h, h); stops.forEach(([o, a]) => gr.addColorStop(o, `rgba(255,255,255,${a})`));
+  g.fillStyle = gr; g.fillRect(0, 0, size, size); return new THREE.CanvasTexture(c);
+}
+function ringTex() {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  g.strokeStyle = '#fff'; g.lineWidth = 4; g.beginPath(); g.arc(32, 32, 25, 0, 6.283); g.stroke();
+  g.globalAlpha = .35; g.lineWidth = 9; g.beginPath(); g.arc(32, 32, 25, 0, 6.283); g.stroke(); return new THREE.CanvasTexture(c);
+}
+function cloudTex(seed, n = 30, soft = .2) {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  let s = seed; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < n; i++) {
+    const a = r() * 6.283, d = Math.pow(r(), .7) * 70, x = 128 + Math.cos(a) * d, y = 128 + Math.sin(a) * d * .8, rad = 20 + r() * 70;
+    const gr = g.createRadialGradient(x, y, 0, x, y, rad); gr.addColorStop(0, `rgba(255,255,255,${soft})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+  }
+  // fondu circulaire pour éviter les bords carrés
+  g.globalCompositeOperation = 'destination-in';
+  const m = g.createRadialGradient(128, 128, 60, 128, 128, 128); m.addColorStop(0, 'rgba(0,0,0,1)'); m.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = m; g.fillRect(0, 0, 256, 256);
+  return new THREE.CanvasTexture(c);
+}
+// points scintillants à taille variable
+function twinkleMat(map, additive = true) {
+  return new THREE.ShaderMaterial({
+    uniforms: {map: {value: map}, scale: {value: innerHeight * .5}, time: {value: 0}},
+    vertexShader: 'attribute float size; attribute float phase; attribute vec3 acol; varying vec3 vC; varying float vA; uniform float scale; uniform float time; void main(){ vC=acol; vA=.72+.28*sin(time*(.6+phase*.9)+phase*31.0); vec4 mv=modelViewMatrix*vec4(position,1.0); gl_PointSize=clamp(size*scale/-mv.z,1.2,120.0); gl_Position=projectionMatrix*mv; }',
+    fragmentShader: 'uniform sampler2D map; varying vec3 vC; varying float vA; void main(){ vec4 t=texture2D(map,gl_PointCoord); gl_FragColor=vec4(vC*t.a*vA,t.a*vA); }',
+    transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending
+  });
+}
+function pointsGeo(pos, col, size, phase) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('acol', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('size', new THREE.Float32BufferAttribute(size, 1)); g.setAttribute('phase', new THREE.Float32BufferAttribute(phase, 1));
+  return g;
+}
+
+export function initGalaxy(canvas) {
+  const renderer = new THREE.WebGLRenderer({canvas, antialias: true});
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x020309);
+  const cam = new THREE.PerspectiveCamera(48, 1, .5, 9000); cam.position.set(0, 330, 640);
+  const ctl = new THREE.OrbitControls(cam, canvas);
+  Object.assign(ctl, {enableDamping: true, dampingFactor: .07, maxPolarAngle: 1.48, minDistance: 10, maxDistance: 1500, screenSpacePanning: false, rotateSpeed: .5, zoomSpeed: 1.1});
+  const glow = radialTex([[0, 1], [.15, .7], [.4, .18], [1, 0]]);
+  const soft = radialTex([[0, .9], [.3, .35], [1, 0]]);
+  R = {renderer, scene, cam, ctl, glow, soft, ring: ringTex(), clouds: [cloudTex(7), cloudTex(91, 40, .16), cloudTex(1234, 22, .26)], detail: new Map(), fleets: new Map(), v: new THREE.Vector3(), focus: null, fx: [], mats: []};
+  R.cloud = R.clouds[0];
+  // --- ciel lointain : étoiles, nébuleuses de fond, galaxies lointaines ---
+  {
+    const n = 4000, pos = [], col = [], size = [], ph = [];
+    for (let i = 0; i < n; i++) {
+      const u = rnd(-1, 1), th = rnd(0, 6.283), s = Math.sqrt(1 - u * u), r = 4200;
+      pos.push(Math.cos(th) * s * r, u * r, Math.sin(th) * s * r);
+      const c = new THREE.Color().setHSL(rnd(.55, .7), rnd(.1, .5), rnd(.55, .9)); col.push(c.r, c.g, c.b);
+      size.push(Math.random() < .03 ? rnd(30, 60) : rnd(8, 22)); ph.push(Math.random());
+    }
+    const m = twinkleMat(glow); R.mats.push(m); scene.add(new THREE.Points(pointsGeo(pos, col, size, ph), m));
+    const far = [['#2a1a5e', .5], ['#123a5e', .45], ['#5e1a3a', .35], ['#1a4a4a', .3]];
+    for (let i = 0; i < 14; i++) {
+      const [c, o] = far[i % far.length], sp = new THREE.Sprite(new THREE.SpriteMaterial({map: R.clouds[i % 3], color: c, transparent: true, opacity: o, depthWrite: false, blending: THREE.AdditiveBlending}));
+      const u = rnd(-.6, .6), th = rnd(0, 6.283), s = Math.sqrt(1 - u * u); sp.position.set(Math.cos(th) * s * 3800, u * 3800, Math.sin(th) * s * 3800);
+      const k = rnd(1400, 2600); sp.scale.set(k, k * rnd(.5, 1), 1); sp.material.rotation = rnd(0, 6); scene.add(sp);
+    }
+    for (let i = 0; i < 6; i++) { // galaxies lointaines
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: soft, color: pick2(['#c8b8ff', '#ffd8b0', '#b0d8ff']), transparent: true, opacity: .5, depthWrite: false, blending: THREE.AdditiveBlending}));
+      const u = rnd(-.8, .8), th = rnd(0, 6.283), s = Math.sqrt(1 - u * u); sp.position.set(Math.cos(th) * s * 3500, u * 3500, Math.sin(th) * s * 3500);
+      sp.scale.set(rnd(60, 120), rnd(18, 40), 1); sp.material.rotation = rnd(0, 3); scene.add(sp);
+    }
+  }
+  // --- le disque galactique ---
+  {
+    const pos = [], col = [], size = [], ph = [];
+    const warm = new THREE.Color('#ffd7a0'), white = new THREE.Color('#e8eeff'), blue = new THREE.Color('#9ec2ff'), pink = new THREE.Color('#ff86c2'), dim = new THREE.Color('#6a74b8');
+    const push = (x, y, z, c, s) => { pos.push(x, y, z); col.push(c.r, c.g, c.b); size.push(s); ph.push(Math.random()); };
+    for (let i = 0; i < 30000; i++) { // bras
+      const arm = i % 4, r = Math.pow(Math.random(), .8) * 470 + 20, a = armAngle(arm, r) + gauss() * .16 * (1.25 - r / 600);
+      const th = 1 - r / 560, x = Math.cos(a) * r + gauss() * 7, z = Math.sin(a) * r + gauss() * 7, y = gauss() * (4 + 10 * th);
+      const c = r < 90 ? warm.clone().lerp(white, r / 90) : Math.random() < .04 ? pink : Math.random() < .55 ? blue : white;
+      push(x, y, z, c.clone().multiplyScalar(rnd(.35, .9)), Math.random() < .02 ? rnd(9, 14) : rnd(2.5, 6));
+    }
+    for (let i = 0; i < 9000; i++) { // bulbe central épais
+      const r = Math.abs(gauss()) * 62, a = rnd(0, 6.283), y = gauss() * 26 * Math.max(.15, 1 - r / 130);
+      push(Math.cos(a) * r, y, Math.sin(a) * r, warm.clone().multiplyScalar(rnd(.5, 1)), rnd(2.5, 7));
+    }
+    for (let i = 0; i < 9000; i++) { // champ diffus
+      const r = Math.sqrt(Math.random()) * 540, a = rnd(0, 6.283);
+      push(Math.cos(a) * r, gauss() * 12, Math.sin(a) * r, dim.clone().multiplyScalar(rnd(.25, .6)), rnd(2, 4.5));
+    }
+    const m = twinkleMat(glow); R.mats.push(m); const pts = new THREE.Points(pointsGeo(pos, col, size, ph), m); pts.renderOrder = 0; scene.add(pts);
+  }
+  // nébuleuses colorées le long des bras + couloirs de poussière sombres
+  {
+    const pal = ['#ff4fa0', '#4f7dff', '#36d6c8', '#8f5cff', '#ff9a4a', '#5fb8ff'];
+    for (let i = 0; i < 170; i++) {
+      const arm = i % 4, r = rnd(60, 470), a = armAngle(arm, r) + rnd(-.1, .14);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: R.clouds[i % 3], color: pal[(i * 7 + arm) % pal.length], transparent: true, opacity: rnd(.05, .15), depthWrite: false, blending: THREE.AdditiveBlending}));
+      const k = rnd(35, 120); sp.scale.set(k, k * rnd(.55, .9), 1); sp.material.rotation = rnd(0, 6.28);
+      sp.position.set(Math.cos(a) * r, gauss() * 5, Math.sin(a) * r); sp.renderOrder = 1; scene.add(sp);
+    }
+    for (let i = 0; i < 150; i++) {
+      const arm = i % 4, r = rnd(70, 440), a = armAngle(arm, r) - rnd(.12, .22);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: R.clouds[(i + 1) % 3], color: '#000000', transparent: true, opacity: rnd(.35, .6), depthWrite: false}));
+      const k = rnd(30, 80); sp.scale.set(k, k * rnd(.4, .7), 1); sp.material.rotation = rnd(0, 6.28);
+      sp.position.set(Math.cos(a) * r, gauss() * 2, Math.sin(a) * r); sp.renderOrder = 2; scene.add(sp);
+    }
+    for (const [s, o, c] of [[420, .32, '#ffb070'], [210, .55, '#ffcf99'], [80, .9, '#fff4e0']]) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: glow, color: c, transparent: true, opacity: o, depthWrite: false, blending: THREE.AdditiveBlending}));
+      sp.scale.set(s, s, 1); sp.renderOrder = 3; scene.add(sp);
+    }
+  }
+  R.world = new THREE.Group(); scene.add(R.world);
+  scene.add(new THREE.AmbientLight(0x8090b0, .45)); const dl = new THREE.DirectionalLight(0xffffff, .9); dl.position.set(.6, 1, .8); cam.add(dl); scene.add(cam);
+  R.terr = new THREE.Group(); scene.add(R.terr);
+  R.fleetG = new THREE.Group(); scene.add(R.fleetG);
+  R.detailG = new THREE.Group(); scene.add(R.detailG);
+  const ringMat = c => new THREE.MeshBasicMaterial({color: c, transparent: true, opacity: .85, side: THREE.DoubleSide, depthWrite: false});
+  R.selRing = new THREE.Mesh(new THREE.RingGeometry(9, 10, 64).rotateX(-Math.PI / 2), ringMat(0xffffff)); R.selRing.visible = false; scene.add(R.selRing);
+  R.rangeRing = new THREE.Mesh(new THREE.RingGeometry(.985, 1, 180).rotateX(-Math.PI / 2), ringMat(0x3ad1ff)); R.rangeRing.visible = false; scene.add(R.rangeRing);
+  R.rangeFill = new THREE.Mesh(new THREE.CircleGeometry(1, 90).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({color: 0x3ad1ff, transparent: true, opacity: .05, depthWrite: false})); R.rangeFill.visible = false; scene.add(R.rangeFill);
+  R.pathGeo = new THREE.BufferGeometry();
+  R.paths = new THREE.LineSegments(R.pathGeo, new THREE.LineBasicMaterial({vertexColors: true, transparent: true, opacity: .8})); scene.add(R.paths);
+  R.prevGeo = new THREE.BufferGeometry();
+  R.preview = new THREE.Line(R.prevGeo, new THREE.LineDashedMaterial({color: 0xffffff, dashSize: 4, gapSize: 3})); R.preview.visible = false; scene.add(R.preview);
+  const resize = () => { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); for (const m of R.mats) m.uniforms.scale.value = h * .5 * renderer.getPixelRatio(); };
+  addEventListener('resize', resize); resize(); R.resize = resize;
+  // pointeur
+  let down = null;
+  canvas.addEventListener('pointerdown', e => { down = {x: e.clientX, y: e.clientY, b: e.button}; });
+  canvas.addEventListener('pointermove', e => { GX.mouse = {x: e.clientX, y: e.clientY}; const h = pickAt(e.clientX, e.clientY); GX.hover = h; canvas.style.cursor = h ? 'pointer' : ''; bus.emit('hover', h, e.clientX, e.clientY); });
+  canvas.addEventListener('pointerleave', () => { GX.hover = null; bus.emit('hover', null); });
+  canvas.addEventListener('pointerup', e => {
+    if (!down) return; const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), b = down.b; down = null;
+    if (moved > 6) return;
+    if (b === 2) { bus.emit('rclick'); return; }
+    if (b === 0) bus.emit('pick', pickAt(e.clientX, e.clientY));
+  });
+  canvas.addEventListener('dblclick', e => { const h = pickAt(e.clientX, e.clientY); if (h) bus.emit('dpick', h); });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+}
+const pick2 = a => a[Math.floor(Math.random() * a.length)];
+
+export function buildGalaxy() {
+  const G = st.G, W = R.world;
+  while (W.children.length) { const c = W.children.pop(); c.geometry && c.geometry.dispose(); }
+  // systèmes : cœur brillant + halo coloré
+  const pos = [], col = [], size = [], ph = [], hpos = [], hcol = [], hsize = [], hph = [];
+  for (const s of G.systems) {
+    const st_ = STARS[s.star], c = new THREE.Color(st_.c);
+    pos.push(s.x, s.y, s.z); col.push(c.r, c.g, c.b); size.push(14 * st_.s); ph.push(Math.random());
+    hpos.push(s.x, s.y, s.z); const hc = c.clone().multiplyScalar(.55); hcol.push(hc.r, hc.g, hc.b); hsize.push(46 * st_.s); hph.push(Math.random());
+  }
+  R.starMat = twinkleMat(R.glow); R.mats.push(R.starMat);
+  const halo = twinkleMat(R.soft); R.mats.push(halo);
+  const hp = new THREE.Points(pointsGeo(hpos, hcol, hsize, hph), halo); hp.renderOrder = 4; W.add(hp);
+  const sp = new THREE.Points(pointsGeo(pos, col, size, ph), R.starMat); sp.renderOrder = 5; W.add(sp);
+  // tiges verticales dégradées (relief 2.5D) et pied sur le plan
+  const stem = [], sc = [], foot = [], fc = [], fs = [], fp = [];
+  for (const s of G.systems) {
+    const c = new THREE.Color(STARS[s.star].c).multiplyScalar(.45);
+    stem.push(s.x, s.y, s.z, s.x, -4, s.z); sc.push(c.r, c.g, c.b, 0, 0, 0);
+    foot.push(s.x, -4, s.z); fc.push(c.r, c.g, c.b); fs.push(4); fp.push(0);
+  }
+  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(stem, 3)); sg.setAttribute('color', new THREE.Float32BufferAttribute(sc, 3));
+  W.add(new THREE.LineSegments(sg, new THREE.LineBasicMaterial({vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false})));
+  const fm = twinkleMat(R.ring); R.mats.push(fm); W.add(new THREE.Points(pointsGeo(foot, fc, fs, fp), fm));
+  // zones PvE : plusieurs nuages qui tournent en sens contraire + cœur lumineux
+  R.zones = G.zones.map(z => {
+    const g = new THREE.Group(), col = ZT[z.tier - 1].col, layers = [];
+    for (let i = 0; i < 3; i++) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({map: R.clouds[i], color: col, transparent: true, opacity: .55, depthWrite: false, blending: THREE.AdditiveBlending}));
+      const k = (16 + z.tier * 5) * (1 - i * .18); s.scale.set(k, k, 1); s.material.rotation = i * 2; g.add(s); layers.push(s);
+    }
+    const core = new THREE.Sprite(new THREE.SpriteMaterial({map: R.glow, color: col, transparent: true, opacity: .9, depthWrite: false, blending: THREE.AdditiveBlending}));
+    core.scale.set(4 + z.tier, 4 + z.tier, 1); g.add(core); layers.push(core);
+    g.position.set(z.x, z.y, z.z); W.add(g); return {g, layers};
+  });
+  R.resize(); G.dirty = true;
+}
+
+function refreshOwnership() {
+  const G = st.G; G.dirty = false;
+  // anneaux de propriétaires
+  if (R.own) { R.world.remove(R.own); R.own.geometry.dispose(); }
+  const list = G.systems.filter(s => s.owner);
+  const pos = [], col = [], size = [], ph = [];
+  list.forEach(s => { pos.push(s.x, s.y, s.z); const c = new THREE.Color(F(s.owner).color); col.push(c.r, c.g, c.b); size.push(s.owner === 'me' ? 22 : 16); ph.push(5); });
+  const g = pointsGeo(pos, col, size, ph);
+  if (!R.ownMat) { R.ownMat = twinkleMat(R.ring, false); R.mats.push(R.ownMat); R.resize(); }
+  R.own = new THREE.Points(g, R.ownMat); R.world.add(R.own);
+  buildTerritory();
+  for (const [id, d] of R.detail) { R.detailG.remove(d.g); } R.detail.clear();
+}
+function buildTerritory() {
+  const G = st.G, T = R.terr;
+  while (T.children.length) { const c = T.children.pop(); c.geometry.dispose(); c.material.dispose(); }
+  const n = G.systems.length, pts = G.systems.map(s => [s.x, s.z]);
+  for (let k = 0; k < 64; k++) { const a = k / 64 * Math.PI * 2; pts.push([Math.cos(a) * 480, Math.sin(a) * 480]); }
+  const del = window.d3.Delaunay.from(pts), vor = del.voronoi([-560, -560, 560, 560]);
+  const lines = {}, fills = {};
+  for (let i = 0; i < n; i++) {
+    const s = G.systems[i]; if (!s.owner) continue;
+    const poly = vor.cellPolygon(i); if (!poly) continue;
+    // on limite la cellule à un rayon autour de l'étoile (frontières plus organiques)
+    const cl = poly.map(([x, z]) => { const dx = x - s.x, dz = z - s.z, d = Math.hypot(dx, dz), m = 42; return d > m ? [s.x + dx / d * m, s.z + dz / d * m] : [x, z]; });
+    const shape = new THREE.Shape(cl.slice(0, -1).map(([x, z]) => new THREE.Vector2(x, -z)));
+    const gg = new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2); gg.translate(0, -4.5, 0);
+    (fills[s.owner] = fills[s.owner] || []).push(gg);
+    const nbs = [...del.neighbors(i)];
+    for (let k = 0; k < cl.length - 1; k++) {
+      const p = cl[k], q = cl[k + 1], mx = (p[0] + q[0]) / 2, mz = (p[1] + q[1]) / 2, di = Math.hypot(mx - s.x, mz - s.z);
+      let j = -1, bd = Infinity;
+      for (const c of nbs) { const e = Math.abs(Math.hypot(mx - pts[c][0], mz - pts[c][1]) - di); if (e < bd) { bd = e; j = c; } }
+      const oj = j >= 0 && j < n && bd < 1 ? G.systems[j].owner : null;
+      if (oj === s.owner) continue;
+      const arr = lines[s.owner] = lines[s.owner] || [];
+      const P1 = [p[0] + (s.x - p[0]) * .04, p[1] + (s.z - p[1]) * .04], Q1 = [q[0] + (s.x - q[0]) * .04, q[1] + (s.z - q[1]) * .04];
+      arr.push(P1[0], -4.4, P1[1], Q1[0], -4.4, Q1[1]);
+    }
+  }
+  for (const fid in fills) {
+    for (const gg of fills[fid]) T.add(new THREE.Mesh(gg, new THREE.MeshBasicMaterial({color: F(fid).color, transparent: true, opacity: fid === 'me' ? .1 : .065, depthWrite: false, side: THREE.DoubleSide})));
+  }
+  for (const fid in lines) {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(lines[fid], 3));
+    T.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({color: F(fid).color, transparent: true, opacity: .75, blending: THREE.AdditiveBlending, depthWrite: false})));
+  }
+}
+
+// ---------- niveau de détail : systèmes planétaires ----------
+const planetR = p => .45 + p.size * .17 + (p.type === 'gaz' ? .45 : 0);
+const orbitR = i => 4.2 + i * 3.1;
+function detailFor(s) {
+  const g = new THREE.Group(); const planets = [];
+  for (const pid of s.planets) {
+    const p = P(pid), r = orbitR(p.orb);
+    const pts = []; for (let k = 0; k <= 64; k++) { const a = k / 64 * 6.283; pts.push(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r)); }
+    g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color: 0x6a7ab8, transparent: true, opacity: .28})));
+    const m = new THREE.Mesh(new THREE.SphereGeometry(planetR(p), 20, 14), new THREE.MeshLambertMaterial({color: PT[p.type].col[1], emissive: new THREE.Color(PT[p.type].col[0]).multiplyScalar(.25)}));
+    g.add(m);
+    let ring = null;
+    if (p.owner) { ring = new THREE.Mesh(new THREE.RingGeometry(planetR(p) + .45, planetR(p) + .75, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({color: F(p.owner).color, side: THREE.DoubleSide, transparent: true})); g.add(ring); }
+    planets.push({p, m, ring, r});
+  }
+  const sun = new THREE.Sprite(new THREE.SpriteMaterial({map: R.glow, color: STARS[s.star].c, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending}));
+  sun.scale.set(5 * STARS[s.star].s, 5 * STARS[s.star].s, 1); g.add(sun);
+  g.position.set(s.x, s.y, s.z);
+  return {g, planets};
+}
+function updateDetail(t) {
+  const G = st.G, camD = R.cam.position.distanceTo(R.ctl.target), want = new Set();
+  if (camD < 190) for (const s of G.systems) { const dx = s.x - R.ctl.target.x, dz = s.z - R.ctl.target.z; if (dx * dx + dz * dz < 150 * 150) want.add(s.id); }
+  for (const [id, d] of R.detail) if (!want.has(id)) { R.detailG.remove(d.g); d.g.traverse(o => { o.geometry && o.geometry.dispose(); o.material && o.material.dispose(); }); R.detail.delete(id); }
+  for (const id of want) if (!R.detail.has(id)) { const d = detailFor(SY(id)); R.detailG.add(d.g); R.detail.set(id, d); }
+  const k = camD < 190 ? clamp((190 - camD) / 60, 0, 1) : 0;
+  for (const [, d] of R.detail) for (const q of d.planets) {
+    const a = q.p.ang + t * .02 / (q.p.orb + 1); q.m.position.set(Math.cos(a) * q.r, 0, Math.sin(a) * q.r);
+    if (q.ring) q.ring.position.copy(q.m.position);
+    q.m.material.opacity = k; q.m.material.transparent = k < 1;
+  }
+  R.detailK = k;
+}
+
+// ---------- picking en espace écran ----------
+function scr(x, y, z) { R.v.set(x, y, z).project(R.cam); if (R.v.z > 1) return null; return {x: (R.v.x + 1) / 2 * innerWidth, y: (1 - R.v.y) / 2 * innerHeight}; }
+export function pickAt(x, y) {
+  if (!R || !st.G) return null;
+  let best = null, bd = 1e9;
+  if (R.detailK > .3) for (const [sid, d] of R.detail) for (const q of d.planets) {
+    const w = q.m.getWorldPosition(new THREE.Vector3()), s = scr(w.x, w.y, w.z); if (!s) continue;
+    const dd = Math.hypot(s.x - x, s.y - y); if (dd < 14 && dd < bd) { bd = dd; best = {k: 'p', id: q.p.id}; }
+  }
+  if (best) return best;
+  for (const s of st.G.systems) { const p = scr(s.x, s.y, s.z); if (!p) continue; const dd = Math.hypot(p.x - x, p.y - y); if (dd < 16 && dd < bd) { bd = dd; best = {k: 's', id: s.id}; } }
+  for (const z of st.G.zones) { const p = scr(z.x, z.y, z.z); if (!p) continue; const dd = Math.hypot(p.x - x, p.y - y); if (dd < 22 && dd < bd) { bd = dd; best = {k: 'z', id: z.id}; } }
+  return best;
+}
+export function objPos(o) { return o.k === 'z' ? Z(o.id) : o.k === 's' ? SY(o.id) : SY(P(o.id).sys); }
+export function focusOn(o, dist) {
+  const p = objPos(o); const off = R.cam.position.clone().sub(R.ctl.target);
+  const d = dist || off.length(); off.setLength(d);
+  R.focus = {t: new THREE.Vector3(p.x, 0, p.z), off};
+}
+export function camDist() { return R ? R.cam.position.distanceTo(R.ctl.target) : 0; }
+
+// ---------- étiquettes ----------
+let pool = [];
+function labels() {
+  const G = st.G, box = document.getElementById('labels'), camD = R.cam.position.distanceTo(R.ctl.target), tg = R.ctl.target;
+  if (!pool.length) for (let i = 0; i < 150; i++) { const d = document.createElement('div'); d.className = 'lbl'; d.innerHTML = '<i></i><span></span>'; box.appendChild(d); pool.push(d); }
+  const req = [];
+  for (const s of G.systems) {
+    const near = Math.hypot(s.x - tg.x, s.z - tg.z);
+    let pr = 0;
+    if (s.owner === 'me') pr = 4; else if (s.owner && camD < 900) pr = 2.5; else if (camD < 420 && near < camD * .9) pr = 1;
+    if (GX.sel && GX.sel.k === 's' && GX.sel.id === s.id) pr = 6;
+    if (pr && !(R.detailK > .6 && near < 150)) req.push({x: s.x, y: s.y, z: s.z, t: s.name, c: s.owner ? F(s.owner).color : null, pr, cls: s.owner === 'me' ? 'me' : ''});
+  }
+  if (GX.cands) for (const pid of GX.cands) { const s = SY(P(pid).sys); req.push({x: s.x, y: s.y, z: s.z, t: '◆ ' + P(pid).name, c: '#ffffff', pr: 9, cls: 'cand'}); }
+  for (const z of G.zones) if (camD < 1000) req.push({x: z.x, y: z.y, z: z.z, t: `${z.name} · ${'★'.repeat(z.tier)}`, c: ZT[z.tier - 1].col, pr: z.cd > G.t ? 1.5 : 2.6, cls: 'zone' + (z.cd > G.t ? ' cool' : '')});
+  if (R.detailK > .6) for (const [, d] of R.detail) for (const q of d.planets) { const w = q.m.getWorldPosition(new THREE.Vector3()); req.push({x: w.x, y: w.y, z: w.z, t: q.p.name, c: q.p.owner ? F(q.p.owner).color : null, pr: q.p.owner === 'me' ? 7 : 5, cls: 'pl'}); }
+  req.sort((a, b) => b.pr - a.pr);
+  const occ = new Set(); let i = 0;
+  for (const r of req) {
+    if (i >= pool.length) break;
+    const s = scr(r.x, r.y, r.z); if (!s || s.x < -50 || s.x > innerWidth + 50 || s.y < 0 || s.y > innerHeight) continue;
+    const key = Math.round(s.x / 90) + ':' + Math.round(s.y / 18); if (occ.has(key)) continue; occ.add(key);
+    const d = pool[i++]; d.style.display = 'flex'; d.style.transform = `translate(${(s.x + 9).toFixed(0)}px,${(s.y - 8).toFixed(0)}px)`;
+    if (d._t !== r.t) { d.lastChild.textContent = r.t; d._t = r.t; }
+    d.style.setProperty('--c', r.c || 'transparent'); d.className = 'lbl ' + r.cls;
+  }
+  for (; i < pool.length; i++) pool[i].style.display = 'none';
+}
+
+// ---------- flottes ----------
+const coneGeo = (() => { const g = new THREE.ConeGeometry(1.6, 4.6, 4); g.rotateX(Math.PI / 2); return g; })();
+function fleets() {
+  const G = st.G, seen = new Set(), segs = [], cols = [], tmp = new THREE.Vector3();
+  for (const fl of G.fleets) {
+    seen.add(fl.id);
+    let m = R.fleets.get(fl.id);
+    if (!m) { m = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({color: F(fl.owner).color})); R.fleetG.add(m); R.fleets.set(fl.id, m); }
+    const p = fleetPos(fl); m.position.set(p.x, p.y + 3, p.z); tmp.set(fl.ex, fl.ey + 3, fl.ez); if (tmp.distanceToSquared(m.position) > .01) m.lookAt(tmp);
+    const hostile = fl.owner !== 'me' && fl.tk === 'p' && P(fl.tid).owner === 'me' && fl.mis === 'atk';
+    if (fl.owner === 'me' || hostile) {
+      const c = new THREE.Color(hostile ? '#ff4d5a' : F('me').color);
+      segs.push(p.x, p.y + 3, p.z, fl.ex, fl.ey + 3, fl.ez); cols.push(c.r, c.g, c.b, c.r * .3, c.g * .3, c.b * .3);
+    }
+  }
+  for (const [id, m] of R.fleets) if (!seen.has(id)) { R.fleetG.remove(m); m.material.dispose(); R.fleets.delete(id); }
+  R.pathGeo.setAttribute('position', new THREE.Float32BufferAttribute(segs, 3));
+  R.pathGeo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+}
+export function fxAt(x, y, z, c) { R && R.fx.push({x, y, z, c, t: 0}); }
+
+export function renderGalaxy(dt) {
+  if (!R) return;
+  if (!st.G || !R.starMat) { for (const m of R.mats) m.uniforms.time.value = performance.now() / 1000; R.ctl.autoRotate = true; R.ctl.autoRotateSpeed = .25; R.ctl.update(); R.renderer.render(R.scene, R.cam); return; }
+  R.ctl.autoRotate = false;
+  const G = st.G, t = performance.now() / 1000;
+  if (G.dirty) refreshOwnership();
+  updateDetail(t); fleets();
+  for (const m of R.mats) m.uniforms.time.value = t;
+  G.zones.forEach((z, i) => { const Zr = R.zones[i], cool = z.cd > G.t; Zr.layers.forEach((s, k) => { s.material.opacity = (k === 3 ? .55 : .45) * (cool ? .3 : 1) * (k === 3 ? (.75 + .25 * Math.sin(t * 2 + i)) : 1); if (k < 3) s.material.rotation = t * (.04 + k * .03) * (k % 2 ? -1 : 1) + i; }); });
+  // sélection
+  if (GX.sel) { const p = objPos(GX.sel); R.selRing.visible = true; R.selRing.position.set(p.x, p.y, p.z); R.selRing.rotation.y = t * .5; const s = GX.sel.k === 'z' ? 2.2 : GX.sel.k === 'p' ? .5 : 1; R.selRing.scale.setScalar(s * (1 + Math.sin(t * 3) * .04)); } else R.selRing.visible = false;
+  // mode ciblage : portée
+  if (GX.target) {
+    const o = SY(P(GX.target.from).sys), rg = GX.target.mis === 'move' ? 0 : range(F('me'));
+    R.rangeRing.visible = R.rangeFill.visible = rg > 0;
+    R.rangeRing.position.set(o.x, -3, o.z); R.rangeRing.scale.setScalar(rg); R.rangeFill.position.set(o.x, -3.2, o.z); R.rangeFill.scale.setScalar(rg);
+    R.rangeRing.material.color.set(F('me').color); R.rangeFill.material.color.set(F('me').color);
+    if (GX.hover) { const p = objPos(GX.hover); R.prevGeo.setFromPoints([new THREE.Vector3(o.x, o.y + 2, o.z), new THREE.Vector3(p.x, p.y + 2, p.z)]); R.preview.computeLineDistances(); R.preview.visible = true; } else R.preview.visible = false;
+  } else { R.rangeRing.visible = R.rangeFill.visible = R.preview.visible = false; }
+  // effets de combat
+  for (let i = R.fx.length - 1; i >= 0; i--) {
+    const f = R.fx[i];
+    if (!f.m) { f.m = new THREE.Mesh(new THREE.RingGeometry(1, 1.8, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({color: f.c, transparent: true, side: THREE.DoubleSide})); f.m.position.set(f.x, f.y, f.z); R.scene.add(f.m); }
+    f.t += dt; const k = f.t / 1.4; f.m.scale.setScalar(1 + k * 14); f.m.material.opacity = Math.max(0, 1 - k);
+    if (k >= 1) { R.scene.remove(f.m); f.m.geometry.dispose(); f.m.material.dispose(); R.fx.splice(i, 1); }
+  }
+  if (R.focus) { const d = R.focus.t.clone().sub(R.ctl.target).multiplyScalar(.1); const o = R.cam.position.clone().sub(R.ctl.target); o.lerp(R.focus.off, .1); R.ctl.target.add(d); R.cam.position.copy(R.ctl.target).add(o); if (d.length() < .05 && o.distanceTo(R.focus.off) < .5) R.focus = null; }
+  R.ctl.update(); R.renderer.render(R.scene, R.cam); labels();
+}
+export function setGalaxyVisible(v) { GX.visible = v; document.getElementById('c').style.display = v ? 'block' : 'none'; document.getElementById('labels').style.display = v ? 'block' : 'none'; }
+export function screenOf(o) { const p = objPos(o); return scr(p.x, p.y, p.z); }

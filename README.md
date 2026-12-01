@@ -1,0 +1,133 @@
+# Cosmic Reign
+
+Jeu de stratégie spatiale **persistant**, dans le navigateur. On fait émerger une civilisation sur une planète, on l'exploite (sans la tuer), on colonise les étoiles voisines, on affronte des zones PvE de plus en plus dangereuses et on négocie (ou pas) avec les autres empires, humains ou IA.
+
+- **Site** : présentation, univers publics actifs, création d'univers publics ou privés, classement des civilisations et des joueurs.
+- **Univers partagés** : simulés en continu par le serveur, même quand personne n'est connecté.
+- **Mode solo** : la même partie, simulée dans le navigateur (c'est aussi la version publiée en artifact).
+
+## Le jeu en bref
+
+| Système | Contenu |
+| --- | --- |
+| Galaxie | 260 systèmes, ~850 planètes de 9 types, 4 bras spiraux en relief, niveaux de détail au zoom |
+| Planète | vue 3D de la colonie, 11 bâtiments à niveaux, main-d'œuvre, 11 projets uniques |
+| Écologie | gisements de métal et de cristaux qui s'épuisent, écosystème (charge contre capacité), effondrement, ruines, déménagement de la capitale |
+| Extraction manuelle | on clique sur les filons pour accélérer le début de partie, avec une endurance limitée et un coût écologique |
+| Recherche | 6 domaines, chacun plafonné par son bâtiment (propulsion, armement, biologie…) |
+| Flottes | 6 types de vaisseaux, portée et vitesse limitées par la technologie, colonisation, assauts, sondes |
+| PvE | 40 zones sur 5 paliers de danger (du bord vers le cœur), butin, technologies, 12 artefacts |
+| Diplomatie | guerre, paix, alliances, vassalité et tributs, rébellions, propositions entre joueurs |
+| IA | 8 empires qui se développent, colonisent, gèrent leur écologie et se font la guerre |
+| Débutants | protection de 36 h d'univers pour les nouveaux arrivants |
+
+## Lancer en local
+
+Prérequis : **Node.js 20 LTS** (18.18 minimum) et, si aucun binaire précompilé de `better-sqlite3` n'existe pour votre plateforme, `build-essential` et `python3`.
+
+```bash
+git clone https://github.com/julien-leroy/CosmicReign.git
+cd CosmicReign
+npm ci
+npm run build      # compile le site et le jeu dans dist/
+npm start          # http://localhost:3000
+```
+
+En développement (rechargement à chaud) :
+
+```bash
+npm run dev        # serveur API sur :3000 + Vite sur http://localhost:5173
+```
+
+Variables d'environnement du serveur :
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `PORT` | `3000` | port HTTP |
+| `HOST` | `0.0.0.0` | interface d'écoute (`127.0.0.1` derrière nginx) |
+| `DB_PATH` | `data/cosmicreign.sqlite` | base SQLite (univers, joueurs, sauvegardes solo) |
+| `MAX_UNIVERSES` | `30` | nombre maximum d'univers sur le serveur |
+
+## Déployer sur un serveur Debian
+
+```bash
+# 1. Node 20
+curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+sudo apt install -y nodejs build-essential python3
+
+# 2. Code et dépendances
+sudo useradd --system --home /opt/cosmicreign cosmicreign
+sudo git clone https://github.com/julien-leroy/CosmicReign.git /opt/cosmicreign
+cd /opt/cosmicreign && sudo npm ci && sudo npm run build
+sudo chown -R cosmicreign: /opt/cosmicreign
+
+# 3. Service systemd
+sudo cp deploy/cosmicreign.service /etc/systemd/system/
+sudo systemctl enable --now cosmicreign
+journalctl -u cosmicreign -f
+
+# 4. (optionnel) nginx en frontal
+sudo cp deploy/nginx.conf /etc/nginx/sites-available/cosmicreign
+sudo ln -s /etc/nginx/sites-available/cosmicreign /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Mettre à jour : `git pull && npm ci && npm run build && sudo systemctl restart cosmicreign`.
+
+Sauvegarder la base à chaud : `sqlite3 data/cosmicreign.sqlite ".backup 'cosmicreign-$(date +%F).sqlite'"`.
+
+## Architecture
+
+```
+client/
+  index.html        site de présentation (univers, création, classement)
+  play.html         le jeu
+  src/
+    data.js         données de jeu (bâtiments, technologies, vaisseaux, zones, artefacts)
+    state.js        état, formules, génération de l'univers, écologie
+    sim.js          simulation (économie, flottes, combats, PvE, IA, diplomatie) + dispatch des actions
+    galaxy.js       carte galactique Three.js (LOD, nébuleuses, frontières de Voronoï)
+    planet.js       vue 3D d'une planète et de sa colonie
+    ui.js           interface, infobulles, tutoriel
+    main.js         boucle de jeu, mode solo / en ligne
+    site.js         scripts du site
+    vendor.js       Three.js, OrbitControls, d3-delaunay
+server/
+  index.js          API HTTP + fichiers statiques
+  universes.js      univers partagés : simulation continue, instantanés, actions, classements
+  db.js             SQLite (better-sqlite3)
+scripts/build-artifact.mjs   version autonome (CDN, sans serveur)
+deploy/             service systemd et configuration nginx
+```
+
+**Un seul moteur.** `state.js` et `sim.js` tournent à l'identique dans le navigateur (solo) et sur le serveur (univers partagés). Le serveur fait autorité : il simule chaque univers une fois par seconde et le sauvegarde toutes les minutes. Le client envoie ses actions (`POST /api/u/:id/act`) ; il les applique aussi localement pour un retour immédiat. Il reçoit un instantané de l'univers toutes les 3 secondes, dans lequel son empire est renommé `me`, et prédit l'écoulement du temps entre deux instantanés.
+
+**Identité.** Chaque navigateur reçoit un jeton aléatoire (stocké en local). Pour retrouver sa partie sur un autre appareil, on ajoute `?code=<jeton>` à l'adresse du jeu ; le code est affiché dans l'onglet Empire.
+
+**Univers privés.** Ils ne sont pas listés : seul leur lien (`play.html?u=<id>`) permet d'entrer.
+
+### API
+
+| Méthode | Route | Rôle |
+| --- | --- | --- |
+| GET | `/api/universes` | univers publics et leurs statistiques |
+| POST | `/api/universes` | créer un univers `{name, speed: 1/3/10, priv, creator}` |
+| GET | `/api/universes/:id` | informations et top 10 d'un univers |
+| GET | `/api/leaderboard` | meilleures civilisations et meilleurs joueurs (univers publics) |
+| GET | `/api/u/:id/state?token=` | instantané de l'univers pour un joueur |
+| POST | `/api/u/:id/join` | rejoindre `{token, pid, name, color, doc, pseudo}` |
+| POST | `/api/u/:id/act` | action `{token, type, a}` |
+| GET/POST | `/api/save/:code` | sauvegarde d'une partie solo |
+
+## Version artifact (solo, sans serveur)
+
+```bash
+npm run build:artifact   # génère artifact/ (Three.js et d3 chargés depuis un CDN)
+```
+
+## Feuille de route
+
+- Instantanés différentiels ou WebSocket (socket.io) au lieu de l'instantané complet toutes les 3 s.
+- Comptes joueurs (aujourd'hui : jeton navigateur + pseudo).
+- Crises des Anciens (anti-hégémonie) et résistance clandestine, présentes dans la première maquette.
+- Assets graphiques générés (voir le document de prompts) à la place des formes procédurales.

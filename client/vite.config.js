@@ -1,0 +1,11 @@
+import {defineConfig} from 'vite';
+import {resolve} from 'node:path';
+
+export default defineConfig({
+  base: './',
+  build: {
+    outDir: '../dist', emptyOutDir: true, chunkSizeWarningLimit: 1200,
+    rollupOptions: {input: {site: resolve(__dirname, 'index.html'), play: resolve(__dirname, 'play.html')}}
+  },
+  server: {port: 5173, proxy: {'/api': 'http://localhost:3000'}}
+});

@@ -1,0 +1,20 @@
+# /etc/systemd/system/cosmicreign.service
+[Unit]
+Description=Cosmic Reign (serveur de jeu)
+After=network.target
+
+[Service]
+Type=simple
+User=cosmicreign
+WorkingDirectory=/opt/cosmicreign
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=HOST=127.0.0.1
+# Environment=DB_PATH=/var/lib/cosmicreign/cosmicreign.sqlite
+# Environment=MAX_UNIVERSES=30
+ExecStart=/usr/bin/node server/index.js
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

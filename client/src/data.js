@@ -1,0 +1,131 @@
+// ===== Cosmic Reign — données de jeu =====
+// Toutes les durées sont en secondes de « temps d'univers » ; les productions sont exprimées par heure d'univers.
+
+export const RES = ['M', 'E', 'C', 'S'];
+export const RN = {M: 'Métal', E: 'Énergie', C: 'Cristaux', S: 'Science'};
+
+export const SPEEDS = [
+  {v: 1, n: 'Persistant', d: 'Rythme d’un vrai monde permanent : on revient plusieurs fois par jour.'},
+  {v: 3, n: 'Soutenu', d: 'Trois fois plus rapide, la progression reste longue.'},
+  {v: 10, n: 'Découverte', d: 'Pour découvrir le jeu en une soirée.'}
+];
+
+export const PT = {
+  jar: {n: 'Monde-jardin', hab: 1, bio: 0, rich: {M: 1, E: 1, C: .8}, col: ['#2f7d4f', '#5fae62', '#2a6aa8'], w: 4},
+  ter: {n: 'Tellurique', hab: .8, bio: 0, rich: {M: 1.1, E: 1, C: 1}, col: ['#6f7f4a', '#a8996a', '#356a9c'], w: 14},
+  oce: {n: 'Océanique', hab: .85, bio: 0, rich: {M: .7, E: 1.2, C: 1.1}, col: ['#1c5aa0', '#2f86c8', '#d7ecff'], w: 9},
+  des: {n: 'Désertique', hab: .5, bio: 1, rich: {M: 1.2, E: 1.3, C: .8}, col: ['#b9823e', '#e2b46a', '#7d4f24'], w: 12},
+  gla: {n: 'Glaciaire', hab: .45, bio: 1, rich: {M: .9, E: .7, C: 1.4}, col: ['#bcd8ec', '#8fb8da', '#f4fbff'], w: 10},
+  ast: {n: 'Astéroïdes', hab: .1, bio: 1, rich: {M: 2, E: .5, C: 1.5}, col: ['#6f6f78', '#9a9aa2', '#4d4d55'], w: 6},
+  vol: {n: 'Volcanique', hab: .3, bio: 2, rich: {M: 1.7, E: 1.4, C: .7}, col: ['#3a2222', '#ff6a2a', '#1e1414'], w: 9},
+  tox: {n: 'Toxique', hab: .25, bio: 2, rich: {M: 1, E: 1, C: 1.7}, col: ['#7d8c26', '#c6d24a', '#3f4c17'], w: 7},
+  gaz: {n: 'Géante gazeuse', hab: .2, bio: 3, rich: {M: .3, E: 2.2, C: 1.2}, col: ['#c98f58', '#f0c890', '#94603a'], w: 12}
+};
+
+export const STARS = [
+  {n: 'Naine jaune', c: '#ffe7a8', e: 1, s: 1, w: 10},
+  {n: 'Naine rouge', c: '#ff9a6a', e: .8, s: .8, w: 12},
+  {n: 'Étoile blanche', c: '#f2f5ff', e: 1.1, s: 1.1, w: 5},
+  {n: 'Géante bleue', c: '#8fb6ff', e: 1.3, s: 1.5, w: 3},
+  {n: 'Naine orange', c: '#ffc27a', e: .9, s: .9, w: 8}
+];
+
+// wk : main-d'œuvre (millions d'habitants) par niveau
+export const BLD = {
+  hab: {n: 'Habitations', d: 'Logements : +1,5 M d’habitants maximum par niveau.', base: {M: 80, E: 40}, g: 1.6, t: 60, tg: 1.5, wk: 0},
+  mine: {n: 'Mine de métal', d: 'Produit du métal selon la richesse du sol.', base: {M: 50, E: 45}, g: 1.5, t: 45, tg: 1.45, wk: .3},
+  cen: {n: 'Centrale énergétique', d: 'Produit de l’énergie, qui alimente aussi l’entretien des flottes.', base: {M: 75, C: 15}, g: 1.5, t: 50, tg: 1.45, wk: .2},
+  raf: {n: 'Raffinerie de cristaux', d: 'Extrait les cristaux nécessaires à la haute technologie.', base: {M: 100, E: 90}, g: 1.6, t: 70, tg: 1.45, wk: .3},
+  lab: {n: 'Centre de recherche', d: 'Produit de la science. Son niveau limite Industrie, Biologie et Administration.', base: {M: 160, E: 160, C: 40}, g: 1.7, t: 180, tg: 1.5, wk: .4},
+  pro: {n: 'Laboratoire de propulsion', d: 'Recherche des vaisseaux : son niveau limite la Propulsion (portée et vitesse).', base: {M: 250, E: 250, C: 80}, g: 1.8, t: 300, tg: 1.5, wk: .3, req: {lab: 1}},
+  ars: {n: 'Arsenal', d: 'Recherche militaire : son niveau limite l’Armement et le Blindage.', base: {M: 400, E: 200, C: 150}, g: 1.8, t: 360, tg: 1.5, wk: .4, req: {lab: 2}},
+  cha: {n: 'Chantier spatial', d: 'Construit les vaisseaux. Chaque niveau débloque des coques plus lourdes et accélère la production.', base: {M: 320, E: 260, C: 50}, g: 1.8, t: 300, tg: 1.5, wk: .5, req: {mine: 2}},
+  def: {n: 'Défense orbitale', d: 'Bouclier planétaire et batteries de défense.', base: {M: 300, E: 300, C: 100}, g: 1.7, t: 300, tg: 1.5, wk: .2, req: {ars: 1}},
+  eco: {n: 'Station écologique', d: 'Recycle, dépollue et soigne la biosphère : +3 de capacité écologique par niveau.', base: {M: 150, E: 120, C: 30}, g: 1.6, t: 120, tg: 1.45, wk: .2},
+  gov: {n: 'Centre administratif', d: 'Uniquement sur la capitale : +1 colonie gérable par niveau.', base: {M: 500, E: 500, C: 200}, g: 2, t: 600, tg: 1.6, wk: .3, req: {lab: 2}, cap: true}
+};
+export const BORDER = ['hab', 'mine', 'cen', 'raf', 'eco', 'lab', 'pro', 'ars', 'cha', 'def', 'gov'];
+
+export const PROJ = {
+  recy: {n: 'Recyclage industriel', d: '−25 % de pollution industrielle et −30 % de prélèvement sur les gisements.', base: {M: 1000, E: 800, C: 250}, t: 3000, req: {b: {mine: 4}}},
+  bios: {n: 'Restauration de la biosphère', d: '+30 % de capacité écologique.', base: {M: 1400, E: 1400, C: 500}, t: 4800, req: {b: {eco: 3}}},
+  plan: {n: 'Bureau de planification', d: 'Une seconde file de construction sur cette planète.', base: {M: 1200, E: 900, C: 300}, t: 3600, req: {b: {lab: 3}}},
+  deep: {n: 'Forage profond', d: '+25 % de métal sur cette planète.', base: {M: 1500, E: 1000, C: 300}, t: 3600, req: {b: {mine: 5}}},
+  grid: {n: 'Réseau de fusion', d: '+25 % d’énergie sur cette planète.', base: {M: 1500, E: 800, C: 500}, t: 3600, req: {b: {cen: 5}}},
+  lens: {n: 'Lentilles cristallines', d: '+25 % de cristaux sur cette planète.', base: {M: 1800, E: 1200, C: 600}, t: 4200, req: {b: {raf: 4}}},
+  univ: {n: 'Grande Université', d: '+30 % de science sur cette planète.', base: {M: 2500, E: 2000, C: 1200}, t: 5400, req: {b: {lab: 5}}},
+  arc: {n: 'Arcologies', d: '+3 M d’habitants maximum.', base: {M: 3000, E: 2000, C: 800}, t: 5400, req: {b: {hab: 6}}},
+  terra: {n: 'Terraformation', d: '+15 % d’habitabilité (croissance et population).', base: {M: 2500, E: 2500, C: 1000}, t: 7200, req: {t: {bio: 2}}},
+  elev: {n: 'Ascenseur orbital', d: '−20 % sur le coût des vaisseaux construits ici.', base: {M: 3000, E: 1500, C: 1000}, t: 5400, req: {b: {cha: 3}}},
+  aegis: {n: 'Égide planétaire', d: '+50 % de bouclier orbital.', base: {M: 2000, E: 3000, C: 1500}, t: 5400, req: {b: {def: 3}}}
+};
+
+export const TECH = {
+  pro: {n: 'Propulsion', d: 'Niveau 1 : quitter votre monde. Chaque niveau : +35 de portée, +15 % de vitesse.', bld: 'pro', base: {S: 40, M: 200, E: 200}, g: 1.9, t: 600},
+  ind: {n: 'Industrie', d: '+8 % de production de métal, énergie et cristaux.', bld: 'lab', base: {S: 80, M: 250, E: 150}, g: 1.8, t: 800},
+  bio: {n: 'Biologie', d: 'Coloniser des mondes plus hostiles (désert, glace, astéroïdes → volcans, toxiques → géantes). +10 % de population.', bld: 'lab', base: {S: 120, M: 200, E: 200, C: 80}, g: 2, t: 1200},
+  adm: {n: 'Administration', d: '+1 colonie gérable par niveau.', bld: 'lab', base: {S: 150, M: 400, E: 300, C: 100}, g: 2, t: 1500},
+  arm: {n: 'Armement', d: '+10 % de dégâts. Débloque frégates (1), croiseurs (3), cuirassés (5).', bld: 'ars', base: {S: 100, M: 300, C: 100}, g: 1.9, t: 900},
+  bli: {n: 'Blindage', d: '+10 % de coque et de boucliers. Requis pour les coques lourdes.', bld: 'ars', base: {S: 100, M: 300, E: 100, C: 50}, g: 1.9, t: 900}
+};
+
+export const SHIP = {
+  son: {n: 'Sonde', d: 'Révèle les forces d’une zone ou d’une planète.', atk: 0, hp: 2, spd: 2.2, cost: {M: 50, E: 50, C: 20}, t: 60, up: 0, cha: 1, req: {pro: 1}},
+  col: {n: 'Vaisseau colonial', d: 'Fonde une colonie sur une planète libre.', atk: 0, hp: 30, spd: .7, cost: {M: 500, E: 500, C: 120}, t: 900, up: 0, cha: 1, req: {pro: 1}},
+  chs: {n: 'Chasseur', d: 'Léger et bon marché.', atk: 4, hp: 10, spd: 1.3, cost: {M: 120, E: 40}, t: 120, up: 1, cha: 1, req: {}},
+  fre: {n: 'Frégate', d: 'Polyvalente.', atk: 12, hp: 40, spd: 1.1, cost: {M: 400, E: 150, C: 60}, t: 300, up: 3, cha: 2, req: {arm: 1}},
+  cro: {n: 'Croiseur', d: 'Lourd, résistant.', atk: 35, hp: 130, spd: .9, cost: {M: 1200, E: 500, C: 250}, t: 800, up: 8, cha: 3, req: {arm: 3, bli: 2}},
+  cui: {n: 'Cuirassé', d: 'Brise les boucliers (dégâts ×3).', atk: 100, hp: 420, spd: .7, cost: {M: 3500, E: 1500, C: 900}, t: 2000, up: 20, cha: 4, req: {arm: 5, bli: 4}}
+};
+export const SK = Object.keys(SHIP);
+export const MIL = ['chs', 'fre', 'cro', 'cui'];
+
+export const ZT = [
+  {tier: 1, n: 'Champ de débris', d: 'Des épaves dérivent, surveillées par quelques drones pirates.', g: {chs: 4}, loot: {M: 700, E: 300, C: 120}, tech: .03, art: .02, col: '#5fe39a'},
+  {tier: 2, n: 'Repaire pirate', d: 'Une base pirate cachée dans un nuage de poussière.', g: {chs: 12, fre: 3}, loot: {M: 1800, E: 900, C: 450}, tech: .06, art: .05, col: '#f2d14a'},
+  {tier: 3, n: 'Épave de vaisseau-monde', d: 'La carcasse d’un vaisseau colossal, encore défendue par ses automates.', g: {fre: 12, cro: 3}, loot: {M: 4500, E: 2500, C: 1600}, tech: .12, art: .1, col: '#ff9a3d'},
+  {tier: 4, n: 'Faille dimensionnelle', d: 'Une déchirure de l’espace d’où surgissent des entités hostiles.', g: {cro: 12, cui: 3}, loot: {M: 11000, E: 6500, C: 4500}, tech: .2, art: .2, col: '#ff4d6a'},
+  {tier: 5, n: 'Nid du Léviathan', d: 'Le repaire d’une créature cosmique et de sa progéniture.', g: {cro: 25, cui: 12}, loot: {M: 30000, E: 16000, C: 12000}, tech: .35, art: .4, col: '#c86bff'}
+];
+
+export const ARTS = {
+  forge: {n: 'Cœur de forge', d: '+5 % de métal', k: 'M', v: .05},
+  sun: {n: 'Éclat solaire', d: '+5 % d’énergie', k: 'E', v: .05},
+  prism: {n: 'Prisme de Kessar', d: '+5 % de cristaux', k: 'C', v: .05},
+  codex: {n: 'Codex oublié', d: '+8 % de science', k: 'S', v: .08},
+  compass: {n: 'Boussole des Anciens', d: '+8 % de vitesse des flottes', k: 'spd', v: .08},
+  chart: {n: 'Carte des abîmes', d: '+10 % de portée', k: 'rng', v: .1},
+  gene: {n: 'Mémoire génétique', d: '+10 % de croissance', k: 'grow', v: .1},
+  seed: {n: 'Graine de monde', d: '+5 % de population maximale', k: 'pop', v: .05},
+  blade: {n: 'Lame-étoile', d: '+5 % de dégâts', k: 'atk', v: .05},
+  aegis: {n: 'Fragment d’Égide', d: '+5 % de coque et boucliers', k: 'hp', v: .05},
+  seal: {n: 'Sceau impérial', d: '+1 colonie gérable', k: 'cap', v: 1},
+  ghost: {n: 'Moteur fantôme', d: '−8 % de temps de construction des vaisseaux', k: 'yard', v: .08}
+};
+
+export const DOCS = {
+  ind: {n: 'Industrielle', d: '+15 % de métal, d’énergie et de cristaux'},
+  sci: {n: 'Savante', d: '+20 % de science'},
+  mil: {n: 'Militaire', d: '+10 % de dégâts, vaisseaux −10 %'},
+  exp: {n: 'Exploratrice', d: '+20 % de portée et de vitesse'}
+};
+
+export const AIS = [
+  {id: 'a1', name: 'Hégémonie de Varkos', color: '#ff5a5f'},
+  {id: 'a2', name: 'Consortium Lyrane', color: '#ffb02e'},
+  {id: 'a3', name: 'Essaim d’Ixtar', color: '#9d8bff'},
+  {id: 'a4', name: 'Théocratie Solenne', color: '#4fe39a'},
+  {id: 'a5', name: 'Ligue de Moraq', color: '#ff7f3f'},
+  {id: 'a6', name: 'Collectif Nébra', color: '#4fd6d0'},
+  {id: 'a7', name: 'Dynastie Aurel', color: '#e8d66a'},
+  {id: 'a8', name: 'Clans de Kharn', color: '#e06aa8'}
+];
+export const PCOLORS = ['#3ad1ff', '#ff7ad9', '#f2f4ff', '#c6ff4a', '#7aa7ff', '#8af5d0', '#ff9e8a', '#ffd9f0'];
+
+export const SYL1 = ['Ka', 'Vel', 'Or', 'Tha', 'Zen', 'Ix', 'Mor', 'Ae', 'Ryn', 'Sol', 'Qua', 'Dra', 'Ny', 'Ce', 'Lu', 'Bar', 'Es', 'Ul', 'Tor', 'Vey', 'Sa', 'Ki', 'Nor', 'Hel', 'Pyr', 'Gal', 'Xe', 'Ob', 'Ira', 'Mi', 'Ven', 'Ast', 'Cor', 'Del', 'Fen', 'Ith'];
+export const SYL2 = ['ion', 'ara', 'is', 'os', 'eth', 'un', 'ix', 'ora', 'ane', 'ys', 'ar', 'el', 'on', 'ea', 'ul', 'em', 'ia', 'or', 'aris', 'enne'];
+export const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
+
+// Charge écologique de chaque bâtiment par niveau (pollution, prélèvements)
+export const LOAD = {mine: .6, raf: .6, cen: .45, ars: .3, cha: .3, pro: .2, def: .1, lab: .1, gov: .1, hab: 0, eco: 0};
+export const CAP_MOVE = {M: 1500, E: 1500, C: 600};
