@@ -5,6 +5,7 @@ import {PT, STARS, SK} from './data.js';
 import {st, F, P, SY, bus, clamp, depSites} from './state.js';
 import {gen, cityPlan, siteOf, uvOf, offset, tangent, decoSites} from './terrain.js';
 import {paint} from './paint.js';
+import {planetGeometry, reliefFn} from './lowpoly.js';
 import {maxShield} from './sim.js';
 
 const THREE = window.THREE;
@@ -32,25 +33,16 @@ function requestPaint(p, W, H, cb) {
   else setTimeout(() => cb(paint(plain, Math.min(W, 768), Math.min(H, 384), SEG_W, SEG_H)), 0);
 }
 function texFrom(arr, W, H) { const t = new THREE.DataTexture(arr, W, H, THREE.RGBAFormat); t.flipY = true; t.wrapS = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t; }
-function applyPaint(p, r) {
+function applyPaint(p, r) { // le worker ne sert plus qu'aux nuages
   if (!R || PV.pid !== p.id) return;
-  const old = [R.planetMat.uniforms.map.value, R.planetMat.uniforms.hmap.value, R.clouds.material.map];
-  R.planetMat.uniforms.map.value = texFrom(r.col, r.W, r.H);
-  R.planetMat.uniforms.hmap.value = texFrom(r.hgt, r.W, r.H);
+  const old = R.clouds.material.map;
   R.clouds.visible = r.air; if (r.air) { R.clouds.material.map = texFrom(r.cld, r.CW, r.CH); R.clouds.material.needsUpdate = true; }
-  // relief du maillage
-  const pos = R.planet.geometry.attributes.position, n = pos.count;
-  for (let k = 0; k < n; k++) { const x = pos.getX(k), y = pos.getY(k), z = pos.getZ(k), l = Math.hypot(x, y, z) || 1, rr = RP + r.rel[k]; pos.setXYZ(k, x / l * rr, y / l * rr, z / l * rr); }
-  pos.needsUpdate = true; R.planet.geometry.computeVertexNormals();
-  for (const t of old) if (t && t !== R.blank) t.dispose();
-  R.painted = p.id; R.sig = null;
-  const lbl = document.getElementById('emtxt'); if (lbl && !PV.emerge) lbl.style.opacity = 0;
+  if (old) old.dispose();
 }
 // hauteur de la surface dans une direction (pour poser bâtiments et filons)
 function surfR(p, d) {
-  const g = gen(p); if (g.T.gas) return RP;
-  const h = g.height(d[0], d[1], d[2]), DISP = p.type === 'ast' ? 1.2 : .5;
-  return RP + (g.sea == null ? (h + .2) * DISP : Math.max(0, h - g.sea) * DISP);
+  if (R && R.terr && R.terrFor === p.id) return R.terr.surf(d);
+  return RP + reliefFn(p)(d[0], d[1], d[2]);
 }
 // lumières de la nuit : là où vit la population, donc le long des côtes
 function lightsCanvas(p, cnv) {
@@ -166,7 +158,7 @@ function stationMesh(L, accent) {
 //   "pro": {"parts": [{"file": "pad.glb"}, {"file": "fusee.glb", "on": "top", "scale": .5}]}   assemblage
 //   options : size (taille), rotY (degrés). "deco": {flora: {type: [...]}, rocks: [...], rovers: [...]}
 // Tout modèle absent garde sa forme procédurale.
-const MODELS = {}, DECOM = {flora: {}, rocks: [], rovers: []};
+const MODELS = {}, DECOM = {flora: {}, rocks: [], rovers: [], houses: {big: [], small: [], extra: []}};
 const MODEL_SIZE = {station: 2.6, depM: 1.1, depC: 1.1, son: .35, col: .75, chs: .4, fre: .55, cro: .75, cui: 1};
 const SHIPK = new Set(['son', 'col', 'chs', 'fre', 'cro', 'cui']);
 function normalize(o, size) {
@@ -214,6 +206,7 @@ export async function loadModels() {
     const many = (arr, size) => Promise.all((arr || []).map(f => loadFile(f).then(o => o && normalize(o, size)))).then(l => l.filter(Boolean));
     for (const t in deco.flora || {}) DECOM.flora[t] = await many(deco.flora[t], .42);
     DECOM.rocks = await many(deco.rocks, .28); DECOM.rovers = await many(deco.rovers, .3);
+    if (deco.houses) for (const k of ['big', 'small', 'extra']) DECOM.houses[k] = await many(deco.houses[k], k === 'small' ? .16 : .22);
   }
   if (R) { R.sig = null; R.decoFor = null; } // reconstruit la colonie et le décor
   return Object.keys(MODELS).length;
@@ -240,24 +233,26 @@ function model(k, accent, L = 1) {
   return o;
 }
 // décor : flore et rochers semés selon le biome ; la flore dépérit avec l'écosystème
+// une InstancedMesh par pièce de modèle : quelques appels de dessin pour des centaines d'objets
+// items : [{d, s, r, m?}] — m choisit le modèle (sinon réparti en rotation)
+function instScatter(group, p, models, items, sink) {
+  const by = models.map(() => []), dummy = new THREE.Object3D();
+  items.forEach((f, i) => by[(f.m ?? i) % models.length].push(f));
+  by.forEach((list, mi) => {
+    if (!list.length) return; const tpl = models[mi]; tpl.updateMatrixWorld(true);
+    tpl.traverse(c => {
+      if (!c.isMesh) return; const local = c.matrixWorld.clone(), im = new THREE.InstancedMesh(c.geometry, c.material, list.length);
+      list.forEach((f, k) => { dummy.position.set(0, 0, 0); dummy.quaternion.identity(); dummy.scale.set(1, 1, 1); placeAt(dummy, p, f.d, sink); dummy.rotateY(f.r); dummy.scale.setScalar(f.s); dummy.updateMatrix(); im.setMatrixAt(k, dummy.matrix.clone().multiply(local)); });
+      im.instanceMatrix.needsUpdate = true; im.frustumCulled = false; group.add(im);
+    });
+  });
+}
 function buildDeco(p) {
   const {deco} = R; while (deco.children.length) { const c = deco.children[0]; deco.remove(c); if (c.isInstancedMesh) c.dispose && c.dispose(); }
   R.decoFor = p.id + ':' + Math.round((p.owner ? p.vit : 100) / 10);
   const fl = DECOM.flora[p.type] || [], rk = DECOM.rocks; if (!fl.length && !rk.length) return;
   const ds = decoSites(p), keep = p.owner ? clamp(p.vit / 100, .05, 1) : 1, dummy = new THREE.Object3D();
-  // une InstancedMesh par pièce de modèle : quelques appels de dessin pour des centaines de plantes et rochers
-  const scatter = (models, list, sink, filter) => {
-    const by = models.map(() => []);
-    list.forEach((f, i) => { if (filter(f)) by[i % models.length].push(f); });
-    by.forEach((items, mi) => {
-      if (!items.length) return; const tpl = models[mi]; tpl.updateMatrixWorld(true);
-      tpl.traverse(c => {
-        if (!c.isMesh) return; const local = c.matrixWorld.clone(), im = new THREE.InstancedMesh(c.geometry, c.material, items.length);
-        items.forEach((f, k) => { dummy.position.set(0, 0, 0); dummy.quaternion.identity(); dummy.scale.set(1, 1, 1); placeAt(dummy, p, f.d, sink); dummy.rotateY(f.r); dummy.scale.setScalar(f.s); dummy.updateMatrix(); im.setMatrixAt(k, dummy.matrix.clone().multiply(local)); });
-        im.instanceMatrix.needsUpdate = true; im.frustumCulled = false; deco.add(im);
-      });
-    });
-  };
+  const scatter = (models, list, sink, filter) => instScatter(deco, p, models, list.filter(filter), sink);
   if (fl.length) scatter(fl, ds.flora, -.03, f => f.v <= keep);
   if (rk.length) scatter(rk, ds.rocks, -.06, () => true);
 }
@@ -299,34 +294,25 @@ export function initPlanet(canvas) {
   const amb = new THREE.AmbientLight(0x8090b8, .22); scene.add(amb);
   const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({map: glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending})); sunSprite.scale.set(160, 160, 1); scene.add(sunSprite);
   // planète : couleur + relief (texture peinte), détail procédural de près, mers brillantes, lumières de nuit
-  const blank = new THREE.DataTexture(new Uint8Array([90, 90, 100, 255]), 1, 1, THREE.RGBAFormat); blank.needsUpdate = true;
-  const flat = new THREE.DataTexture(new Uint8Array([128, 0, 0, 255]), 1, 1, THREE.RGBAFormat); flat.needsUpdate = true;
+  // planète low poly : une couleur par facette, éclairage plat, mers brillantes, lumières de nuit
   const planetMat = new THREE.ShaderMaterial({
-    extensions: {derivatives: true},
-    uniforms: {map: {value: blank}, hmap: {value: flat}, lights: {value: null}, sunDir: {value: new THREE.Vector3(1, 0, 0)}, camPos: {value: new THREE.Vector3()}, vit: {value: 1}, amb: {value: .07}, lightK: {value: 1.4}, bumpK: {value: 1.2}, time: {value: 0}, glowCol: {value: new THREE.Color('#ff6a20')}},
-    vertexShader: 'varying vec2 vUv; varying vec3 vN; varying vec3 vPos; void main(){ vUv=uv; vN=normalize(mat3(modelMatrix)*normal); vPos=(modelMatrix*vec4(position,1.0)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(vPos,1.0); }',
-    fragmentShader: `uniform sampler2D map; uniform sampler2D hmap; uniform sampler2D lights; uniform vec3 sunDir; uniform vec3 camPos; uniform float vit; uniform float amb; uniform float lightK; uniform float bumpK; uniform float time; uniform vec3 glowCol;
-      varying vec2 vUv; varying vec3 vN; varying vec3 vPos;
-      float hash(vec3 p){ p=fract(p*.3183099+.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
-      float vnoise(vec3 x){ vec3 i=floor(x); vec3 f=fract(x); f=f*f*(3.0-2.0*f);
-        return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z); }
-      vec3 perturb(vec3 pos, vec3 n, float h){ vec3 dx=dFdx(pos); vec3 dy=dFdy(pos); vec2 dh=vec2(dFdx(h),dFdy(h)); vec3 r1=cross(dy,n); vec3 r2=cross(n,dx); float det=dot(dx,r1); vec3 g=sign(det)*(dh.x*r1+dh.y*r2); return normalize(abs(det)*n-g); }
+    uniforms: {lights: {value: null}, sunDir: {value: new THREE.Vector3(1, 0, 0)}, camPos: {value: new THREE.Vector3()}, vit: {value: 1}, amb: {value: .1}, lightK: {value: 1.4}, time: {value: 0}, glowCol: {value: new THREE.Color('#ff6a20')}},
+    vertexShader: `attribute vec3 aCol; attribute float aLiq; attribute float aGlow; varying vec3 vCol; varying float vLiq; varying float vGlow; varying vec3 vN; varying vec3 vPos; varying vec3 vDir;
+      void main(){ vCol=aCol; vLiq=aLiq; vGlow=aGlow; vN=normalize(mat3(modelMatrix)*normal); vDir=normalize(position); vPos=(modelMatrix*vec4(position,1.0)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(vPos,1.0); }`,
+    fragmentShader: `uniform sampler2D lights; uniform vec3 sunDir; uniform vec3 camPos; uniform float vit; uniform float amb; uniform float lightK; uniform float time; uniform vec3 glowCol;
+      varying vec3 vCol; varying float vLiq; varying float vGlow; varying vec3 vN; varying vec3 vPos; varying vec3 vDir;
       void main(){
-        vec3 c=texture2D(map,vUv).rgb; vec4 hm=texture2D(hmap,vUv); float liq=hm.g; float glow=hm.b; float land=1.0-smoothstep(.3,.7,liq);
+        vec3 c=vCol; float land=1.0-step(.5,vLiq);
         float gr=dot(c,vec3(.3,.59,.11)); c=mix(c,mix(vec3(gr),vec3(.46,.38,.29),.6),(1.0-vit)*.75*land);
-        float dist=length(camPos-vPos); float dk=clamp((34.0-dist)/20.0,0.0,1.0);
-        float micro=vnoise(vPos*7.0)*.55+vnoise(vPos*21.0)*.3+vnoise(vPos*63.0)*.15;
-        float h=hm.r*bumpK*land + (micro-.5)*.06*dk*land + (1.0-land)*vnoise(vPos*4.0+vec3(time*.15))*.01;
-        c*=1.0+(micro-.5)*.22*dk*land;
-        vec3 N=perturb(vPos,normalize(vN),h);
-        float d=dot(N,sunDir); float lit=clamp(d*1.1+.05,0.0,1.0); vec3 col=c*(amb+lit*1.05);
-        { vec3 V=normalize(camPos-vPos); vec3 H=normalize(sunDir+V); col+=pow(max(dot(N,H),0.0),70.0)*.55*lit*(1.0-land)*vec3(1.0,.95,.85); }
-        float night=smoothstep(.12,-.22,dot(normalize(vN),sunDir));
-        col+=texture2D(lights,vUv).rgb*night*lightK;
-        col+=glowCol*glow*(.55+.45*night)*(.85+.15*sin(time*2.0+vPos.x));
+        vec3 N=normalize(vN); float d=dot(N,sunDir); float lit=clamp(d*1.05+.08,0.0,1.0); vec3 col=c*(amb+lit*1.0);
+        vec3 V=normalize(camPos-vPos); vec3 H=normalize(sunDir+V); col+=pow(max(dot(N,H),0.0),40.0)*.35*lit*(1.0-land)*vec3(1.0,.95,.85);
+        float night=smoothstep(.12,-.22,dot(vDir,sunDir));
+        vec2 uv=vec2(atan(vDir.z,-vDir.x)/6.2831853, .5+asin(clamp(vDir.y,-1.0,1.0))/3.1415927); if(uv.x<0.0) uv.x+=1.0;
+        col+=texture2D(lights,uv).rgb*night*lightK;
+        col+=glowCol*vGlow*(.5+.5*night)*(.85+.15*sin(time*2.0+vPos.x));
         gl_FragColor=vec4(col,1.0); }`
   });
-  const planet = new THREE.Mesh(new THREE.SphereGeometry(RP, SEG_W, SEG_H), planetMat); scene.add(planet);
+  const planet = new THREE.Mesh(new THREE.IcosahedronGeometry(RP, 4), planetMat); scene.add(planet);
   const clouds = new THREE.Mesh(new THREE.SphereGeometry(RP * 1.035, 96, 64), new THREE.MeshLambertMaterial({transparent: true, depthWrite: false, opacity: .9})); scene.add(clouds);
   const atmoMat = new THREE.ShaderMaterial({
     uniforms: {col: {value: new THREE.Color('#8ab8f0')}, sunDir: {value: new THREE.Vector3(1, 0, 0)}, k: {value: 1}},
@@ -346,8 +332,8 @@ export function initPlanet(canvas) {
   const orbit = new THREE.Group(); scene.add(orbit);
   const deco = new THREE.Group(); scene.add(deco);
   const sibs = new THREE.Group(); scene.add(sibs);
-  R = {blank, renderer, scene, cam, ctl, planet, planetMat, clouds, atmo, atmoMat, shield, shieldMat, sun, amb, sunSprite, colony, orbit, deco, rovers: [], sibs, glow, ray: new THREE.Raycaster(), hits: [], lightsCnv: document.createElement('canvas'), smoke: []};
-  R.lightsTex = new THREE.CanvasTexture(R.lightsCnv); window.__CRP = R;
+  R = {renderer, scene, cam, ctl, planet, planetMat, clouds, atmo, atmoMat, shield, shieldMat, sun, amb, sunSprite, colony, orbit, deco, rovers: [], sibs, glow, ray: new THREE.Raycaster(), hits: [], lightsCnv: document.createElement('canvas'), smoke: []};
+  R.lightsTex = new THREE.CanvasTexture(R.lightsCnv); R.lightsTex.generateMipmaps = false; R.lightsTex.minFilter = THREE.LinearFilter; window.__CRP = R;
   loadModels().then(n => { if (n) console.log(`${n} modèle(s) 3D chargé(s)`); });
   const fx = document.createElement('div'); fx.id = 'pfx'; document.body.appendChild(fx); R.fx = fx;
   const resize = () => { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); cam.aspect = w / h; const side = w > 900 ? 430 : 0; if (side) cam.setViewOffset(w, h, side / 2, 0, w, h); else cam.clearViewOffset(); cam.updateProjectionMatrix(); };
@@ -412,8 +398,12 @@ function buildColony(p) {
     colony.add(m); R.hits.push(m); R.blds.push(m); R.anim.push(...m.userData.anim);
   });
   // maisons : la population, sur les cellules de la ville (jamais dans l'eau)
-  const r = rng(p.seed + 21), n = Math.min(plan.houses.length, 320, Math.floor(p.pop * 14));
-  if (n) {
+  const r = rng(p.seed + 21), n = Math.min(plan.houses.length, 220, Math.floor(p.pop * 9)), HM = DECOM.houses;
+  if (n && HM.small.length) { // modèles : grandes maisons au centre, petites en périphérie, quelques curiosités
+    const big = [], small = [], extra = [];
+    for (let i = 0; i < n; i++) { const c = plan.houses[i], f = {d: offset(c.d, (r() - .5) * .008, (r() - .5) * .008), r: Math.floor(r() * 4) * Math.PI / 2 + (r() - .5) * .3, s: .85 + r() * .3, m: Math.floor(r() * 99)}; const x = r(); (x < .04 && HM.extra.length ? extra : i < n * .3 && HM.big.length && x < .7 ? big : small).push(f); }
+    if (big.length) instScatter(colony, p, HM.big, big, -.01); instScatter(colony, p, HM.small, small, -.01); if (extra.length) instScatter(colony, p, HM.extra, extra, -.01);
+  } else if (n) {
     const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(.1, .1, .1), new THREE.MeshLambertMaterial({color: '#a3aecb'}), n), dummy = new THREE.Object3D();
     for (let i = 0; i < n; i++) {
       const c = plan.houses[i], d = offset(c.d, (r() - .5) * .012, (r() - .5) * .012);
@@ -452,22 +442,17 @@ function buildSystem(p) {
     const a = r() * 6.283, d = 260 + i * 90; m.position.set(Math.cos(a) * d, (r() - .3) * 120, Math.sin(a) * d - 120); sibs.add(m); i++;
   }
 }
+function setTerrain(p) {
+  const t = planetGeometry(THREE, p, RP); if (R.terr === t && R.terrFor === p.id) return false;
+  R.terr = t; R.terrFor = p.id; R.planet.geometry = t.geo; return true;
+}
 export function openPlanet(pid, emerge) {
   const p = P(pid); PV.pid = pid; PV.open = true; PV.t0 = performance.now(); PV.emerge = !!emerge;
   R.renderer.domElement.style.display = 'block';
-  // relief et textures : version rapide puis haute définition (en cache)
-  const ty = PT[p.type], key = p.id + ':' + p.seed + ':' + p.type, cached = PAINT.get(key);
-  if (R.painted !== p.id) {
-    const pos = R.planet.geometry.attributes.position; for (let k = 0; k < pos.count; k++) { const x = pos.getX(k), y = pos.getY(k), z = pos.getZ(k), l = Math.hypot(x, y, z) || 1; pos.setXYZ(k, x / l * RP, y / l * RP, z / l * RP); } pos.needsUpdate = true; R.planet.geometry.computeVertexNormals();
-    R.planetMat.uniforms.map.value = R.blank; R.clouds.visible = false;
-  }
-  if (cached && cached.hi) applyPaint(p, cached.hi);
-  else {
-    const lbl = document.getElementById('emtxt'); if (lbl && !emerge) { lbl.textContent = 'Cartographie de la planète…'; lbl.style.opacity = 1; }
-    const ent = cached || {}; PAINT.set(key, ent); if (PAINT.size > 6) PAINT.delete(PAINT.keys().next().value);
-    if (!ent.lo) requestPaint(p, 512, 256, r => { ent.lo = r; if (!ent.hi) applyPaint(p, r); });
-    requestPaint(p, 1536, 768, r => { ent.hi = r; applyPaint(p, r); });
-  }
+  // maillage low poly (en cache) puis nuages peints dans le worker
+  const ty = PT[p.type]; setTerrain(p);
+  R.clouds.visible = false; const ckey = p.id + ':' + p.seed + ':' + p.type;
+  if (PAINT.has(ckey)) applyPaint(p, PAINT.get(ckey)); else requestPaint(p, 512, 256, r => { PAINT.set(ckey, r); if (PAINT.size > 8) PAINT.delete(PAINT.keys().next().value); applyPaint(p, r); });
   R.atmo.visible = !!ATMO[p.type]; if (ATMO[p.type]) R.atmoMat.uniforms.col.value.set(ATMO[p.type]);
   R.planet.scale.setScalar(p.type === 'gaz' ? 1 : 1); R.sig = null; R.popSig = -1;
   buildSystem(p); buildColony(p); R.sig = sig(p); buildDeco(p);
@@ -501,7 +486,7 @@ export function planetScreen(k) { // position écran d'un bâtiment (pour le tut
 export function renderPlanet(dt) {
   if (!PV.open || !st.G || !R) return;
   const p = P(PV.pid), t = performance.now() / 1000;
-  const sg = sig(p); if (sg !== R.sig) { R.sig = sg; buildColony(p); }
+  const sg = sig(p); if (sg !== R.sig) { if (setTerrain(p)) R.decoFor = null; R.sig = sg; buildColony(p); }
   if (R.decoFor !== p.id + ':' + Math.round((p.owner ? p.vit : 100) / 10)) buildDeco(p);
   moveRovers(p, t);
   const ps = Math.round(p.pop * 2) + ':' + p.owner + ':' + (p.site || []).join(); if (ps !== R.popSig) { R.popSig = ps; lightsCanvas(p, R.lightsCnv); R.lightsTex.needsUpdate = true; R.planetMat.uniforms.lights.value = R.lightsTex; }

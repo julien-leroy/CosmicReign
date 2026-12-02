@@ -1,7 +1,7 @@
 // ===== Terrain procédural partagé (client et serveur) =====
 // Tout découle de la graine de la planète : relief, mers, biomes, site de la colonie, croissance de la ville, filons.
 // Aucune donnée de terrain n'est stockée ; seul le centre de chaque colonie est mémorisé (p.site) à sa fondation.
-export const TERRAIN_VERSION = 1;
+export const TERRAIN_VERSION = 2;
 
 // ---------- bruit 3D (Perlin amélioré, graine) ----------
 function srng(seed) { let s = seed >>> 0 || 1; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
@@ -48,18 +48,18 @@ export function gen(p) {
   // altitude brute en [-1, 1] environ
   const height = (x, y, z) => {
     if (T.gas) return 0;
-    let c = fbm(n1, x, y, z, 6, 1.35) * 1.9 * T.cont;
-    const m = ridge(x + 3.1, y, z, 5, 2.4);
+    let c = fbm(n1, x, y, z, 4, .95) * 1.9 * T.cont;
+    const m = ridge(x + 3.1, y, z, 3, 1.5);
     c += Math.max(0, c + .15) * (m - .35) * .9 * T.mnt;
-    if (T.craters) { const cr = fbm(n3, x, y, z, 3, 6); c -= Math.max(0, cr - .25) * 1.6; }
-    if (T.dunes) c += fbm(n3, x, y, z, 2, 14) * .06;
+    if (T.craters) { const cr = fbm(n3, x, y, z, 2, 3.2); c -= Math.max(0, cr - .25) * 1.6; }
+    if (T.dunes) c += fbm(n3, x, y, z, 2, 5) * .05;
     return c;
   };
   const sea = T.sea;
   const info = (x, y, z) => {
     const h = height(x, y, z), land = sea == null || h > sea, alt = sea == null ? h + .3 : h - sea;
     const lat = Math.asin(Math.max(-1, Math.min(1, y)));
-    const moist = fbm(n3, x + 9, y, z, 3, 2.2) * .5 + .5;
+    const moist = fbm(n3, x + 9, y, z, 2, 1.3) * .5 + .5;
     const temp = 1 - Math.abs(lat) / 1.5708 - Math.max(0, alt) * .9;
     return {h, land, alt, lat, moist, temp};
   };
@@ -124,7 +124,7 @@ export function cityPlan(p) {
   }
   // parcelles des bâtiments : cellules plates, espacées
   const ORDER = ['gov', 'hab', 'lab', 'cen', 'mine', 'raf', 'eco', 'pro', 'ars', 'def'], slots = {}, used = [];
-  for (const [sep, maxSl] of [[4, 1.2], [3, 2.5], [2, 99]]) for (const c of out) {
+  for (const [sep, maxSl] of [[7, 1.2], [6, 2.5], [5, 99]]) for (const c of out) {
     if (Object.keys(slots).length >= ORDER.length) break;
     if (c.slope > maxSl || used.some(u => Math.abs(u.i - c.i) + Math.abs(u.j - c.j) < sep)) continue;
     slots[ORDER[Object.keys(slots).length]] = c; used.push(c);
@@ -132,10 +132,10 @@ export function cityPlan(p) {
   // terre trop petite : le reste est bâti sur des plateformes au large
   for (let r = 3; Object.keys(slots).length < ORDER.length && r < 30; r += 2) for (let a = 0; a < 10 && Object.keys(slots).length < ORDER.length; a++) {
     const i = Math.round(Math.cos(a / 10 * 6.283) * r), j = Math.round(Math.sin(a / 10 * 6.283) * r);
-    if (used.some(u => Math.abs(u.i - i) + Math.abs(u.j - j) < 4)) continue;
+    if (used.some(u => Math.abs(u.i - i) + Math.abs(u.j - j) < 6)) continue;
     const c = at(i, j); if (c.land) continue; c.platform = true; slots[ORDER[Object.keys(slots).length]] = c; used.push(c);
   }
-  const houses = out.filter(c => !used.some(u => Math.abs(u.i - c.i) + Math.abs(u.j - c.j) < 2));
+  const houses = out.filter(c => (c.i + c.j) % 2 === 0 && !used.some(u => Math.abs(u.i - c.i) + Math.abs(u.j - c.j) < 3));
   const plan = {site, cells: out, slots, houses};
   CITY.set(key, plan); return plan;
 }

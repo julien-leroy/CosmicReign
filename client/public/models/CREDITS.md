@@ -8,5 +8,6 @@
 | habitations-3, mine, centrale, raffinerie, pas-de-tir, fusee, deco/camion | Space Bits (Poly Pizza) | à vérifier | à vérifier |
 | defense-3 | Gatling Gun Turret (Poly Pizza) | Zsky | à vérifier (CC-BY probable : créditer) |
 | cuirasse | SpaceShip #1 (Poly Pizza) | Danni Bittman | à vérifier (CC-BY probable : créditer) |
+| maisons/* | Fantasy Houses (Poly Pizza), découpé en pièces | burunduk | à vérifier (CC-BY probable : créditer) |
 
 Modèles retouchés : allégés (simplification du maillage), quantifiés, squelettes figés en pose de repos.

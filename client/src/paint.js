@@ -7,14 +7,14 @@ const ramp = stops => { const s = stops.map(([t, c]) => [t, H2(c)]); return x =>
 const mixc = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-const LIQ = {
+export const LIQ = {
   eau: ramp([[-.8, '#071d3f'], [-.3, '#0d3468'], [-.06, '#1d5c9e'], [0, '#3a86c2']]),
   glace: ramp([[-.8, '#9fbdd6'], [-.2, '#c4dbec'], [0, '#e2eef7']]),
   lave: ramp([[-.8, '#ff7a1a'], [-.1, '#ff4a12'], [0, '#ffb347']]),
   acide: ramp([[-.8, '#3d5212'], [-.2, '#6f8a1c'], [0, '#a6c23a']])
 };
 // couleur du sol selon le biome
-function landColor(type, i, fine, dune) {
+export function landColor(type, i, fine, dune) {
   const a = i.alt, t = i.temp, m = i.moist;
   switch (type) {
     case 'jar': case 'ter': case 'oce': {
@@ -51,7 +51,7 @@ function landColor(type, i, fine, dune) {
   }
   return [128, 128, 128];
 }
-const GAS = ramp([[0, '#94603a'], [.3, '#c98f58'], [.5, '#e8bb84'], [.7, '#f6dcb2'], [1, '#b47a4a']]);
+export const GAS = ramp([[0, '#94603a'], [.3, '#c98f58'], [.5, '#e8bb84'], [.7, '#f6dcb2'], [1, '#b47a4a']]);
 
 export function paint(p, W, H, segW, segH) {
   const g = gen(p), T = g.T, col = new Uint8ClampedArray(W * H * 4), hgt = new Uint8ClampedArray(W * H * 4);

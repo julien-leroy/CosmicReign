@@ -127,7 +127,7 @@ Rien n'est stocké pour décrire une planète : tout découle de sa graine (`p.s
 - **Site de la colonie** : choisi sur la terre ferme, plat, de préférence sur le littoral d'un grand continent et sous un climat tempéré. Seule sa direction (`p.site`, 3 nombres) est enregistrée, à la prise de possession.
 - **Ville** : croissance depuis le site par Dijkstra (pente, altitude et éloignement de la côte coûtent cher). Les bâtiments occupent des parcelles et les maisons les cellules suivantes ; jamais en mer, sauf en plateformes offshore sur les mondes océaniques.
 - **Gisements** : placés selon la géologie (métal en montagne et sur les crêtes ; cristaux selon le type : latitudes glacées, bords de lave, bassins, canyons secs) et identiques pour le serveur, qui en calcule la richesse.
-- **Textures** : peintes dans un Web Worker (`texworker.js` → `paint.js`), d'abord en 512 px puis en 1536 px, et gardées en cache. Le maillage est déplacé selon le relief. Le shader ajoute bump mapping, micro-détail de près, reflets sur l'eau, lumières nocturnes de la ville et lueur de la lave.
+- **Rendu low poly** (`lowpoly.js`) : icosphère d'environ 40 000 facettes, une couleur par facette, relief doux. Le cœur de la ville est légèrement aplani. Les objets sont posés exactement sur les facettes grâce à un index spatial. Seuls les nuages sont peints dans un Web Worker.
 
 Pour changer l'aspect de toutes les planètes, il suffit de modifier `TER` dans `terrain.js` et d'incrémenter `TERRAIN_VERSION`.
 

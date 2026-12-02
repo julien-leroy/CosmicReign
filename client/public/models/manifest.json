@@ -57,11 +57,11 @@
   ],
   "depM": {
     "file": "filon-metal.glb",
-    "size": 0.75
+    "size": 0.55
   },
   "depC": {
     "file": "gisement-cristaux.glb",
-    "size": 0.75
+    "size": 0.6
   },
   "son": "sonde.glb",
   "col": {
@@ -135,6 +135,28 @@
       "deco/rover.glb",
       "deco/round-rover.glb",
       "deco/camion.glb"
-    ]
+    ],
+    "houses": {
+      "big": [
+        "maisons/grande-1.glb",
+        "maisons/grande-2.glb",
+        "maisons/grande-3.glb",
+        "maisons/grande-4.glb",
+        "maisons/grande-5.glb",
+        "maisons/tour.glb"
+      ],
+      "small": [
+        "maisons/petite-1.glb",
+        "maisons/petite-2.glb",
+        "maisons/petite-3.glb",
+        "maisons/petite-4.glb",
+        "maisons/petite-5.glb",
+        "maisons/petite-6.glb"
+      ],
+      "extra": [
+        "maisons/moulin.glb",
+        "maisons/puits.glb"
+      ]
+    }
   }
 }
