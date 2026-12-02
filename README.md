@@ -119,6 +119,18 @@ deploy/             service systemd et configuration nginx
 | POST | `/api/u/:id/act` | action `{token, type, a}` |
 | GET/POST | `/api/save/:code` | sauvegarde d'une partie solo |
 
+## Planètes procédurales et cohérentes
+
+Rien n'est stocké pour décrire une planète : tout découle de sa graine (`p.seed`) via `client/src/terrain.js`, partagé entre client et serveur.
+
+- **Relief** : bruit de Perlin 3D (fbm + crêtes) évalué sur la sphère, avec des paramètres par type (niveau de la mer, liquide eau/glace/lave/acide, montagnes, dunes, cratères, bandes gazeuses).
+- **Site de la colonie** : choisi sur la terre ferme, plat, de préférence sur le littoral d'un grand continent et sous un climat tempéré. Seule sa direction (`p.site`, 3 nombres) est enregistrée, à la prise de possession.
+- **Ville** : croissance depuis le site par Dijkstra (pente, altitude et éloignement de la côte coûtent cher). Les bâtiments occupent des parcelles et les maisons les cellules suivantes ; jamais en mer, sauf en plateformes offshore sur les mondes océaniques.
+- **Gisements** : placés selon la géologie (métal en montagne et sur les crêtes ; cristaux selon le type : latitudes glacées, bords de lave, bassins, canyons secs) et identiques pour le serveur, qui en calcule la richesse.
+- **Textures** : peintes dans un Web Worker (`texworker.js` → `paint.js`), d'abord en 512 px puis en 1536 px, et gardées en cache. Le maillage est déplacé selon le relief. Le shader ajoute bump mapping, micro-détail de près, reflets sur l'eau, lumières nocturnes de la ville et lueur de la lave.
+
+Pour changer l'aspect de toutes les planètes, il suffit de modifier `TER` dans `terrain.js` et d'incrémenter `TERRAIN_VERSION`.
+
 ## Modèles 3D
 
 La vue planète utilise des formes procédurales. Pour les remplacer, déposez des modèles `.glb` dans `client/public/models/` et déclarez-les dans `client/public/models/manifest.json` (copiez `manifest.example.json`). Les clés reconnues, la normalisation de taille et la couleur de faction sont décrites dans `client/public/models/README.md`. Relancez `npm run build` après l'ajout.

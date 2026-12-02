@@ -3,6 +3,8 @@
 // pour que la colonie reste face à la caméra. On fait pivoter la vue à la souris.
 import {PT, STARS, SK} from './data.js';
 import {st, F, P, SY, bus, clamp, depSites} from './state.js';
+import {gen, cityPlan, siteOf, uvOf, offset, tangent} from './terrain.js';
+import {paint} from './paint.js';
 import {maxShield} from './sim.js';
 
 const THREE = window.THREE;
@@ -12,86 +14,64 @@ const BS = .72;                      // échelle des bâtiments
 let R = null;
 const texCache = new Map();
 
-// ---------- textures procédurales ----------
+// ---------- terrain, textures (peintes dans un worker), lumières des villes ----------
 function rng(seed) { let s = seed >>> 0 || 1; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
-const PAL = {
-  ter: [[.40, '#16365f'], [.48, '#245a96'], [.5, '#c9b98a'], [.6, '#6f8f4a'], [.7, '#4b6f38'], [.8, '#8a7d66'], [.9, '#a89c84'], [1, '#e8eef5']],
-  jar: [[.42, '#18518f'], [.5, '#2a72b8'], [.52, '#d8c99a'], [.66, '#4fa65a'], [.78, '#2f7d4f'], [.9, '#6f8f5a'], [1, '#f0f4f8']],
-  oce: [[.55, '#123e78'], [.66, '#1f5fa8'], [.68, '#d8c99a'], [.8, '#4f9a5a'], [1, '#e8eef5']],
-  des: [[.3, '#8a5a2e'], [.5, '#c99a55'], [.65, '#e2b46a'], [.8, '#b07a40'], [1, '#6e4524']],
-  gla: [[.35, '#7fa7cc'], [.5, '#a9cbe6'], [.7, '#d7e9f6'], [1, '#ffffff']],
-  vol: [[.36, '#ff7a2a'], [.42, '#b8361c'], [.5, '#3a2222'], [.7, '#2a1c1c'], [1, '#4d3530']],
-  tox: [[.4, '#3f5216'], [.5, '#6f8226'], [.65, '#a7b83a'], [.8, '#c6d24a'], [1, '#e2e98a']],
-  ast: [[.4, '#3e3e46'], [.55, '#5d5d66'], [.7, '#7d7d86'], [1, '#a5a5ae']],
-  gaz: [[.25, '#94603a'], [.45, '#c98f58'], [.6, '#e8bb84'], [.75, '#f6dcb2'], [1, '#b47a4a']]
-};
 const ATMO = {jar: '#7fc4ff', ter: '#8ab8f0', oce: '#6fb8ff', des: '#f0b878', gla: '#cfe8ff', vol: '#ff7a40', tox: '#d6e070', gaz: '#f2c890', ast: null};
-const hexRGB = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-function noise(seed) {
-  const r = rng(seed), N = 64, lat = new Float32Array(N * N); for (let i = 0; i < lat.length; i++) lat[i] = r();
-  const sm = t => t * t * (3 - 2 * t);
-  return (x, y, f) => {
-    const X = x * f, Y = y * f, xi = Math.floor(X), yi = Math.floor(Y), xf = sm(X - xi), yf = sm(Y - yi), P0 = Math.round(f);
-    const at = (a, b) => lat[((a % P0) + P0) % P0 % N + ((b % N + N) % N) * N];
-    const a0 = at(xi, yi) + (at(xi + 1, yi) - at(xi, yi)) * xf, a1 = at(xi, yi + 1) + (at(xi + 1, yi + 1) - at(xi, yi + 1)) * xf;
-    return a0 + (a1 - a0) * yf;
-  };
+const SEG_W = 256, SEG_H = 128;
+const PAINT = new Map();          // planète -> {lo, hi} résultats de peinture
+let worker = null, jobId = 0; const jobs = new Map();
+function getWorker() {
+  if (worker !== null) return worker;
+  try { worker = new Worker(new URL('./texworker.js', import.meta.url), {type: 'module'}); worker.onmessage = e => { const cb = jobs.get(e.data.id); jobs.delete(e.data.id); if (cb) cb(e.data); }; worker.onerror = () => { worker = false; }; }
+  catch (e) { worker = false; }
+  return worker;
 }
-function surfaceTex(p) {
-  const key = p.id + p.type; if (texCache.has(key)) return texCache.get(key);
-  const W = 1536, H = 768, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-  const vn = noise(p.seed), pal = PAL[p.type].map(([t, h]) => [t, hexRGB(h)]), img = g.createImageData(W, H), d = img.data, gas = p.type === 'gaz';
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const u = x / W, v = y / H;
-    let n = gas ? .5 + .3 * Math.sin(v * 26 + vn(u, v, 8) * 3) + (vn(u, v, 16) - .5) * .3
-      : vn(u, v, 4) * .5 + vn(u, v, 8) * .25 + vn(u, v, 16) * .15 + vn(u, v, 32) * .1;
-    if (['ter', 'jar', 'oce', 'gla'].includes(p.type) && Math.abs(v - .5) > .41) n = Math.max(n, .92 + (Math.abs(v - .5) - .41) * 2);
-    let col = pal[pal.length - 1][1]; for (const [t, cc] of pal) if (n <= t) { col = cc; break; }
-    const k = (y * W + x) * 4, sh = .86 + vn(u, v, 64) * .2 + vn(u, v, 128) * .08;
-    d[k] = col[0] * sh; d[k + 1] = col[1] * sh; d[k + 2] = col[2] * sh; d[k + 3] = 255;
-  }
-  g.putImageData(img, 0, 0);
-  try { g.filter = 'blur(.8px)'; g.drawImage(c, 0, 0); g.filter = 'none'; } catch (e) {}
-  const t = new THREE.CanvasTexture(c); t.anisotropy = 4; texCache.set(key, t); return t;
+function requestPaint(p, W, H, cb) {
+  const w = getWorker(), plain = {id: p.id, seed: p.seed, type: p.type, size: p.size};
+  if (w) { const id = ++jobId; jobs.set(id, cb); w.postMessage({id, p: plain, W, H, segW: SEG_W, segH: SEG_H}); }
+  else setTimeout(() => cb(paint(plain, Math.min(W, 768), Math.min(H, 384), SEG_W, SEG_H)), 0);
 }
-function cloudTex(seed) {
-  const W = 512, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-  const vn = noise(seed + 99), img = g.createImageData(W, H), d = img.data;
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const u = x / W, v = y / H, n = vn(u, v, 6) * .55 + vn(u, v, 12) * .3 + vn(u, v, 24) * .15; const a = clamp((n - .55) * 3.2, 0, 1); const k = (y * W + x) * 4; d[k] = d[k + 1] = d[k + 2] = 255; d[k + 3] = a * 210; }
-  g.putImageData(img, 0, 0); return new THREE.CanvasTexture(c);
+function texFrom(arr, W, H) { const t = new THREE.DataTexture(arr, W, H, THREE.RGBAFormat); t.flipY = true; t.wrapS = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t; }
+function applyPaint(p, r) {
+  if (!R || PV.pid !== p.id) return;
+  const old = [R.planetMat.uniforms.map.value, R.planetMat.uniforms.hmap.value, R.clouds.material.map];
+  R.planetMat.uniforms.map.value = texFrom(r.col, r.W, r.H);
+  R.planetMat.uniforms.hmap.value = texFrom(r.hgt, r.W, r.H);
+  R.clouds.visible = r.air; if (r.air) { R.clouds.material.map = texFrom(r.cld, r.CW, r.CH); R.clouds.material.needsUpdate = true; }
+  // relief du maillage
+  const pos = R.planet.geometry.attributes.position, n = pos.count;
+  for (let k = 0; k < n; k++) { const x = pos.getX(k), y = pos.getY(k), z = pos.getZ(k), l = Math.hypot(x, y, z) || 1, rr = RP + r.rel[k]; pos.setXYZ(k, x / l * rr, y / l * rr, z / l * rr); }
+  pos.needsUpdate = true; R.planet.geometry.computeVertexNormals();
+  for (const t of old) if (t && t !== R.blank) t.dispose();
+  R.painted = p.id; R.sig = null;
+  const lbl = document.getElementById('emtxt'); if (lbl && !PV.emerge) lbl.style.opacity = 0;
 }
-// colonie au centre de la face visible : longitude u=.25 (axe +z), latitude 18°
-const COL = {u: .25, lat: 18 * Math.PI / 180};
+// hauteur de la surface dans une direction (pour poser bâtiments et filons)
+function surfR(p, d) {
+  const g = gen(p); if (g.T.gas) return RP;
+  const h = g.height(d[0], d[1], d[2]), DISP = p.type === 'ast' ? 1.2 : .5;
+  return RP + (g.sea == null ? (h + .2) * DISP : Math.max(0, h - g.sea) * DISP);
+}
+// lumières de la nuit : là où vit la population, donc le long des côtes
 function lightsCanvas(p, cnv) {
-  const W = 2048, H = 1024, c = cnv || document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  const W = 2048, H = 1024, c = cnv; c.width = W; c.height = H; const g = c.getContext('2d');
   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
   if (!p.owner) return c;
-  const r = rng(p.seed + 5), n = Math.floor(Math.min(p.pop, 60) * 260), spread = 18 + Math.sqrt(p.pop) * 30;
-  const cxp = COL.u * W, cyp = (.5 - COL.lat / Math.PI) * H;
-  for (let i = 0; i < n; i++) {
-    let x, y;
-    if (i % 5 === 0 && p.pop > 4) { const a = r() * 6.283, d = Math.sqrt(r()) * spread * 3; x = cxp + Math.cos(a) * d * 1.6; y = cyp + Math.sin(a) * d; }
-    else { const a = r() * 6.283, d = Math.abs(gaussR(r)) * spread; x = cxp + Math.cos(a) * d * 1.6; y = cyp + Math.sin(a) * d; }
-    g.fillStyle = `rgba(255,${190 + r() * 50 | 0},${110 + r() * 60 | 0},${.35 + r() * .55})`; g.fillRect(((x % W) + W) % W, y, 1, 1);
+  const plan = cityPlan(p), r = rng(p.seed + 5), n = Math.min(plan.cells.length, Math.floor(20 + p.pop * 22));
+  for (let k = 0; k < n; k++) {
+    const {u, v} = uvOf(plan.cells[k].d), x = u * W, y = v * H, dens = 1 - k / n;
+    for (let j = 0; j < 2 + dens * 6; j++) { g.fillStyle = `rgba(255,${190 + r() * 50 | 0},${110 + r() * 60 | 0},${.35 + r() * .6 * (.5 + dens)})`; g.fillRect(((x + (r() - .5) * 7) % W + W) % W, y + (r() - .5) * 7, 1, 1); }
   }
+  for (const k in plan.slots) { const {u, v} = uvOf(plan.slots[k].d); g.fillStyle = 'rgba(255,230,170,.9)'; g.fillRect(u * W - 1, v * H - 1, 3, 3); }
   return c;
 }
-function gaussR(r) { let u = 0, v = 0; while (!u) u = r(); while (!v) v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(6.283 * v); }
 function glowTex() { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.2, 'rgba(255,255,255,.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); }
 
-// ---------- géométrie de la colonie ----------
-const dirOf = (u, lat) => { const phi = u * 6.283; return new THREE.Vector3(-Math.cos(phi) * Math.cos(lat), Math.sin(lat), Math.sin(phi) * Math.cos(lat)); };
-const C0 = dirOf(COL.u, COL.lat), EAST = new THREE.Vector3(0, 1, 0).cross(C0).normalize().negate(), NORTH = C0.clone().cross(EAST).normalize().negate();
-// emplacements (est, nord) en unités de surface
-const SLOT = {hab: [0, 0], gov: [0, 1.8], lab: [1.9, 1], pro: [3.4, .2], ars: [2.9, -1.6], def: [1.3, -2.4], mine: [-2.1, -1.4], raf: [-3.4, .15], cen: [-2, 1.7], eco: [-.45, 3.2]};
-for (const k in SLOT) { SLOT[k][0] *= 1; }
-function surfPoint(e, n, lift = 0) {
-  const v = C0.clone().addScaledVector(EAST, e / RP).addScaledVector(NORTH, n / RP).normalize();
-  return {pos: v.clone().multiplyScalar(RP + lift), up: v};
-}
-function place(obj, e, n, lift = 0) {
-  const {pos, up} = surfPoint(e, n, lift); obj.position.copy(pos);
-  obj.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+// ---------- placement sur la surface ----------
+const V3 = d => new THREE.Vector3(d[0], d[1], d[2]);
+function placeAt(obj, p, d, lift = 0) {
+  const up = V3(d).normalize(); obj.position.copy(up).multiplyScalar(surfR(p, d) + lift);
+  obj.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up); return up;
 }
 // matériaux partagés
 let MAT = null;
@@ -229,17 +209,36 @@ export function initPlanet(canvas) {
   const sun = new THREE.DirectionalLight(0xffffff, 1.15); scene.add(sun);
   const amb = new THREE.AmbientLight(0x8090b8, .22); scene.add(amb);
   const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({map: glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending})); sunSprite.scale.set(160, 160, 1); scene.add(sunSprite);
-  // planète
+  // planète : couleur + relief (texture peinte), détail procédural de près, mers brillantes, lumières de nuit
+  const blank = new THREE.DataTexture(new Uint8Array([90, 90, 100, 255]), 1, 1, THREE.RGBAFormat); blank.needsUpdate = true;
+  const flat = new THREE.DataTexture(new Uint8Array([128, 0, 0, 255]), 1, 1, THREE.RGBAFormat); flat.needsUpdate = true;
   const planetMat = new THREE.ShaderMaterial({
-    uniforms: {map: {value: null}, lights: {value: null}, sunDir: {value: new THREE.Vector3(1, 0, 0)}, vit: {value: 1}, amb: {value: .07}, lightK: {value: 1.4}},
-    vertexShader: 'varying vec2 vUv; varying vec3 vN; void main(){ vUv=uv; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-    fragmentShader: `uniform sampler2D map; uniform sampler2D lights; uniform vec3 sunDir; uniform float vit; uniform float amb; uniform float lightK; varying vec2 vUv; varying vec3 vN;
-      void main(){ vec3 c=texture2D(map,vUv).rgb; float g=dot(c,vec3(.3,.59,.11)); vec3 dead=mix(vec3(g),vec3(.46,.38,.29),.65); c=mix(c,dead,(1.0-vit)*.8);
-        float d=dot(normalize(vN),sunDir); float lit=clamp(d*1.15+.05,0.0,1.0); vec3 col=c*(amb+lit*1.08);
-        float night=smoothstep(.12,-.22,d); col+=texture2D(lights,vUv).rgb*night*lightK; gl_FragColor=vec4(col,1.0); }`
+    extensions: {derivatives: true},
+    uniforms: {map: {value: blank}, hmap: {value: flat}, lights: {value: null}, sunDir: {value: new THREE.Vector3(1, 0, 0)}, camPos: {value: new THREE.Vector3()}, vit: {value: 1}, amb: {value: .07}, lightK: {value: 1.4}, bumpK: {value: 1.2}, time: {value: 0}, glowCol: {value: new THREE.Color('#ff6a20')}},
+    vertexShader: 'varying vec2 vUv; varying vec3 vN; varying vec3 vPos; void main(){ vUv=uv; vN=normalize(mat3(modelMatrix)*normal); vPos=(modelMatrix*vec4(position,1.0)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(vPos,1.0); }',
+    fragmentShader: `uniform sampler2D map; uniform sampler2D hmap; uniform sampler2D lights; uniform vec3 sunDir; uniform vec3 camPos; uniform float vit; uniform float amb; uniform float lightK; uniform float bumpK; uniform float time; uniform vec3 glowCol;
+      varying vec2 vUv; varying vec3 vN; varying vec3 vPos;
+      float hash(vec3 p){ p=fract(p*.3183099+.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+      float vnoise(vec3 x){ vec3 i=floor(x); vec3 f=fract(x); f=f*f*(3.0-2.0*f);
+        return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z); }
+      vec3 perturb(vec3 pos, vec3 n, float h){ vec3 dx=dFdx(pos); vec3 dy=dFdy(pos); vec2 dh=vec2(dFdx(h),dFdy(h)); vec3 r1=cross(dy,n); vec3 r2=cross(n,dx); float det=dot(dx,r1); vec3 g=sign(det)*(dh.x*r1+dh.y*r2); return normalize(abs(det)*n-g); }
+      void main(){
+        vec3 c=texture2D(map,vUv).rgb; vec4 hm=texture2D(hmap,vUv); float liq=hm.g; float glow=hm.b; float land=1.0-smoothstep(.3,.7,liq);
+        float gr=dot(c,vec3(.3,.59,.11)); c=mix(c,mix(vec3(gr),vec3(.46,.38,.29),.6),(1.0-vit)*.75*land);
+        float dist=length(camPos-vPos); float dk=clamp((34.0-dist)/20.0,0.0,1.0);
+        float micro=vnoise(vPos*7.0)*.55+vnoise(vPos*21.0)*.3+vnoise(vPos*63.0)*.15;
+        float h=hm.r*bumpK*land + (micro-.5)*.06*dk*land + (1.0-land)*vnoise(vPos*4.0+vec3(time*.15))*.01;
+        c*=1.0+(micro-.5)*.22*dk*land;
+        vec3 N=perturb(vPos,normalize(vN),h);
+        float d=dot(N,sunDir); float lit=clamp(d*1.1+.05,0.0,1.0); vec3 col=c*(amb+lit*1.05);
+        { vec3 V=normalize(camPos-vPos); vec3 H=normalize(sunDir+V); col+=pow(max(dot(N,H),0.0),70.0)*.55*lit*(1.0-land)*vec3(1.0,.95,.85); }
+        float night=smoothstep(.12,-.22,dot(normalize(vN),sunDir));
+        col+=texture2D(lights,vUv).rgb*night*lightK;
+        col+=glowCol*glow*(.55+.45*night)*(.85+.15*sin(time*2.0+vPos.x));
+        gl_FragColor=vec4(col,1.0); }`
   });
-  const planet = new THREE.Mesh(new THREE.SphereGeometry(RP, 96, 64), planetMat); scene.add(planet);
-  const clouds = new THREE.Mesh(new THREE.SphereGeometry(RP * 1.012, 64, 48), new THREE.MeshLambertMaterial({transparent: true, depthWrite: false, opacity: .85})); scene.add(clouds);
+  const planet = new THREE.Mesh(new THREE.SphereGeometry(RP, SEG_W, SEG_H), planetMat); scene.add(planet);
+  const clouds = new THREE.Mesh(new THREE.SphereGeometry(RP * 1.035, 96, 64), new THREE.MeshLambertMaterial({transparent: true, depthWrite: false, opacity: .9})); scene.add(clouds);
   const atmoMat = new THREE.ShaderMaterial({
     uniforms: {col: {value: new THREE.Color('#8ab8f0')}, sunDir: {value: new THREE.Vector3(1, 0, 0)}, k: {value: 1}},
     vertexShader: 'varying vec3 vNv; varying vec3 vNw; void main(){ vNv=normalize(normalMatrix*normal); vNw=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
@@ -257,7 +256,7 @@ export function initPlanet(canvas) {
   const colony = new THREE.Group(); scene.add(colony);
   const orbit = new THREE.Group(); scene.add(orbit);
   const sibs = new THREE.Group(); scene.add(sibs);
-  R = {renderer, scene, cam, ctl, planet, planetMat, clouds, atmo, atmoMat, shield, shieldMat, sun, amb, sunSprite, colony, orbit, sibs, glow, ray: new THREE.Raycaster(), hits: [], lightsCnv: document.createElement('canvas'), smoke: []};
+  R = {blank, renderer, scene, cam, ctl, planet, planetMat, clouds, atmo, atmoMat, shield, shieldMat, sun, amb, sunSprite, colony, orbit, sibs, glow, ray: new THREE.Raycaster(), hits: [], lightsCnv: document.createElement('canvas'), smoke: []};
   R.lightsTex = new THREE.CanvasTexture(R.lightsCnv); window.__CRP = R;
   if (window.CR_BACKEND) loadModels().then(n => { if (n) console.log(`${n} modèle(s) 3D chargé(s)`); });
   const fx = document.createElement('div'); fx.id = 'pfx'; document.body.appendChild(fx); R.fx = fx;
@@ -311,29 +310,30 @@ function buildColony(p) {
   for (const grp of [colony, orbit]) while (grp.children.length) grp.remove(grp.children[0]);
   R.hits = []; R.anim = []; R.blds = []; R.deps = {};
   if (!p.owner) return;
-  const keys = Object.keys(SLOT).filter(k => (p.b[k] || 0) > 0 || p.q.some(q => q.k === k));
+  const plan = cityPlan(p), keys = Object.keys(plan.slots).filter(k => (p.b[k] || 0) > 0 || p.q.some(q => q.k === k));
   keys.forEach((k, i) => {
     const L = p.b[k] || 1, m = buildingMesh(k, L, accent), building = !p.b[k] || p.q.some(q => q.k === k);
     const s = BS * (1 + Math.min(L, 20) * .03); m.scale.setScalar(s);
     if (building) { const sc = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.6, 1.2), mats().scaf); sc.position.y = .8; m.add(sc); const bl = new THREE.Mesh(new THREE.SphereGeometry(.06, 6, 4), new THREE.MeshBasicMaterial({color: '#ffb347'})); bl.position.y = 1.65; bl.userData.blink = true; m.add(bl); }
     if (p.vit < 12) m.traverse(o => { if (o.material && o.material.color && !o.userData.win) { o.material = o.material.clone(); o.material.color.multiplyScalar(.45); } });
-    place(m, SLOT[k][0], SLOT[k][1]); m.userData.hit = {k: 'b', id: k}; m.userData.idx = i; m.userData.k = k;
+    const cell = plan.slots[k]; placeAt(m, p, cell.d);
+    if (cell.platform) { const pf = new THREE.Mesh(new THREE.CylinderGeometry(1.1, .9, .25, 16), mats().dark); pf.position.y = -.1; m.add(pf); }
+    m.userData.hit = {k: 'b', id: k}; m.userData.idx = i; m.userData.k = k;
     colony.add(m); R.hits.push(m); R.blds.push(m); R.anim.push(...m.userData.anim);
   });
-  // maisons : la population
-  const r = rng(p.seed + 21), n = Math.min(260, Math.floor(p.pop * 12));
+  // maisons : la population, sur les cellules de la ville (jamais dans l'eau)
+  const r = rng(p.seed + 21), n = Math.min(plan.houses.length, 320, Math.floor(p.pop * 14));
   if (n) {
-    const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(.09, .1, .09), new THREE.MeshLambertMaterial({color: '#9aa6c4'}), n), dummy = new THREE.Object3D();
-    const spread = 2 + Math.sqrt(p.pop) * .6;
+    const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(.1, .1, .1), new THREE.MeshLambertMaterial({color: '#a3aecb'}), n), dummy = new THREE.Object3D();
     for (let i = 0; i < n; i++) {
-      let e, nn, tries = 0; do { const a = r() * 6.283, d = .6 + Math.sqrt(r()) * spread; e = Math.cos(a) * d * 1.3; nn = Math.sin(a) * d; tries++; } while (tries < 8 && Object.values(SLOT).some(([x, y]) => Math.hypot(x - e, y - nn) < .75));
-      place(dummy, e, nn); const h = .6 + r() * 1.4 * (p.pop > 15 ? 1.8 : 1); dummy.scale.set(1, h, 1); dummy.translateY(.05 * h); dummy.updateMatrix(); inst.setMatrixAt(i, dummy.matrix);
+      const c = plan.houses[i], d = offset(c.d, (r() - .5) * .012, (r() - .5) * .012);
+      placeAt(dummy, p, d); const h = .6 + r() * 1.3 * (1 + Math.min(p.pop, 30) / 20) * (1 - i / n * .6); dummy.rotateY(r() * 3); dummy.scale.set(1, h, 1); dummy.translateY(.05 * h); dummy.updateMatrix(); inst.setMatrixAt(i, dummy.matrix);
     }
     colony.add(inst);
   }
-  // fosses de mine (épuisement)
-  const pits = Math.floor((1 - p.rsv.M / p.res0.M) * 10);
-  for (let i = 0; i < pits; i++) { const d = new THREE.Mesh(new THREE.CircleGeometry(.25 + r() * .35, 18), mats().pit); d.rotation.x = -Math.PI / 2; const g = new THREE.Group(); g.add(d); place(g, -1.6 - 1.6 * r() - .6, -1.1 - 1.8 * r() + .6, .015); colony.add(g); }
+  // fosses de mine (épuisement), autour de la mine
+  const mc = plan.slots.mine || plan.slots.gov, pits = mc ? Math.floor((1 - p.rsv.M / p.res0.M) * 12) : 0;
+  for (let i = 0; i < pits; i++) { const d = new THREE.Mesh(new THREE.CircleGeometry(.18 + r() * .3, 18), mats().pit); d.rotation.x = -Math.PI / 2; const g = new THREE.Group(); g.add(d); const a = r() * 6.283, rr = .03 + r() * .05; placeAt(g, p, offset(mc.d, Math.cos(a) * rr, Math.sin(a) * rr), .02); colony.add(g); }
   // filons (cliquables) répartis sur tout le globe, avec une colonne de lumière pour les repérer depuis l'orbite
   depSites(p).forEach((site, idx) => {
     const k = site.k, left = p.rsv[k] / Math.max(1, p.res0[k]), s0 = (.45 + .55 * Math.sqrt(left)) * (.75 + site.rich * .3), g = new THREE.Group();
@@ -345,7 +345,7 @@ function buildColony(p) {
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({map: R.glow, color: col, transparent: true, opacity: .35, depthWrite: false, blending: THREE.AdditiveBlending})); halo.scale.set(1.6, 1.6, 1); halo.position.y = .3; g.add(halo); g.userData.halo = halo;
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(.05, .14, 3.2, 8, 1, true), new THREE.MeshBasicMaterial({color: col, transparent: true, opacity: .22, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide}));
     beam.position.y = 1.6; g.add(beam); g.userData.beam = beam;
-    const up = dirOf(site.u, site.lat); g.scale.setScalar(s0 * .9); g.position.copy(up).multiplyScalar(RP); g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+    g.scale.setScalar(s0 * .9); const up = placeAt(g, p, site.d);
     g.userData.hit = {k: 'dep', id: k, s: idx}; g.userData.up = up;
     colony.add(g); R.hits.push(g); R.deps[idx] = g;
   });
@@ -357,16 +357,26 @@ function buildSystem(p) {
   const sys = SY(p.sys); let i = 0;
   for (const id of sys.planets) {
     if (id === p.id) continue; const q = P(id), r = rng(q.seed);
-    const m = new THREE.Mesh(new THREE.SphereGeometry(4 + q.size * 1.6 + (q.type === 'gaz' ? 6 : 0), 32, 20), new THREE.MeshLambertMaterial({map: surfaceTex(q)}));
+    const m = new THREE.Mesh(new THREE.SphereGeometry(4 + q.size * 1.6 + (q.type === 'gaz' ? 6 : 0), 32, 20), new THREE.MeshLambertMaterial({color: PT[q.type].col[1]}));
     const a = r() * 6.283, d = 260 + i * 90; m.position.set(Math.cos(a) * d, (r() - .3) * 120, Math.sin(a) * d - 120); sibs.add(m); i++;
   }
 }
 export function openPlanet(pid, emerge) {
   const p = P(pid); PV.pid = pid; PV.open = true; PV.t0 = performance.now(); PV.emerge = !!emerge;
   R.renderer.domElement.style.display = 'block';
-  R.planetMat.uniforms.map.value = surfaceTex(p);
-  const ty = PT[p.type];
-  R.clouds.visible = !['ast', 'gaz', 'vol'].includes(p.type); if (R.clouds.visible) { R.clouds.material.map = cloudTex(p.seed); R.clouds.material.needsUpdate = true; }
+  // relief et textures : version rapide puis haute définition (en cache)
+  const ty = PT[p.type], key = p.id + ':' + p.seed + ':' + p.type, cached = PAINT.get(key);
+  if (R.painted !== p.id) {
+    const pos = R.planet.geometry.attributes.position; for (let k = 0; k < pos.count; k++) { const x = pos.getX(k), y = pos.getY(k), z = pos.getZ(k), l = Math.hypot(x, y, z) || 1; pos.setXYZ(k, x / l * RP, y / l * RP, z / l * RP); } pos.needsUpdate = true; R.planet.geometry.computeVertexNormals();
+    R.planetMat.uniforms.map.value = R.blank; R.clouds.visible = false;
+  }
+  if (cached && cached.hi) applyPaint(p, cached.hi);
+  else {
+    const lbl = document.getElementById('emtxt'); if (lbl && !emerge) { lbl.textContent = 'Cartographie de la planète…'; lbl.style.opacity = 1; }
+    const ent = cached || {}; PAINT.set(key, ent); if (PAINT.size > 6) PAINT.delete(PAINT.keys().next().value);
+    if (!ent.lo) requestPaint(p, 512, 256, r => { ent.lo = r; if (!ent.hi) applyPaint(p, r); });
+    requestPaint(p, 1536, 768, r => { ent.hi = r; applyPaint(p, r); });
+  }
   R.atmo.visible = !!ATMO[p.type]; if (ATMO[p.type]) R.atmoMat.uniforms.col.value.set(ATMO[p.type]);
   R.planet.scale.setScalar(p.type === 'gaz' ? 1 : 1); R.sig = null; R.popSig = -1;
   buildSystem(p); buildColony(p); R.sig = sig(p);
@@ -378,16 +388,17 @@ export function openPlanet(pid, emerge) {
 // caméra : toujours en orbite autour du centre de la planète
 function frameColony(k = 1) {
   R.ctl.target.set(0, 0, 0); R.cam.up.set(0, 1, 0); R.fly = null;
-  R.cam.position.copy(C0).multiplyScalar(26 * k).addScaledVector(NORTH, -5 * k); R.ctl.update();
+  const d = V3(siteOf(P(PV.pid))), {N} = tangent(siteOf(P(PV.pid)));
+  R.cam.position.copy(d).multiplyScalar(26 * k).addScaledVector(V3(N), -5 * k); R.ctl.update();
 }
 function flyTo(dir, dist) { R.fly = {dir: dir.clone().normalize(), dist: dist || clamp(R.cam.position.length(), RP + 5, 30)}; }
 export function planetView(mode) {
   if (!R || !PV.open) return null;
-  if (mode === 'colony') { flyTo(C0.clone().addScaledVector(NORTH, -.15)); return null; }
+  if (mode === 'colony') { flyTo(V3(siteOf(P(PV.pid)))); return null; }
   const k = mode === 'nextC' ? 'C' : 'M', list = depSites(P(PV.pid)).map((s, i) => ({...s, i})).filter(s => s.k === k);
   if (!list.length) return 'Aucun gisement de ce type ici.';
   R.siteIdx = R.siteIdx || {}; const n = R.siteIdx[k] = ((R.siteIdx[k] ?? -1) + 1) % list.length, s = list[n];
-  flyTo(dirOf(s.u, s.lat), clamp(R.cam.position.length(), RP + 8, RP + 14)); PV.focusSite = s.i;
+  flyTo(V3(s.d), clamp(R.cam.position.length(), RP + 8, RP + 14)); PV.focusSite = s.i;
   return `${k === 'M' ? 'Filon de métal' : 'Gisement de cristaux'} ${n + 1}/${list.length} · richesse ×${s.rich}`;
 }
 export function closePlanet() { PV.open = false; if (R) R.renderer.domElement.style.display = 'none'; }
@@ -400,19 +411,21 @@ export function renderPlanet(dt) {
   if (!PV.open || !st.G || !R) return;
   const p = P(PV.pid), t = performance.now() / 1000;
   const sg = sig(p); if (sg !== R.sig) { R.sig = sg; buildColony(p); }
-  const ps = Math.round(p.pop * 2); if (ps !== R.popSig) { R.popSig = ps; lightsCanvas(p, R.lightsCnv); R.lightsTex.needsUpdate = true; R.planetMat.uniforms.lights.value = R.lightsTex; }
+  const ps = Math.round(p.pop * 2) + ':' + p.owner + ':' + (p.site || []).join(); if (ps !== R.popSig) { R.popSig = ps; lightsCanvas(p, R.lightsCnv); R.lightsTex.needsUpdate = true; R.planetMat.uniforms.lights.value = R.lightsTex; }
   // l'étoile tourne autour de la planète : cycle jour/nuit de 4 minutes
   const th = ((Date.now() / 1000) / 240 + (p.seed % 1000) / 1000) * 6.283;
   const sunDir = new THREE.Vector3(Math.sin(th), .32, Math.cos(th)).normalize();
   R.sun.position.copy(sunDir).multiplyScalar(100); R.sunSprite.position.copy(sunDir).multiplyScalar(900);
   R.planetMat.uniforms.sunDir.value.copy(sunDir); R.atmoMat.uniforms.sunDir.value.copy(sunDir);
+  R.planetMat.uniforms.camPos.value.copy(R.cam.position); R.planetMat.uniforms.time.value = t;
+  R.planetMat.uniforms.glowCol.value.set(p.type === 'tox' ? '#c6ff4a' : '#ff6a20');
   const vit = p.owner ? p.vit / 100 : 1; R.planetMat.uniforms.vit.value = vit;
   if (R.atmo.visible) { const base = new THREE.Color(ATMO[p.type]); R.atmoMat.uniforms.col.value.copy(base.lerp(new THREE.Color('#9a7a52'), (1 - vit) * .8)); }
   R.clouds.rotation.y = t * .006; if (R.clouds.visible) R.clouds.material.color.set(vit < .5 ? '#b8a890' : '#ffffff');
   const em = PV.emerge ? clamp((performance.now() - PV.t0) / 9000, 0, 1) : 1;
   R.planetMat.uniforms.lightK.value = 1.5 * em;
   // nuit sur la colonie : fenêtres allumées
-  const night = clamp((.15 - C0.dot(sunDir)) / .4, 0, 1);
+  const night = clamp((.15 - V3(siteOf(p)).dot(sunDir)) / .4, 0, 1);
   mats().win.color.setRGB(.25 + .75 * night, .22 + .63 * night, .15 + .42 * night);
   R.amb.intensity = .22 + .3 * night;
   // apparition des bâtiments
