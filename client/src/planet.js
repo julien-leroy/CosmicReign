@@ -475,7 +475,7 @@ class FreeOrbit {
   constructor(cam, el) {
     Object.assign(this, {cam, el, target: new THREE.Vector3(), minDistance: 1, maxDistance: 100, rotateSpeed: .5, zoomSpeed: .9, vx: 0, vy: 0, drag: null, zoomTo: null});
     el.addEventListener('pointerdown', e => { if (e.button !== 0 && e.pointerType === 'mouse') return; this.drag = {x: e.clientX, y: e.clientY, id: e.pointerId}; this.vx = this.vy = 0; });
-    addEventListener('pointermove', e => { const d = this.drag; if (!d || d.id !== e.pointerId) return; const k = 2.6 / Math.max(300, el.clientHeight) * this.rotateSpeed / .5; this.vx = -(e.clientX - d.x) * k; this.vy = (e.clientY - d.y) * k; this.apply(this.vx, this.vy); d.x = e.clientX; d.y = e.clientY; });
+    addEventListener('pointermove', e => { const d = this.drag; if (!d || d.id !== e.pointerId) return; const k = 2.6 / Math.max(300, el.clientHeight) * this.rotateSpeed / .5; this.vx = -(e.clientX - d.x) * k; this.vy = -(e.clientY - d.y) * k; this.apply(this.vx, this.vy); d.x = e.clientX; d.y = e.clientY; });
     addEventListener('pointerup', e => { if (this.drag && this.drag.id === e.pointerId) this.drag = null; });
     el.addEventListener('wheel', e => { e.preventDefault(); const len = this.cam.position.distanceTo(this.target); this.zoomTo = clamp((this.zoomTo || len) * Math.exp(Math.sign(e.deltaY) * Math.min(.3, Math.abs(e.deltaY) * .0012 * this.zoomSpeed)), this.minDistance, this.maxDistance); }, {passive: false});
   }
@@ -551,19 +551,21 @@ export function initPlanet(canvas) {
   const planet = new THREE.Mesh(new THREE.IcosahedronGeometry(RP, 4), planetMat); scene.add(planet);
   // nuages en aplats : le canal alpha est seuillé (bords nets mais lisses)
   const cloudMat = new THREE.ShaderMaterial({transparent: true, depthWrite: false, extensions: {derivatives: true},
-    uniforms: {map: {value: null}, sunDir: {value: new THREE.Vector3(1, 0, 0)}, color: {value: new THREE.Color('#ffffff')}},
-    vertexShader: 'varying vec2 vUv; varying vec3 vN; void main(){ vUv=uv; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-    fragmentShader: `uniform sampler2D map; uniform vec3 sunDir; uniform vec3 color; varying vec2 vUv; varying vec3 vN;
+    uniforms: {map: {value: null}, sunDir: {value: new THREE.Vector3(1, 0, 0)}, color: {value: new THREE.Color('#ffffff')}, camPos: {value: new THREE.Vector3()}, fade: {value: 0}},
+    vertexShader: 'varying vec2 vUv; varying vec3 vN; varying vec3 vW; void main(){ vUv=uv; vN=normalize(mat3(modelMatrix)*normal); vW=(modelMatrix*vec4(position,1.0)).xyz; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader: `uniform sampler2D map; uniform vec3 sunDir; uniform vec3 color; uniform vec3 camPos; uniform float fade; varying vec2 vUv; varying vec3 vN; varying vec3 vW;
       void main(){ float a=texture2D(map,vUv).a; float e=fwidth(a)*.8+1e-4; float m=smoothstep(.42-e,.42+e,a)*.88; float m2=smoothstep(.62-e,.62+e,a);
-        float l=clamp(dot(normalize(vN),sunDir)*1.1+.15,0.0,1.0); vec3 c=color*mix(.82,1.0,m2)*(.12+l*.95); gl_FragColor=vec4(c,m*(.25+.75*smoothstep(-.3,.2,dot(normalize(vN),sunDir)))); }`});
-  const clouds = new THREE.Mesh(new THREE.SphereGeometry(RP * 1.11, 96, 64), cloudMat); scene.add(clouds);
+        float l=clamp(dot(normalize(vN),sunDir)*1.1+.15,0.0,1.0); vec3 c=color*mix(.82,1.0,m2)*(.12+l*.95); // dégagés au centre de la vue (surtout de près) : on voit la surface, les nuages restent visibles vers les bords
+        float rim=1.0-clamp(dot(normalize(vN),normalize(camPos-vW)),0.0,1.0); float keep=mix(1.0-fade,1.0,smoothstep(.25,.72,rim));
+        gl_FragColor=vec4(c,m*keep*(.25+.75*smoothstep(-.3,.2,dot(normalize(vN),sunDir)))); }`});
+  const clouds = new THREE.Mesh(new THREE.SphereGeometry(RP * 1.2, 96, 64), cloudMat); scene.add(clouds);
   const atmoMat = new THREE.ShaderMaterial({
     uniforms: {col: {value: new THREE.Color('#8ab8f0')}, sunDir: {value: new THREE.Vector3(1, 0, 0)}, k: {value: 1}},
     vertexShader: 'varying vec3 vNv; varying vec3 vNw; void main(){ vNv=normalize(normalMatrix*normal); vNw=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
     fragmentShader: 'uniform vec3 col; uniform vec3 sunDir; uniform float k; varying vec3 vNv; varying vec3 vNw; void main(){ float i=pow(clamp(.78-dot(vNv,vec3(0.,0.,1.)),0.,1.),2.6); float s=clamp(dot(vNw,sunDir)+.35,0.,1.); gl_FragColor=vec4(col*i*(.2+s)*k,1.0); }',
     side: THREE.BackSide, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false
   });
-  const atmo = new THREE.Mesh(new THREE.SphereGeometry(RP * 1.2, 64, 48), atmoMat); scene.add(atmo);
+  const atmo = new THREE.Mesh(new THREE.SphereGeometry(RP * 1.27, 64, 48), atmoMat); scene.add(atmo);
   const shieldMat = new THREE.ShaderMaterial({
     uniforms: {k: {value: 0}, t: {value: 0}},
     vertexShader: 'varying vec3 vNv; varying vec3 vP; void main(){ vNv=normalize(normalMatrix*normal); vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
@@ -751,7 +753,7 @@ function buildFx(p, L) {
         void main(){ float lat=abs(vP.y); float band=smoothstep(.72,.8,lat)*(1.0-smoothstep(.86,.95,lat)); float lon=atan(vP.z,vP.x);
           float w=.5+.5*sin(lon*9.0+t*.6+sin(lon*3.0-t*.4)*2.0); float w2=.5+.5*sin(lon*23.0-t*1.1);
           float e=fwidth(w)*.8+1e-4; float r1=smoothstep(.55-e,.55+e,w), r2=smoothstep(.8-e,.8+e,w); float eb=fwidth(band)*.8+1e-4; float bb=smoothstep(.5-eb,.5+eb,band); gl_FragColor=vec4(col*(.75+.25*r2), bb*(r1*.32+r2*.25)); }`});
-    const m = new THREE.Mesh(new THREE.SphereGeometry(RP * 1.17, 96, 48), mat); fx.add(m); R.fxAnim.push(t => { mat.uniforms.t.value = t; });
+    const m = new THREE.Mesh(new THREE.SphereGeometry(RP * 1.25, 96, 48), mat); fx.add(m); R.fxAnim.push(t => { mat.uniforms.t.value = t; });
   }
   if (F_.has('crystals') && !L.isGas) {
     const g = gen(p), land = fib().filter((d, i) => i % 3 === 0 && g.info(...d).land), pts = land.filter((d, i) => i % Math.max(1, Math.floor(land.length / 70)) === 0).slice(0, 45);
@@ -852,7 +854,7 @@ export function renderPlanet(dt) {
   const vit = p.owner ? p.vit / 100 : 1; R.planetMat.uniforms.vit.value = vit;
   for (const f of R.fxAnim || []) f(t);
   if (R.atmo.visible && R.atmoBase) { const base = R.atmoBase.clone(); R.atmoMat.uniforms.col.value.copy(base.lerp(new THREE.Color('#9a7a52'), (1 - vit) * .8)); }
-  R.clouds.rotation.y = t * .006; if (R.clouds.visible) { R.clouds.material.uniforms.color.value.set(vit < .5 ? '#b8a890' : '#ffffff'); R.clouds.material.uniforms.sunDir.value.copy(sunDir); }
+  R.clouds.rotation.y = t * .006; if (R.clouds.visible) { R.clouds.material.uniforms.color.value.set(vit < .5 ? '#b8a890' : '#ffffff'); R.clouds.material.uniforms.sunDir.value.copy(sunDir); const cu = R.clouds.material.uniforms; cu.camPos.value.copy(R.cam.position); cu.fade.value = clamp((24 - R.cam.position.length()) / 14, 0, 1) * .9; }
   const em = PV.emerge ? clamp((performance.now() - PV.t0) / 9000, 0, 1) : 1;
   R.planetMat.uniforms.lightK.value = 1.5 * em;
   // nuit sur la colonie : fenêtres allumées

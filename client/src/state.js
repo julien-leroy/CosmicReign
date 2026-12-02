@@ -236,6 +236,17 @@ export function startOk(pid) {
   const s = SY(p.sys); if (s.owner || s.r <= 190) return false;
   const md = 75 * Math.max(.3, (G.R || 430) / 430); return G.systems.every(o => !o.owner || Math.hypot(o.x - s.x, o.z - s.z) > md);
 }
+// pourquoi une planète ne peut pas servir de monde natal (null si elle le peut)
+export function startWhy(pid) {
+  const G = st.G, p = P(pid); if (!p) return 'Planète inconnue.';
+  if (p.owner) return 'Ce monde est déjà habité.';
+  if (!['jar', 'ter', 'oce'].includes(p.type)) return 'Trop hostile pour une jeune civilisation : choisissez un monde-jardin, tellurique ou océanique.';
+  if (p.size < 3) return 'Trop petite pour accueillir une capitale (taille 3 minimum).';
+  const s = SY(p.sys); if (s.owner) return 'Ce système appartient déjà à un empire.';
+  if (s.r <= 190) return 'Trop proche du cœur de la galaxie, bien trop dangereux pour débuter.';
+  const md = 75 * Math.max(.3, (G.R || 430) / 430); if (!G.systems.every(o => !o.owner || Math.hypot(o.x - s.x, o.z - s.z) > md)) return 'Trop proche d’un empire existant.';
+  return null;
+}
 export function startCandidates() {
   const G = st.G, taken = G.systems.filter(s => s.owner);
   const ok = G.planets.filter(p => !p.owner && ['jar', 'ter', 'oce'].includes(p.type) && p.size >= 3 && !SY(p.sys).owner && SY(p.sys).r > 190

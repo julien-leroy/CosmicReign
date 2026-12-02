@@ -3,7 +3,7 @@ import {planetLook, FEATS, speciesOf} from './terrain.js';
 import {RES, RN, PT, STARS, BLD, BORDER, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, DOCS, SPEEDS, PCOLORS, GSIZES} from './data.js';
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates, popMax, workers, habOf, qSlots, bCost, bTime, bReq, projReq,
   techCap, techCost, techTime, shipCost, shipReq, canPay, range, colonyCap, bioOk, esc, fmt, dur, d3, clamp, bus, log, save, wipeSave,
-  generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites, foodOf} from './state.js';
+  generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites, foodOf, startWhy} from './state.js';
 import {startBuild, cancelBuild, startProj, startResearch, queueShips, launch, travelTime, inRange, maxShield, zonePower, defPower, zoneMult,
   rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, capCost, CAP_CD, dispatch, OFFER, score, fleetCargo, fleetStam, fleetStamMax} from './sim.js';
 import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt, saveCam, restoreCam} from './galaxy.js';
@@ -69,7 +69,19 @@ function renderSide() {
   setHTML(el, h);
 }
 function sideChoose() {
-  let h = `<h2>Choisissez votre monde</h2><p class="mut">L’univers existe déjà : des empires s’y développent depuis plusieurs heures. Voici des mondes libres et accueillants, loin des frontières.</p>`;
+  let h = `<h2>Choisissez votre monde</h2><p class="mut">Cliquez sur n’importe quelle planète de la carte pour la visiter de près, puis établissez-vous si elle vous plaît. Les mondes-jardins, telluriques et océaniques de taille 3 ou plus, loin des empires, peuvent accueillir votre civilisation.</p>`;
+  // système sélectionné sur la carte : toutes ses planètes, visitables
+  if (GX.sel && GX.sel.k === 's') {
+    const s = SY(GX.sel.id);
+    h += `<h3>${esc(s.name)}</h3>`;
+    for (const pid of s.planets) {
+      const p = P(pid), ty = PT[p.type], why = startWhy(pid);
+      h += `<div class="card"><div class="fh"><b>${esc(p.name)}</b><span class="chip" style="--c:${ty.col[1]}">${ty.n}</span></div><div class="fm"><span>Taille ${p.size}/5</span>${p.owner ? `<span>${fspan(p.owner)}</span>` : ''}</div>
+        ${why ? `<small class="mut">${esc(why)}</small>` : '<small style="color:#4fe39a">Peut devenir votre monde natal.</small>'}
+        <div class="acts"><button class="btn sm" data-act="cvisit" data-v="${pid}">Visiter</button>${why ? '' : `<button class="btn sm pri" data-act="settle" data-v="${pid}">S’établir ici</button>`}</div></div>`;
+    }
+  }
+  h += `<h3>Suggestions</h3>`;
   for (const pid of UI.cands) {
     const p = P(pid), s = SY(p.sys), ty = PT[p.type];
     const zn = G().zones.slice().sort((a, b) => d3(a, s) - d3(b, s))[0], nb = majors().filter(f => f.joined && f.capital != null).map(f => d3(SY(P(f.capital).sys), s)).sort((a, b) => a - b)[0];
@@ -78,7 +90,7 @@ function sideChoose() {
       <div class="fm"><span>Taille ${p.size}/5</span><span>Étoile : ${STARS[s.star].n}</span><span>${s.planets.length} planète${s.planets.length > 1 ? 's' : ''} dans le système</span></div>
       <div class="fm"><span>Métal ×${ty.rich.M}</span><span>Énergie ×${(ty.rich.E * STARS[s.star].e).toFixed(1)}</span><span>Cristaux ×${ty.rich.C}</span></div>
       <div class="fm"><span>Zone PvE la plus proche : ${esc(zn.name)} ${'★'.repeat(zn.tier)}</span><span>Empire voisin à ${Math.round(nb || 999)} al</span></div>
-      <div class="acts"><button class="btn sm" data-act="cview" data-v="${pid}">Voir</button><button class="btn sm pri" data-act="settle" data-v="${pid}">S’établir ici</button></div></div>`;
+      <div class="acts"><button class="btn sm" data-act="cview" data-v="${pid}">Sur la carte</button><button class="btn sm" data-act="cvisit" data-v="${pid}">Visiter</button><button class="btn sm pri" data-act="settle" data-v="${pid}">S’établir ici</button></div></div>`;
   }
   return h;
 }
@@ -139,6 +151,7 @@ function renderPlanetPanel() {
     h += `<div class="row"><span>Richesse</span><span>Métal ×${ty.rich.M} · Énergie ×${ty.rich.E} · Cristaux ×${ty.rich.C}</span></div>`;
     if (p.owner && intel) h += `<div class="row"><span>Population (sonde)</span><b>${p.pop.toFixed(1)} M</b></div><div class="row"><span>Défense estimée</span><b>${Math.round(defPower(p))}</b></div>`;
     else if (p.owner) h += `<div class="hint">Envoyez une Sonde pour connaître sa population et ses défenses.</div>`;
+    else if (UI.mode === 'choose') { const why = startWhy(p.id); h += why ? `<div class="hint warn">${esc(why)}</div><div class="acts"><button class="btn" data-act="map">Choisir un autre monde</button></div>` : `<div class="hint">Ce monde peut devenir le berceau de votre civilisation.</div><div class="acts"><button class="btn pri" data-act="settle" data-v="${p.id}">S’établir ici</button><button class="btn" data-act="map">Voir d’autres mondes</button></div>`; }
     else h += `<div class="hint">${bioOk(me, p) ? 'Planète libre : un Vaisseau colonial peut s’y établir.' : `Trop hostile pour l’instant : Biologie ${ty.bio} requise.`}</div>`;
     const fl = landedAt(p.id);
     if (fl) {
@@ -341,7 +354,7 @@ export function renderAll(force) {
   if (force) for (const k in last) last[k] = null;
   if (!G() || !F('me')) return;
   watchEvents(); renderTop(); renderSide(); renderPlanetPanel(); renderDrawer(); renderLog(); renderTuto();
-  $('#back').hidden = UI.view !== 'planet'; $('#pviews').hidden = UI.view !== 'planet';
+  $('#back').hidden = UI.view !== 'planet'; $('#pviews').hidden = UI.view !== 'planet' || UI.mode === 'choose';
 }
 
 // ================= NAVIGATION =================
@@ -404,6 +417,7 @@ function act(b) {
     case 'tnext': G().tut++; break;
     case 'tskip': G().tut = -1; break;
     case 'cview': GX.sel = {k: 's', id: P(+v).sys}; focusOn({k: 'p', id: +v}, 150); break;
+    case 'cvisit': goPlanet(+v); break;
     case 'settle': settle(+v); break;
     case 'pview': { const m = planetView(v); if (m) toast(m); break; }
     case 'frecall': { const r = doAction('frecall', {fl: +v}); if (r) toast(r); else toast('La flotte décolle avec sa cargaison.'); break; }
@@ -421,7 +435,7 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if (UI.drawer) UI.drawer = null;
     else if (GX.target) { const from = GX.target.from; GX.target = null; goPlanet(from); return; }
-    else if (UI.view === 'planet' && F('me').joined) { goMap(); restoreCam(); }
+    else if (UI.view === 'planet' && (F('me').joined || UI.mode === 'choose')) { goMap(); restoreCam(); }
     else GX.sel = null;
     renderAll();
   }
@@ -430,7 +444,7 @@ addEventListener('keydown', e => {
 // ---------- carte : événements ----------
 bus.on('pick', o => {
   if (!o) { if (!GX.target && UI.mode !== 'choose') GX.sel = null; renderAll(); return; }
-  if (UI.mode === 'choose') { GX.sel = o.k === 'p' ? {k: 's', id: P(o.id).sys} : o; renderAll(); return; }
+  if (UI.mode === 'choose') { if (o.k === 'p') { GX.sel = {k: 's', id: P(o.id).sys}; goPlanet(o.id); return; } GX.sel = o; renderAll(); return; }
   if (GX.target) {
     if (o.k === 'z') { aim('z', o.id); GX.sel = o; }
     else if (o.k === 'p') { if (targetCheck(GX.target, 'p', o.id) === true) aim('p', o.id); else GX.sel = o; }
