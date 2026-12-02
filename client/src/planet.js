@@ -650,7 +650,7 @@ function burst(k, idx) {
 }
 
 // reconstruit la colonie quand elle change
-function sig(p) { return [p.owner, p.type, JSON.stringify(p.b), p.q.map(q => q.k).join(), Math.round(p.rsv.M / p.res0.M * 10), Math.round(p.rsv.C / Math.max(1, p.res0.C) * 10), p.vit < 12, (v => v.houses.length + ':' + v.roads.length)(settlementView(p, p.pop)), Math.round(p.pop / 2), st.G.fleets.filter(x => x.land && x.tid === p.id).map(x => x.id).join()].join('|'); }
+function sig(p) { return [p.owner, p.type, JSON.stringify(p.b), p.q.map(q => q.k).join(), Math.round(p.rsv.M / p.res0.M * 10), Math.round(p.rsv.C / Math.max(1, p.res0.C) * 10), p.vit < 12, (v => v.houses.length + ':' + v.roads.length)(settlementView(p, p.pop)), p.tur || 0, p.turL || 0, Math.round(p.pop / 2), st.G.fleets.filter(x => x.land && x.tid === p.id).map(x => x.id).join()].join('|'); }
 // filons cliquables (sur toutes les planètes : colonie ou expédition minière)
 function buildDeps(p, accent) {
   // filons (cliquables) répartis sur tout le globe, avec une colonne de lumière pour les repérer depuis l'orbite
@@ -741,6 +741,17 @@ function buildColony(p) {
   for (let i = 0; i < pits; i++) { const d = new THREE.Mesh(new THREE.CircleGeometry(.18 + r() * .3, 18), mats().pit); d.rotation.x = -Math.PI / 2; const g = new THREE.Group(); g.add(d); const a = r() * 6.283, rr = .06 + r() * .1; placeAt(g, p, offset(mc.d, Math.cos(a) * rr, Math.sin(a) * rr), .02); colony.add(g); }
   buildDeps(p, accent); buildLanded(p); buildSite(p, plan, keys);
   buildRovers(p, plan, colony);
+  // tourelles de défense : un anneau autour de la ville, leur modèle suit leur niveau
+  if (p.tur > 0) {
+    const g = gen(p), c = (plan.slots.gov || Object.values(plan.slots)[0] || {d: siteOf(p)}).d, n = Math.min(p.tur, 24), Lm = (p.turL || 0) >= 4 ? 10 : (p.turL || 0) >= 2 ? 5 : 1;
+    for (let i = 0; i < n; i++) {
+      const a = i / n * 6.283 + .4; let d = null;
+      for (const rr of [.3, .24, .36, .19]) { const t = offset(c, Math.cos(a) * rr, Math.sin(a) * rr); if (g.info(...t).land) { d = t; break; } }
+      if (!d) continue;
+      const m = buildingMesh('def', Lm, accent); m.scale.setScalar(BS * (.5 + (p.turL || 0) * .04)); placeAt(m, p, d);
+      m.userData.hit = {k: 'b', id: 'def'}; colony.add(m); R.anim.push(...(m.userData.anim || []));
+    }
+  }
   // station orbitale
   if (p.b.cha) { const s = stationMesh(p.b.cha, accent); s.userData.hit = {k: 'b', id: 'cha'}; orbit.add(s); R.hits.push(s); R.station = s; } else R.station = null;
 }

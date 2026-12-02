@@ -1,12 +1,12 @@
 import {planetLook, FEATS, speciesOf, wealthOf} from './terrain.js';
 import {SET, QUALS, saveSettings} from './settings.js';
 // ===== Interface : barre du haut, panneaux, tiroirs, départ, tutoriel =====
-import {RES, RN, PT, STARS, BLD, BORDER, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, DOCS, SPEEDS, PCOLORS, GSIZES} from './data.js';
+import {RES, RN, PT, STARS, BLD, BORDER, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, DOCS, SPEEDS, PCOLORS, GSIZES, TUR} from './data.js';
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates, popMax, workers, habOf, qSlots, bCost, bTime, bReq, projReq,
   techCap, techCost, techTime, shipCost, shipReq, canPay, range, colonyCap, bioOk, esc, fmt, dur, d3, clamp, bus, log, save, wipeSave,
-  generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites, foodOf, startWhy} from './state.js';
+  generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites, foodOf, startWhy, startRisk, worldOpen, freeWorlds} from './state.js';
 import {startBuild, cancelBuild, startProj, startResearch, queueShips, launch, travelTime, inRange, maxShield, zonePower, defPower, zoneMult,
-  rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, capCost, CAP_CD, dispatch, OFFER, score, fleetCargo, fleetStam, fleetStamMax} from './sim.js';
+  rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, capCost, CAP_CD, dispatch, OFFER, score, fleetCargo, fleetStam, fleetStamMax, turretStats} from './sim.js';
 import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt, saveCam, restoreCam} from './galaxy.js';
 import {PV, openPlanet, closePlanet, planetView, focusBuilding} from './planet.js';
 
@@ -80,7 +80,7 @@ function renderSide() {
   setHTML(el, h);
 }
 function sideChoose() {
-  let h = `<h2>Choisissez votre monde</h2><p class="mut">Cliquez sur n’importe quelle planète de la carte pour la visiter de près, puis établissez-vous si elle vous plaît. Toute planète de taille 3 ou plus dotée d’une atmosphère, loin des empires, peut accueillir votre civilisation. Les mondes hostiles (désert, glace, volcans, toxiques) sont un défi : peu de vivres, croissance lente.</p>`;
+  let h = `<h2>Choisissez votre monde</h2><p class="mut">Cliquez sur n’importe quelle planète de la carte pour la visiter de près, puis établissez-vous si elle vous plaît. Toute planète vierge de taille 3 ou plus dotée d’une atmosphère peut accueillir votre civilisation, même au cœur ou à côté d’un empire si vous aimez le défi. Les mondes hostiles (désert, glace, volcans, toxiques) sont un défi : peu de vivres, croissance lente.</p>`;
   // système sélectionné sur la carte : toutes ses planètes, visitables
   if (GX.sel && (GX.sel.k === 's' || GX.sel.k === 'p')) {
     const s = SY(GX.sel.k === 's' ? GX.sel.id : P(GX.sel.id).sys), hl = GX.sel.k === 'p' ? GX.sel.id : null;
@@ -88,7 +88,7 @@ function sideChoose() {
     for (const pid of s.planets) {
       const p = P(pid), ty = PT[p.type], why = startWhy(pid);
       h += `<div class="card ${hl === pid ? 'on' : ''}" data-pick="${pid}"><div class="fh"><b>${esc(p.name)}</b><span class="chip" style="--c:${ty.col[1]}">${ty.n}</span></div><div class="fm"><span>Taille ${p.size}/5</span>${p.owner ? `<span>${fspan(p.owner)}</span>` : ''}</div>
-        ${why ? `<small class="mut">${esc(why)}</small>` : '<small style="color:#4fe39a">Peut devenir votre monde natal.</small>'}
+        ${why ? `<small class="mut">${esc(why)}</small>` : (() => { const rk = startRisk(pid); return rk.length ? `<small style="color:#ffb36a">Possible, mais risqué : ${esc(rk.join(', '))}.</small>` : '<small style="color:#4fe39a">Peut devenir votre monde natal.</small>'; })()}
         <div class="acts"><button class="btn sm" data-act="cvisit" data-v="${pid}">Visiter</button>${why ? '' : `<button class="btn sm pri" data-act="settle" data-v="${pid}">S’établir ici</button>`}</div></div>`;
     }
   }
@@ -164,7 +164,7 @@ function renderPlanetPanel() {
     { const W = wealthOf(p); h += `<div class="row"><span>Sous-sol</span><span style="color:${W.k === 'rich' ? '#ffd36a' : W.k === 'poor' ? '#ff9a7a' : 'inherit'}">${W.n}</span></div>`; }
     if (p.owner && intel) h += `<div class="row"><span>Population (sonde)</span><b>${p.pop.toFixed(1)} M</b></div><div class="row"><span>Défense estimée</span><b>${Math.round(defPower(p))}</b></div>`;
     else if (p.owner) h += `<div class="hint">Envoyez une Sonde pour connaître sa population et ses défenses.</div>`;
-    else if (UI.mode === 'choose') { const why = startWhy(p.id); h += why ? `<div class="hint warn">${esc(why)}</div><div class="acts"><button class="btn" data-act="map">Choisir un autre monde</button></div>` : `<div class="hint">Ce monde peut devenir le berceau de votre civilisation.${['jar', 'ter', 'oce'].includes(p.type) ? '' : ' <b>Monde hostile</b> : peu de vivres, une population limitée et une croissance lente. Un vrai défi.'}</div><div class="acts"><button class="btn pri" data-act="settle" data-v="${p.id}">S’établir ici</button><button class="btn" data-act="map">Voir d’autres mondes</button></div>`; }
+    else if (UI.mode === 'choose') { const why = startWhy(p.id); h += why ? `<div class="hint warn">${esc(why)}</div><div class="acts"><button class="btn" data-act="map">Choisir un autre monde</button></div>` : `<div class="hint">Ce monde peut devenir le berceau de votre civilisation.${startRisk(p.id).length ? ` <b>Risqué</b> : ${esc(startRisk(p.id).join(', '))}.` : ''}${['jar', 'ter', 'oce'].includes(p.type) ? '' : ' <b>Monde hostile</b> : peu de vivres, une population limitée et une croissance lente. Un vrai défi.'}</div><div class="acts"><button class="btn pri" data-act="settle" data-v="${p.id}">S’établir ici</button><button class="btn" data-act="map">Voir d’autres mondes</button></div>`; }
     else h += `<div class="hint">${bioOk(me, p) ? 'Planète libre : un Vaisseau colonial peut s’y établir.' : `Trop hostile pour l’instant : Biologie ${ty.bio} requise.`}</div>`;
     const fl = landedAt(p.id);
     if (fl) {
@@ -191,6 +191,12 @@ function renderPlanetPanel() {
   <div class="row" data-tip="prod"><span>Production /h</span><span>${['M', 'E', 'C', 'S'].map(k => `<span class="r ${k}">${fmt(ph(r[k]))}</span>`).join(' ')}</span></div>
   <div class="row" data-tip="stam" id="tg-stam"><span>Extraction manuelle</span><span><b>${Math.floor(sn)}</b> / ${sm} coups</span></div>${bar(Math.floor(sn) / sm, '#ffd36a')}`;
   const ms = maxShield(p); if (ms) h += `<div class="row"><span>Bouclier</span><span>${fmt(p.shield)} / ${fmt(ms)}</span></div>`;
+  { // tourelles : construction à l'unité, amélioration par niveau
+    const t = turretStats(p), L = p.turL || 0, mx = TUR.max(p), q = p.tq ? p.tq.n : 0, upc = TUR.up(L), canUp = L + 1 <= TUR.lvlMax(p);
+    h += `<div class="row" data-tip="tur"><span>Tourelles</span><span><b>${t.n}</b> / ${mx} · niveau ${L}${q ? ` · <span class="mut sm">+${q} en construction (${dur(p.tq.t)})</span>` : ''}${p.tup ? ` · <span class="mut sm">niveau ${p.tup.lvl} dans ${dur(p.tup.t)}</span>` : ''}</span></div>
+      <div class="acts tur"><button class="btn sm" data-act="turret" data-v="1" ${t.n + q >= mx ? 'disabled' : ''} title="${esc(TUR.d)}">+1 tourelle ${costHTML(F('me'), TUR.cost)}</button>${t.n + q + 3 <= mx ? `<button class="btn sm" data-act="turret" data-v="3">+3</button>` : ''}<button class="btn sm" data-act="turup" ${!canUp || p.tup ? 'disabled' : ''} title="${canUp ? `Puissance ×${TUR.k(L + 1).toFixed(1)} pour toutes les tourelles` : `Requiert Défense orbitale ${L + 1}`}">Améliorer ${canUp ? costHTML(F('me'), upc) : `<span class="mut sm">Défense orbitale ${L + 1}</span>`}</button></div>`;
+  }
+  if (p.warT && G().t - p.warT < 6 * H) h += `<div class="hint warn">Planète bombardée récemment : morts et retombées radioactives. Les tourelles et la Défense orbitale limitent les pertes.</div>`;
   if (p.vit < 40) h += `<div class="hint warn">L’écosystème s’effondre : production réduite${p.vit < 30 ? ', la population dépérit' : ''}${p.vit < 12 ? ', les bâtiments tombent en ruine' : ''}. Bâtissez une Station écologique, ralentissez l’industrie ou lancez les projets écologiques.</div>`;
   if (eff < .99) h += `<div class="hint warn">Main-d’œuvre insuffisante : la production tourne à ${Math.round(eff * 100)} %. Construisez des Habitations ou attendez la croissance.</div>`;
   const tabs = [['b', 'Bâtiments'], ['p', 'Projets'], ['y', 'Chantier'], ['f', 'Flotte']];
@@ -350,9 +356,14 @@ function watchEvents() {
     modal({title: t.title, text: t.text, choices: [{l: t.yes, p: 1, fn: () => { const r = doAction('offer', {id: o.id, ok: true}); if (r) toast(r); }}, {l: t.no, fn: () => doAction('offer', {id: o.id, ok: false})}]});
   }
   for (const l of me.log || []) if (l.c === 'art' && !seen.art.has(l.id)) { seen.art.add(l.id); modal({title: 'Artefact découvert !', text: l.m.replace(/<[^>]+>/g, ''), choices: [{l: 'Magnifique', p: 1}]}); }
-  if (me.exile && UI.mode !== 'choose') {
-    UI.mode = 'choose'; UI.cands = startCandidates(); GX.cands = UI.cands; goMap();
-    modal({title: 'L’exil', text: 'Votre dernier monde est tombé, mais votre peuple a fui à bord de ses arches. Choisissez une nouvelle terre où renaître : vos technologies et vos artefacts sont préservés.', choices: [{l: 'Chercher une nouvelle terre', p: 1}]});
+  if ((me.dead || me.exile) && UI.mode !== 'choose' && UI.deadSeen !== me.deadT) {
+    // la civilisation s'est éteinte : écran de fin, puis on peut en fonder une nouvelle si le monde accepte encore des venus
+    UI.deadSeen = me.deadT; const open = worldOpen(), age = me.joinT != null ? G().t - me.joinT : 0;
+    const html = `<p>Votre dernier monde est tombé : votre civilisation s’est éteinte.</p><ul class="how"><li>Elle aura duré ${rt(Math.max(0, age))}.</li><li>Science accumulée : ${Object.values(me.tech).reduce((a, b) => a + b, 0)} niveaux de recherche.</li><li>${(me.arts || []).length} artefact${(me.arts || []).length > 1 ? 's' : ''} découvert${(me.arts || []).length > 1 ? 's' : ''}.</li></ul>`
+      + (open ? `<p>Il reste ${freeWorlds()} monde${freeWorlds() > 1 ? 's' : ''} vierge${freeWorlds() > 1 ? 's' : ''} habitable${freeWorlds() > 1 ? 's' : ''} : vous pouvez fonder une nouvelle civilisation, en repartant de zéro.</p>` : '<p>Toutes les planètes viables ont été prises : cet univers n’accepte plus de nouvelles civilisations. Vous pouvez continuer à l’observer.</p>');
+    if (open) { UI.mode = 'choose'; UI.cands = startCandidates(); GX.cands = UI.cands; goMap(); }
+    else goMap();
+    modal({title: 'Votre civilisation s’est éteinte', html, choices: [{l: open ? 'Fonder une nouvelle civilisation' : 'Observer la galaxie', p: 1}]});
   }
 }
 function renderLog() {
@@ -454,6 +465,8 @@ function act(b) {
     case 'locate': UI.drawer = null; if (UI.view !== 'map') goMap(); GX.sel = {k: 'p', id: +v}; focusOn({k: 'p', id: +v}, 260); break;
     case 'locfl': { const fl = G().fleets.find(f => f.id === +v); if (fl) { UI.drawer = null; if (UI.view !== 'map') goMap(); GX.sel = fl.tk === 'z' ? {k: 'z', id: fl.tid} : {k: 'p', id: fl.tid}; focusOn(GX.sel, 300); } break; }
     case 'ptab': UI.ptab = v; break;
+    case 'turret': { const r = doAction('turret', {pid: UI.planet, n: +v}); if (r) toast(r); break; }
+    case 'turup': { const r = doAction('turup', {pid: UI.planet}); if (r) toast(r); break; }
     case 'build': err(doAction('build', {pid: P0.id, k: v})); focusBuilding(v); break;
     case 'bcancel': doAction('cancel', {pid: P0.id, i: +v}); break;
     case 'proj': err(doAction('proj', {pid: P0.id, k: v})); focusBuilding(null); break;
@@ -577,7 +590,7 @@ export function initNetStart(meta, onSetup) {
   bindSetup();
   $('#speeds').closest('.field').hidden = true; $('#gsizes').closest('.field').hidden = true; $('#pseudoField').hidden = false;
   try { $('#pseudo').value = localStorage.getItem('cr-pseudo') || ''; } catch (e) {}
-  $('.tag').textContent = `Univers « ${meta.name} » · ${meta.maxH ? `${meta.size === 'small' ? 'petite' : 'moyenne'} galaxie (${meta.humans}/${meta.maxH} joueurs)` : 'grande galaxie'} · vitesse ×${meta.speed} · ${meta.humans} joueur${meta.humans > 1 ? 's' : ''} humain${meta.humans > 1 ? 's' : ''} · ${meta.priv ? 'privé' : 'public'}`;
+  $('.tag').textContent = `Univers « ${meta.name} » · ${meta.size === 'small' ? 'petite' : meta.size === 'medium' ? 'moyenne' : 'grande'} galaxie (${meta.lvl === 'complet' ? 'complet' : meta.free + ' mondes vierges'}) · vitesse ×${meta.speed} · ${meta.humans} joueur${meta.humans > 1 ? 's' : ''} humain${meta.humans > 1 ? 's' : ''} · ${meta.priv ? 'privé' : 'public'}`;
   $('#go').textContent = 'Entrer dans cet univers';
   $('#go').addEventListener('click', () => {
     const pseudo = $('#pseudo').value.trim().slice(0, 20); if (!pseudo) { $('#pseudo').focus(); toast('Choisissez un pseudo pour le classement.'); return; }
@@ -665,6 +678,7 @@ function tipHTML(key) {
   if (k === 'species') { const S = speciesOf(p); return `<b>${esc(S.name)}</b><p class="mut">Chaque planète a sa propre espèce. Ses habitants portent les nuances de la couleur de leur civilisation.</p>`; }
   if (k === 'work') { const {wk, eff} = planetRates(p); return `<b>Main-d’œuvre</b><p>Les bâtiments demandent ${wk.toFixed(1)} M travailleurs ; vous en avez ${p.pop.toFixed(1)} M, soit ${Math.round(eff * 100)} %.</p><p class="mut">En dessous de 100 %, toute la production de la planète baisse d’autant. Construisez des Habitations.</p>`; }
   if (k === 'eco') { const L = ecoLoad(p), K = ecoCap(p); return `<b>Écosystème : ${Math.round(p.vit)} %</b><div class="tr"><span>Charge des habitants</span><b>${L.pop.toFixed(1)}</b></div><div class="tr"><span>Pollution industrielle</span><b>${L.ind.toFixed(1)}</b></div>${L.scar ? `<div class="tr"><span>Sous-sol éventré</span><b>${L.scar}</b></div>` : ''}<div class="tr"><span>Capacité de la planète</span><b>${K.toFixed(1)}</b></div><p>${L.tot > K ? '<span class="warnc">La charge dépasse la capacité : l’écosystème se dégrade.</span>' : '<span class="okc">La planète se régénère.</span>'}</p><p class="mut">Sous 40 % la production baisse, sous 30 % la population meurt, sous 12 % les bâtiments tombent en ruine. Remèdes : Station écologique, Recyclage industriel, Restauration de la biosphère, Terraformation, moins d’industrie lourde.</p>`; }
+  if (k === 'tur') { const t = turretStats(p); return `<b>Tourelles de ${esc(p.name)}</b><div class="tr"><span>En place</span><b>${t.n} / ${TUR.max(p)}</b></div><div class="tr"><span>Puissance de feu</span><b>${Math.round(t.n * t.atk)}</b></div><p class="mut">Chaque assaut, même repoussé, tue une partie de la population et irradie la planète. Les tourelles tirent sur les assaillants et encaissent une partie des coups : plus la défense est solide, moins le bilan est lourd. La Défense orbitale relève le nombre et le niveau maximum des tourelles.</p>`; }
   if (k === 'rsv') return `<b>Gisements de ${esc(p.name)}</b><div class="tr"><span>Métal</span><b>${fmt(p.rsv.M)} / ${fmt(p.res0.M)}</b></div><div class="tr"><span>Cristaux</span><b>${fmt(p.rsv.C)} / ${fmt(p.res0.C)}</b></div><p class="mut">Les mines, les raffineries et l’extraction manuelle puisent dans ces réserves, qui ne se renouvellent pas. Sous 30 %, le rendement chute ; sous 10 %, le sous-sol éventré abîme l’écosystème. Il faudra coloniser ailleurs, voire déménager la capitale.</p>`;
   if (k === 'prod') return `<b>Production de ${esc(p.name)}</b><p>Par heure réelle, après main-d’œuvre (${Math.round(planetRates(p).eff * 100)} %), écosystème (${Math.round(vitProd(p) * 100)} %) et épuisement des gisements (métal ${Math.round(depF(p, 'M') * 100)} %, cristaux ${Math.round(depF(p, 'C') * 100)} %).</p>`;
   if (k === 'cargo') return `<b>Soute</b><p>Capacité de chargement de la flotte : Sonde 15, Chasseur 25, Frégate 120, Vaisseau colonial 300, Croiseur 350, Cuirassé 900.</p><p>Une Expédition minière se pose sur une planète libre, extrait seule et vous laisse miner à la main. Les Sondes repèrent les veines rares (science) et les objets anciens ; les gros vaisseaux ramènent de plus beaux échantillons.</p><p class="mut">La cargaison est créditée quand la flotte revient sur une de vos planètes.</p>`;

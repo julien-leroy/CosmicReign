@@ -42,6 +42,7 @@ function aiSummary(lv) {
   return `${lv.length} empire${lv.length > 1 ? 's' : ''} IA : ` + Object.keys(AI_LEVELS).filter(k => c[k]).map(k => `${c[k]} ${PL[k][c[k] > 1 ? 1 : 0]}`).join(', ');
 }
 // ---------- univers ouverts ----------
+const LOAD = {vide: ['Vide', '#5fd38d'], calme: ['Calme', '#3ad1ff'], 'animé': ['Animé', '#ffc94a'], 'chargé': ['Chargé', '#ff7a3d'], complet: ['Complet', '#ff5470']};
 async function loadUniverses() {
   const box = $('#unis');
   try {
@@ -50,14 +51,15 @@ async function loadUniverses() {
     if (list.length) { $('#live-t').textContent = `${plural(list.length, 'univers ouvert', 'univers ouverts')}, ${plural(players, 'joueur', 'joueurs')} en ce moment`; $('#live').hidden = false; }
     if (!list.length) { box.innerHTML = '<div class="empty">Aucun univers public pour l’instant. Créez le premier, ou essayez le jeu en solo.<br><a class="btn pri" href="#creer">Créer un univers</a></div>'; return; }
     box.innerHTML = list.map(u => {
-      const [sn, sc] = SIZE[u.size] || SIZE.large, full = u.maxH && u.humans >= u.maxH;
+      const [sn, sc] = SIZE[u.size] || SIZE.large, full = u.open === false, [ln, lc] = LOAD[u.lvl] || LOAD.vide;
       return `<article class="uni">
-      <div class="chips"><span class="chip" style="--c:${sc}">${sn}</span><span class="chip" style="--c:#3ad1ff">Vitesse ×${u.speed}</span>${u.maxH ? `<span class="chip" style="--c:${full ? '#ff7a3d' : '#97a3c9'}">${u.humans}/${u.maxH} places</span>` : ''}</div>
+      <div class="chips"><span class="chip" style="--c:${sc}">${sn}</span><span class="chip" style="--c:#3ad1ff">Vitesse ×${u.speed}</span></div>
+      <div class="fill" style="--c:${lc}" title="${u.civs} civilisations pour ${u.sys} systèmes · ${u.free} mondes vierges viables"><span class="bar"><i style="width:${Math.max(4, Math.round((u.load || 0) * 100))}%"></i></span><b>${ln}</b><small>${u.civs} civ. · ${u.sys} systèmes</small></div>
       <h3>${esc(u.name)}</h3>
       <div class="meta"><div><b>${u.humans}</b>${u.humans > 1 ? 'joueurs' : 'joueur'}</div><div><b>${u.civs}</b>civilisations</div><div><b>${age(u.age)}</b>d’histoire</div></div>
       ${u.ais ? `<div class="who">${aiSummary(u.ais)}</div>` : ''}
       ${u.leader ? `<div class="leader"><span class="dot" style="--c:${okColor(u.leader.color)}"></span>En tête : <b>${esc(u.leader.name)}</b>${u.leader.human && u.leader.pseudo ? ` (${esc(u.leader.pseudo)})` : ''}</div>` : ''}
-      ${full ? '<span class="btn" aria-disabled="true">Univers complet</span>' : `<a class="btn pri" href="play.html?u=${encodeURIComponent(u.id)}">Rejoindre</a>`}
+      ${full ? `<a class="btn" href="play.html?u=${encodeURIComponent(u.id)}">Complet : observer</a>` : `<a class="btn pri" href="play.html?u=${encodeURIComponent(u.id)}">Rejoindre</a>`}
     </article>`; }).join('');
   } catch (e) { box.innerHTML = '<div class="empty">Le serveur de jeu ne répond pas. Réessayez dans un instant, ou jouez en solo en attendant.<br><a class="btn" href="play.html">Jouer en solo</a></div>'; }
 }

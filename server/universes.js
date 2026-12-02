@@ -1,6 +1,6 @@
 // Univers partagés : chaque univers est simulé ici, en continu, avec le même code que le client.
 import crypto from 'node:crypto';
-import {st, F, P, majors, owned, generate, newFaction, startOk} from '../client/src/state.js';
+import {st, F, P, majors, owned, generate, newFaction, startOk, startWhy, freeWorlds} from '../client/src/state.js';
 import {step, presim, joinPlayer, dispatch, score} from '../client/src/sim.js';
 
 const U = new Map();
@@ -50,8 +50,8 @@ export function join(db, u, token, {pid, name, color, doc, pseudo}) {
     const G = u.G; let m = u.members.get(token), f = m ? F(m.fid) : null;
     if (f && f.joined) return 'Vous faites déjà partie de cet univers.';
     const p = P(pid); if (!p || p.owner) return 'Ce monde vient d’être pris : choisissez-en un autre.';
-    if (!startOk(pid) && !(f && f.exile && !p.owner)) return 'Ce monde n’est pas un point de départ valable (trop proche d’un empire ?).';
-    if (!f && G.maxH && majors().filter(x => x.human && x.joined).length >= G.maxH) return `Cette galaxie est complète (${G.maxH} joueurs au maximum).`;
+    if (!freeWorlds()) return 'Cet univers est complet : il ne reste plus aucun monde viable et vierge.';
+    const why = startWhy(pid); if (why) return why;
     if (!f) {
       const fid = 'h_' + id6().toLowerCase();
       f = newFaction(fid, String(name || 'Civilisation').slice(0, 28), /^#[0-9a-f]{6}$/i.test(color) ? color : '#3ad1ff', false, ['ind', 'sci', 'mil', 'exp'].includes(doc) ? doc : 'ind');
@@ -66,10 +66,16 @@ export function act(u, token, type, a) {
   const m = u.members.get(token); if (!m) return 'Vous ne faites pas partie de cet univers.';
   return withG(u, () => { try { const r = dispatch(m.fid, type, a || {}); return typeof r === 'string' ? r : null; } catch (e) { console.error('action', type, e); return 'Action impossible.'; } });
 }
+// fréquentation : nombre de civilisations face à la taille du monde (pas de maximum, le monde se ferme quand plus aucune planète viable n'est vierge)
+function load(u, civs) {
+  const free = freeWorlds(), sys = u.G.systems.length, r = civs / Math.max(4, sys / 5);
+  const lvl = !free ? 'complet' : r < .2 ? 'vide' : r < .45 ? 'calme' : r < .8 ? 'animé' : 'chargé';
+  return {free, sys, load: Math.min(1, r), lvl, open: free > 0};
+}
 export function info(u) {
   return withG(u, () => {
     const civs = majors().filter(f => f.joined).map(f => ({name: f.name, color: f.color, human: !!f.human, pseudo: f.pseudo || null, score: score(f.id), planets: owned(f.id).length})).sort((a, b) => b.score - a.score);
-    return {id: u.id, name: u.name, speed: u.speed, size: u.G.size || 'large', maxH: u.G.maxH || 0, priv: u.priv, created: u.created, age: Math.round(u.G.t), humans: [...u.members.values()].length, civs: civs.length, leader: civs[0] || null, top: civs.slice(0, 10), ais: Object.values(u.G.factions).filter(f => f.ai).map(f => f.lvl || 'normal')};
+    return {id: u.id, name: u.name, speed: u.speed, size: u.G.size || 'large', ...load(u, civs.length), priv: u.priv, created: u.created, age: Math.round(u.G.t), humans: majors().filter(f => f.human && f.joined).length, members: u.members.size, civs: civs.length, leader: civs[0] || null, top: civs.slice(0, 10), ais: Object.values(u.G.factions).filter(f => f.ai).map(f => f.lvl || 'normal')};
   });
 }
 export function list() { return [...U.values()].filter(u => !u.priv).map(info).sort((a, b) => b.humans - a.humans || b.created - a.created); }

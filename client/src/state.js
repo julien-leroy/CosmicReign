@@ -216,7 +216,7 @@ export function generate(speed, size = 'large', ais = null) {
     const zt = ZT[tier - 1];
     zones.push({id: zones.length, tier, name: zt.n, x, y: rnd(-6, 6), z, r, guards: {...zero(), ...zt.g}, cd: 0, sc: {}});
   }
-  const G = {v: 3, gseed, speed, size: GSIZES[size] ? size : 'large', R: GS.R, maxH: GS.maxH, t: 0, savedAt: Date.now(), systems: sys, planets, zones, fleets: [], factions: {}, log: [], nid: 1, ov: 0, dirty: true, joinT: 0, tut: 0, started: false};
+  const G = {v: 3, gseed, speed, size: GSIZES[size] ? size : 'large', R: GS.R, t: 0, savedAt: Date.now(), systems: sys, planets, zones, fleets: [], factions: {}, log: [], nid: 1, ov: 0, dirty: true, joinT: 0, tut: 0, started: false};
   st.G = G;
   // IA : capitales éloignées les unes des autres
   const cand = sys.filter(s => s.r > 170 && s.r < 410), AIL = (sanitizeAis(ais, size) || AIS.slice(0, GS.ais).map(a => ({...a, lvl: 'normal'}))).map((a, i) => ({...a, id: 'a' + (i + 1)}));
@@ -239,40 +239,50 @@ export function generate(speed, size = 'large', ais = null) {
 
 export function startEmpire(f, pid) {
   const p = P(pid), G = st.G;
-  if (f.ai) { p.type = 'jar'; p.size = 4; p.res0 = {M: 360000, C: 86400}; p.rsv = {...p.res0}; }
   setOwner(p, f.id); f.capital = pid; f.joined = true;
-  p.pop = f.ai ? 1.5 : .6; p.born = G.t; // un joueur part de quelques familles
-  // les IA démarrent avec quelques bâtiments ; un joueur humain part d'un simple village : à lui de tout bâtir
-  p.b = f.ai ? {hab: 1, mine: 1, cen: 1} : {};
+  p.pop = .6; p.born = G.t; p.vit = Math.max(p.vit, 100); // humains et IA partent à égalité : quelques familles, aucun bâtiment
+  p.b = {}; p.tur = 0; p.turL = 0;
   for (const o of majors()) if (o !== f) {
     f.rel[o.id] = o.rel[f.id] = 'paix';
     f.att[o.id] = rnd(-15, 20); o.att[f.id] = o.att[f.id] ?? rnd(-15, 20);
   }
 }
 
-export function startOk(pid) { return !startWhy(pid); }
-// pourquoi une planète ne peut pas servir de monde natal (null si elle le peut)
+// pourquoi une planète ne peut pas servir de monde natal (null si elle le peut) : il suffit d'un monde viable et vierge
 export function startWhy(pid) {
-  const G = st.G, p = P(pid); if (!p) return 'Planète inconnue.';
+  const p = P(pid); if (!p) return 'Planète inconnue.';
   if (p.owner) return 'Ce monde est déjà habité.';
   if (p.type === 'gaz') return 'Une géante gazeuse n’a pas de sol où bâtir.';
   if (p.type === 'ast') return 'Pas d’atmosphère : impossible d’y fonder une civilisation.';
   if (p.size < 3) return 'Trop petite pour accueillir une capitale (taille 3 minimum).';
-  const s = SY(p.sys); if (s.owner) return 'Ce système appartient déjà à un empire.';
-  if (s.r <= 190) return 'Trop proche du cœur de la galaxie, bien trop dangereux pour débuter.';
-  const md = 75 * Math.max(.3, (G.R || 430) / 430); if (!G.systems.every(o => !o.owner || Math.hypot(o.x - s.x, o.z - s.z) > md)) return 'Trop proche d’un empire existant.';
+  if ((p.vit ?? 100) < 30) return 'Monde dévasté par la guerre : il se régénère lentement.';
   return null;
 }
+// les risques d'un départ (affichés, sans l'interdire) : se lancer près d'un empire est un défi
+export function startRisk(pid) {
+  const G = st.G, p = P(pid), s = SY(p.sys), out = [];
+  if (s.owner) out.push('système déjà occupé par un empire');
+  const md = 75 * Math.max(.3, (G.R || 430) / 430);
+  if (!G.systems.every(o => !o.owner || o === s || Math.hypot(o.x - s.x, o.z - s.z) > md)) out.push('un empire voisin tout proche');
+  if (s.r <= 190) out.push('près du cœur, là où rôdent les menaces les plus dures');
+  return out;
+}
+export const startOk = pid => !startWhy(pid);
+// le monde accepte de nouvelles civilisations tant qu'une planète viable est encore vierge
+export const worldOpen = () => st.G.planets.some(p => !startWhy(p.id));
+export const freeWorlds = () => st.G.planets.filter(p => !startWhy(p.id)).length;
 export function startCandidates() {
   const G = st.G, taken = G.systems.filter(s => s.owner);
   const ok = G.planets.filter(p => !p.owner && ['jar', 'ter', 'oce'].includes(p.type) && p.size >= 3 && !SY(p.sys).owner && SY(p.sys).r > 190
     && taken.every(s => Math.hypot(s.x - SY(p.sys).x, s.z - SY(p.sys).z) > 75 * Math.max(.3, (G.R || 430) / 430)));
-  const out = []; if (!ok.length) return out;
-  out.push(pick(ok));
+  // plus de monde sûr : on suggère les mondes viables les moins risqués (le joueur tente sa chance)
+  const pool = ok.length ? ok : G.planets.filter(p => !startWhy(p.id)).sort((a, b) => startRisk(a.id).length - startRisk(b.id).length || habOf(b) * b.size - habOf(a) * a.size).slice(0, 12);
+  const out = []; if (!pool.length) return out;
+  out.push(ok.length ? pick(pool) : pool[0]);
   while (out.length < 6) {
     let best = null, bd = -1;
-    for (const c of ok) { if (out.includes(c)) continue; const d = Math.min(...out.map(k => d3(SY(k.sys), SY(c.sys)))); if (d > bd) { bd = d; best = c; } }
-    if (!best || bd < 30) break; out.push(best);
+    for (const c of pool) { if (out.includes(c)) continue; const d = Math.min(...out.map(k => d3(SY(k.sys), SY(c.sys)))); if (d > bd) { bd = d; best = c; } }
+    if (!best || (ok.length && bd < 30)) break; out.push(best);
   }
   return out.map(p => p.id);
 }

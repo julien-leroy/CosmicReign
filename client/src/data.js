@@ -125,12 +125,16 @@ export const AIS = [
 // niveaux de difficulté des empires IA
 // eco : production ; think : secondes d'univers entre deux décisions ; aggr : envie de guerre ; war : supériorité militaire exigée avant d'attaquer
 export const AI_LEVELS = {
-  easy: {n: 'Facile', d: 'Se développe lentement et attaque rarement.', eco: .7, think: 45, aggr: .5, war: 2.2},
-  normal: {n: 'Normal', d: 'Un voisin équilibré.', eco: 1, think: 25, aggr: 1, war: 1.5},
-  hard: {n: 'Difficile', d: 'Produit davantage, décide vite et saisit ses chances.', eco: 1.45, think: 15, aggr: 1.4, war: 1.2},
-  brutal: {n: 'Impitoyable', d: 'Une économie écrasante et une guerre quasi permanente.', eco: 2, think: 10, aggr: 1.9, war: 1.05}
+// think : secondes réelles entre deux décisions pendant une session ; sessions : nombre de connexions par jour réel (une IA joue comme un humain : par sessions, pas en continu)
+  easy: {n: 'Facile', d: 'Joue deux fois par jour, se développe lentement et attaque rarement.', eco: .85, think: 600, aggr: .5, war: 2.2, sessions: 2},
+  normal: {n: 'Normal', d: 'Joue quatre fois par jour, comme un joueur régulier.', eco: 1, think: 300, aggr: 1, war: 1.5, sessions: 4},
+  hard: {n: 'Difficile', d: 'Joue six fois par jour, décide vite et saisit ses chances.', eco: 1.15, think: 180, aggr: 1.4, war: 1.2, sessions: 6},
+  brutal: {n: 'Impitoyable', d: 'Presque toujours connectée, une guerre quasi permanente.', eco: 1.35, think: 90, aggr: 1.9, war: 1.05, sessions: 10}
 };
 export const AI_MAX = {large: 10, medium: 6, small: 4};
+// tourelles de défense : construites à l'unité, améliorées par niveau (le niveau maximum suit la Défense orbitale)
+export const TUR = {n: 'Tourelle', d: 'Tire sur les flottes qui attaquent la planète et encaisse une partie des coups.', cost: {M: 150, E: 60, C: 25}, t: 120, atk: 10, hp: 40,
+  max: p => 3 + 2 * (p.b.def || 0), lvlMax: p => 1 + (p.b.def || 0), up: L => ({M: Math.round(400 * Math.pow(1.7, L)), E: Math.round(300 * Math.pow(1.7, L)), C: Math.round(120 * Math.pow(1.7, L))}), upT: L => Math.round(300 * Math.pow(1.5, L)), k: L => 1 + .3 * L};
 export const PCOLORS = ['#3ad1ff', '#ff7ad9', '#f2f4ff', '#c6ff4a', '#7aa7ff', '#8af5d0', '#ff9e8a', '#ffd9f0'];
 
 export const SYL1 = ['Ka', 'Vel', 'Or', 'Tha', 'Zen', 'Ix', 'Mor', 'Ae', 'Ryn', 'Sol', 'Qua', 'Dra', 'Ny', 'Ce', 'Lu', 'Bar', 'Es', 'Ul', 'Tor', 'Vey', 'Sa', 'Ki', 'Nor', 'Hel', 'Pyr', 'Gal', 'Xe', 'Ob', 'Ira', 'Mi', 'Ven', 'Ast', 'Cor', 'Del', 'Fen', 'Ith'];
@@ -143,7 +147,7 @@ export const CAP_MOVE = {M: 1500, E: 1500, C: 600};
 
 // tailles de galaxie : grande = monde persistant pour beaucoup de joueurs (quelques mois) ; petite = 4 joueurs, une soirée
 export const GSIZES = {
-  large: {n: 'Grande', d: 'Monde persistant : 260 systèmes, 8 IA, joueurs illimités, sur plusieurs mois.', sys: 260, R: 430, zones: 40, ais: 8, maxH: 0},
-  medium: {n: 'Moyenne', d: 'Une cinquantaine de systèmes, 4 IA, jusqu’à 8 joueurs, sur quelques semaines.', sys: 50, R: 175, zones: 12, ais: 4, maxH: 8},
-  small: {n: 'Petite', d: 'Une vingtaine de systèmes, 2 IA, jusqu’à 4 joueurs : une partie rapide.', sys: 20, R: 110, zones: 5, ais: 2, maxH: 4}
+  large: {n: 'Grande', d: 'Monde persistant : 260 systèmes, 8 IA, sur plusieurs mois.', sys: 260, R: 430, zones: 40, ais: 8},
+  medium: {n: 'Moyenne', d: 'Une cinquantaine de systèmes, 4 IA, sur quelques semaines.', sys: 50, R: 175, zones: 12, ais: 4},
+  small: {n: 'Petite', d: 'Une vingtaine de systèmes, 2 IA : une partie rapide.', sys: 20, R: 110, zones: 5, ais: 2}
 };
