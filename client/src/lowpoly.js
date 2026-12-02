@@ -2,7 +2,7 @@
 // Relief marqué mais doux ; peu de biomes par planète, des planètes très différentes entre elles.
 import {gen, cityPlan, planetLook} from './terrain.js';
 
-const DET = 60;                       // 20·61² ≈ 74 000 faces, sommets partagés (ombrage lisse)
+// finesse du globe : DET = 60 donne 20·61² ≈ 74 000 faces (sommets partagés, ombrage lisse)
 const CACHE = new Map();
 const sstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const mix = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
@@ -33,8 +33,8 @@ function surfaceFields(p, g, x, y, z) {
   const crack = T.liq === 'lave' && i.land && i.alt < .35 ? 1 - Math.min(1, Math.abs(g.n2(x * 3.5, y * 3.5, z * 3.5)) / .07) : 0;
   return [i.land ? i.alt : i.h - g.sea, variety, rid, i.land ? 0 : (T.liq === 'glace' ? .4 : 1), crack];
 }
-export function planetGeometry(THREE, p, RP) {
-  const key = `${p.id}:${p.seed}:${p.type}:${(p.site || []).join()}:${!!p.owner}`;
+export function planetGeometry(THREE, p, RP, DET = 60) { // DET : finesse du globe, selon la qualité choisie
+  const key = `${p.id}:${p.seed}:${p.type}:${(p.site || []).join()}:${!!p.owner}:${DET}`;
   if (CACHE.has(key)) return CACHE.get(key);
   const g = gen(p), L = planetLook(p), rel = reliefFn(p);
   // icosphère indexée (fusion des sommets en double)

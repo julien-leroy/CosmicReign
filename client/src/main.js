@@ -1,5 +1,6 @@
 // ===== Démarrage, boucle de jeu, rattrapage hors ligne, synchronisation serveur =====
 import './vendor.js';
+import {SET, Q} from './settings.js';
 import {st, F, P, save, loadSave, H, touchOwnership, newFaction} from './state.js';
 import {step, SIMF} from './sim.js';
 import {initGalaxy, buildGalaxy, renderGalaxy, setGalaxyVisible, focusOn} from './galaxy.js';
@@ -134,12 +135,20 @@ async function boot() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { save(); serverSave(true); } else if (st.G && st.G.started && !UI.catching) { catchUp(); } });
   requestAnimationFrame(loop);
 }
-// qualité adaptative : on baisse la résolution de rendu si l'image ne suit pas, on la remonte quand tout va bien
-const QUAL = window.CR_QUAL = {dpr: Math.min(1.75, window.devicePixelRatio || 1), max: Math.min(1.75, window.devicePixelRatio || 1), acc: 0, n: 0};
+// qualité : la résolution de rendu suit le réglage choisi (Économie, Équilibrée, Splendeur) ; à l'intérieur de ses bornes,
+// elle baisse si l'image ne suit pas et remonte quand tout va bien
+const QUAL = window.CR_QUAL = {dpr: 1, max: 1, min: .75, acc: 0, n: 0};
+function qualBounds() {
+  const q = Q(), dev = window.devicePixelRatio || 1;
+  QUAL.max = SET.quality === 'high' ? Math.min(q.dprMax, Math.max(1.5, dev)) : Math.min(q.dprMax, Math.max(q.dprMin, dev));
+  QUAL.min = Math.min(q.dprMin, QUAL.max); QUAL.dpr = QUAL.max; QUAL.acc = QUAL.n = 0;
+}
+qualBounds();
+addEventListener('cr-quality', () => { qualBounds(); dispatchEvent(new Event('resize')); });
 function adaptQuality(dt) {
   if (dt <= 0 || dt > .5) return; QUAL.acc += dt; QUAL.n++;
   if (QUAL.acc < 2.5) return; const fps = QUAL.n / QUAL.acc; QUAL.acc = 0; QUAL.n = 0; const old = QUAL.dpr;
-  if (fps < 40 && QUAL.dpr > .75) QUAL.dpr = Math.max(.75, QUAL.dpr - .25); else if (fps > 57 && QUAL.dpr < QUAL.max) QUAL.dpr = Math.min(QUAL.max, QUAL.dpr + .25);
+  if (fps < 40 && QUAL.dpr > QUAL.min) QUAL.dpr = Math.max(QUAL.min, QUAL.dpr - .25); else if (fps > 57 && QUAL.dpr < QUAL.max) QUAL.dpr = Math.min(QUAL.max, QUAL.dpr + .25);
   if (QUAL.dpr !== old) dispatchEvent(new Event('resize'));
 }
 boot();

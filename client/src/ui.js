@@ -1,4 +1,5 @@
 import {planetLook, FEATS, speciesOf, wealthOf} from './terrain.js';
+import {SET, QUALS, saveSettings} from './settings.js';
 // ===== Interface : barre du haut, panneaux, tiroirs, départ, tutoriel =====
 import {RES, RN, PT, STARS, BLD, BORDER, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, DOCS, SPEEDS, PCOLORS, GSIZES} from './data.js';
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates, popMax, workers, habOf, qSlots, bCost, bTime, bReq, projReq,
@@ -32,6 +33,7 @@ const pips = (n, max, cls = '') => `<span class="pips ${cls}">${Array.from({leng
 const fspan = id => `<span class="own" style="--c:${F(id).color}">${esc(F(id).name)}</span>`;
 const bar = (k, c) => `<div class="bar" style="--c:${c || 'var(--me)'}"><i style="width:${Math.round(clamp(k, 0, 1) * 100)}%"></i></div>`;
 const ICON = {
+  gear: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="2.6"/><path d="M10 1.8v2.4M10 15.8v2.4M1.8 10h2.4M15.8 10h2.4M4.2 4.2l1.7 1.7M14.1 14.1l1.7 1.7M4.2 15.8l1.7-1.7M14.1 5.9l1.7-1.7"/><circle cx="10" cy="10" r="5.4"/></svg>',
   build: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17h14M5 17V9l5-4 5 4v8M8 17v-4h4v4"/></svg>',
   tech: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="2"/><ellipse cx="10" cy="10" rx="8" ry="3.2"/><ellipse cx="10" cy="10" rx="8" ry="3.2" transform="rotate(60 10 10)"/><ellipse cx="10" cy="10" rx="8" ry="3.2" transform="rotate(120 10 10)"/></svg>',
   empire: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15l2-8 3.5 4L10 5l1.5 6L15 7l2 8z"/><path d="M3 17h14"/></svg>',
@@ -59,9 +61,9 @@ function renderTop() {
   s += `<span class="chip" style="--c:#b9c6d6" data-tip="speed">Univers ×${g.speed}</span>`;
   setHTML($('#status'), s);
   const threats = g.fleets.filter(f => f.owner !== 'me' && f.mis === 'atk' && f.tk === 'p' && P(f.tid).owner === 'me').length;
-  const btn = (k, l, ic) => `<button class="btn sm ${UI.drawer === k ? 'on' : ''}" data-act="drawer" data-v="${k}">${ic}<span class="nl">${l}</span></button>`;
-  setHTML($('#nav'), (UI.view === 'planet' ? `<button class="btn sm" data-act="map">${ICON.map}<span class="nl">Carte</span></button>` : `<button class="btn sm" data-act="home" ${me.capital == null ? 'disabled' : ''}>${ICON.home}<span class="nl">Capitale</span></button>`)
-    + btn('tech', 'Recherche', ICON.tech) + btn('empire', 'Empire', ICON.empire) + btn('diplo', 'Diplomatie', ICON.diplo) + btn('fleets', 'Flottes', ICON.fleets + (threats ? `<em class="badge">${threats}</em>` : '')) + `<button class="btn sm" data-act="help" aria-label="Aide">${ICON.help}<span class="nl">Aide</span></button>`);
+  const btn = (k, l, ic) => `<button class="btn sm ${UI.drawer === k ? 'on' : ''}" data-act="drawer" data-v="${k}" title="${l}">${ic}<span class="nl">${l}</span></button>`;
+  setHTML($('#nav'), (UI.view === 'planet' ? `<button class="btn sm" data-act="map" title="Carte galactique">${ICON.map}<span class="nl">Carte</span></button>` : `<button class="btn sm" data-act="home" title="Capitale" ${me.capital == null ? 'disabled' : ''}>${ICON.home}<span class="nl">Capitale</span></button>`)
+    + btn('tech', 'Recherche', ICON.tech) + btn('empire', 'Empire', ICON.empire) + btn('diplo', 'Diplomatie', ICON.diplo) + btn('fleets', 'Flottes', ICON.fleets + (threats ? `<em class="badge">${threats}</em>` : '')) + `<button class="btn sm" data-act="help" aria-label="Aide">${ICON.help}<span class="nl">Aide</span></button>` + btn('settings', 'Réglages', ICON.gear));
 }
 
 // ================= PANNEAU LATÉRAL (carte) =================
@@ -255,8 +257,8 @@ function tabFleet(p) {
 function renderDrawer() {
   const el = $('#drawer'); if (!UI.drawer) { el.hidden = true; last.drawer = null; return; }
   el.hidden = false;
-  const h = {tech: drTech, empire: drEmpire, diplo: drDiplo, fleets: drFleets}[UI.drawer]();
-  setHTML(el, `<div class="ph"><h2>${{tech: 'Recherche', empire: 'Empire', diplo: 'Diplomatie', fleets: 'Flottes'}[UI.drawer]}</h2><button class="x" data-act="drawer" data-v="${UI.drawer}" aria-label="Fermer">×</button></div>` + h);
+  const h = {tech: drTech, empire: drEmpire, diplo: drDiplo, fleets: drFleets, settings: drSettings}[UI.drawer]();
+  setHTML(el, `<div class="ph"><h2>${{tech: 'Recherche', empire: 'Empire', diplo: 'Diplomatie', fleets: 'Flottes', settings: 'Réglages'}[UI.drawer]}</h2><button class="x" data-act="drawer" data-v="${UI.drawer}" aria-label="Fermer">×</button></div>` + h);
 }
 function drTech() {
   const me = F('me'); let h = '';
@@ -281,6 +283,21 @@ function drEmpire() {
   h += `<h3>Univers</h3><div class="row"><span>Vitesse</span><b>×${G().speed}</b></div>`;
   if (sy && sy.code) h += `<div class="row" title="Ouvrez le jeu avec ?code=${esc(sy.code)} sur un autre appareil pour retrouver cet univers"><span>Sauvegarde serveur</span><b>${sy.ok === false ? '<span class="warnc">hors ligne</span>' : esc(sy.code)}</b></div><small class="mut">Sur un autre appareil, ajoutez <code>?code=${esc(sy.code)}</code> à l’adresse du jeu.</small>`;
   h += `<div class="acts"><button class="btn sm red" data-act="wipe">Abandonner et recréer un univers</button></div>`;
+  return h;
+}
+// ---------- réglages : profil du joueur, qualité graphique, partie ----------
+function drSettings() {
+  const me = F('me'), sy = window.CR_SYNC; let pseudo = ''; try { pseudo = localStorage.getItem('cr-pseudo') || ''; } catch (e) {}
+  let h = `<h3>Votre civilisation</h3>
+    <label class="fl" for="st-name">Nom</label><input class="inp" id="st-name" maxlength="28" value="${esc(me.name)}">
+    ${NET.on ? `<label class="fl" for="st-pseudo">Pseudo (affiché au classement)</label><input class="inp" id="st-pseudo" maxlength="20" value="${esc(me.pseudo || pseudo)}">` : ''}
+    <label class="fl">Couleur</label><div class="sw" id="st-sw">${PCOLORS.map(c => `<button type="button" style="--c:${c}" class="${c === me.color ? 'on' : ''}" data-act="stcolor" data-v="${c}" aria-label="Couleur ${c}"></button>`).join('')}<label class="swc" title="Autre couleur"><input type="color" id="st-color" value="${me.color}"></label></div>
+    <div class="acts"><button class="btn pri" data-act="stsave">Enregistrer le profil</button><span class="mut sm" id="st-msg"></span></div>`;
+  h += `<h3>Qualité graphique</h3><div class="qopts">${Object.entries(QUALS).map(([k, q]) => `<button class="${SET.quality === k ? 'on' : ''}" data-act="stqual" data-v="${k}"><b>${q.n}</b><span>${q.d}</span></button>`).join('')}</div>
+    <p class="mut sm">Le changement s’applique tout de suite. Le lissage des bords suit au prochain chargement de la page.</p>`;
+  h += `<h3>Votre partie</h3>`;
+  if (sy && sy.code) h += `<div class="row"><span>Code de sauvegarde</span><b>${esc(sy.code)}</b></div><p class="mut sm">Pour reprendre cette partie sur un autre appareil, ouvrez le lien de l’univers en ajoutant <code>?code=${esc(sy.code)}</code> à la fin de l’adresse.</p>`;
+  h += `<div class="acts"><button class="btn" data-act="tutoagain">Revoir le tutoriel</button><a class="btn" href="./">Site de Cosmic Reign</a></div>`;
   return h;
 }
 function drDiplo() {
@@ -419,6 +436,14 @@ function act(b) {
   const err = r => { if (typeof r === 'string') toast(r); };
   switch (a) {
     case 'drawer': UI.drawer = UI.drawer === v ? null : v; break;
+    case 'stcolor': $('#st-color').value = v; document.querySelectorAll('#st-sw button').forEach(x => x.classList.toggle('on', x.dataset.v === v)); return;
+    case 'stqual': saveSettings({quality: v}); last.drawer = null; break;
+    case 'stsave': {
+      const a = {name: $('#st-name').value, color: $('#st-color').value}; if ($('#st-pseudo')) { a.pseudo = $('#st-pseudo').value; try { localStorage.setItem('cr-pseudo', a.pseudo.trim()); } catch (e) {} }
+      const r = doAction('profile', a); if (r) { toast(r); return; }
+      document.documentElement.style.setProperty('--me', F('me').color); if (!NET.on) save(); last.drawer = null; toast('Profil enregistré.'); break;
+    }
+    case 'tutoagain': G().tut = 0; UI.drawer = null; break;
     case 'map': goMap(); restoreCam(); break;
     case 'home': if (me.capital != null) goPlanet(me.capital); break;
     case 'help': showHelp(); break;

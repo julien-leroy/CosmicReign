@@ -3,6 +3,8 @@ import {planetLook} from './terrain.js';
 import {PT, STARS, ZT} from './data.js';
 import {st, F, P, SY, Z, majors, owned, range, bus, esc, rnd, clamp} from './state.js';
 import {fleetPos, atWar} from './sim.js';
+import {galaxyShape, sample, armAngle as shapeArm} from './gshape.js';
+import {Q} from './settings.js';
 
 const THREE = window.THREE;
 export const GX = {visible: true, sel: null, target: null, hover: null};
@@ -34,6 +36,26 @@ function cloudTex(seed, n = 30, soft = .2) {
   g.fillStyle = m; g.fillRect(0, 0, 256, 256);
   return new THREE.CanvasTexture(c);
 }
+// brume galactique : bruit fractal (fbm) découpé en volutes, bords fondus ; la résolution suit la qualité
+function fogTex(seed, res, sharp = 1) {
+  const c = document.createElement('canvas'); c.width = c.height = res; const g = c.getContext('2d'), img = g.createImageData(res, res), d = img.data;
+  let s = seed; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const N = 64, grid = new Float32Array(N * N); for (let i = 0; i < N * N; i++) grid[i] = r();
+  const vn = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+    const a = grid[(xi & 63) + (yi & 63) * N], b = grid[((xi + 1) & 63) + (yi & 63) * N], cc = grid[(xi & 63) + ((yi + 1) & 63) * N], dd = grid[((xi + 1) & 63) + ((yi + 1) & 63) * N];
+    return a + (b - a) * u + (cc - a) * v + (a - b - cc + dd) * u * v; };
+  const oct = res >= 512 ? 6 : res >= 256 ? 5 : 4, ox = r() * 50, oy = r() * 50;
+  for (let y = 0; y < res; y++) for (let x = 0; x < res; x++) {
+    const nx = x / res * 4 + ox, ny = y / res * 4 + oy; let f = 0, amp = .5, fr = 1;
+    // déformation du domaine : des volutes plutôt que des taches rondes
+    const wx = vn(nx * .7 + 9, ny * .7) * 2, wy = vn(nx * .7, ny * .7 + 5) * 2;
+    for (let o = 0; o < oct; o++) { f += amp * vn((nx + wx) * fr, (ny + wy) * fr); amp *= .5; fr *= 2.03; }
+    const dx = x / res - .5, dy = y / res - .5, fall = Math.max(0, 1 - Math.sqrt(dx * dx + dy * dy) * 2);
+    const a = Math.max(0, Math.min(1, (f - .32) * 1.9 * sharp)) * fall * fall;
+    const i = (x + y * res) * 4; d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = a * 255;
+  }
+  g.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(c); t.minFilter = THREE.LinearMipmapLinearFilter; return t;
+}
 // points scintillants à taille variable
 function twinkleMat(map, additive = true) {
   return new THREE.ShaderMaterial({
@@ -51,7 +73,7 @@ function pointsGeo(pos, col, size, phase) {
 }
 
 export function initGalaxy(canvas) {
-  const renderer = new THREE.WebGLRenderer({canvas, antialias: true});
+  const renderer = new THREE.WebGLRenderer({canvas, antialias: Q().aa});
   renderer.setPixelRatio((window.CR_QUAL || {}).dpr || Math.min(1.75, window.devicePixelRatio || 1));
   const scene = new THREE.Scene(); scene.background = new THREE.Color(0x020309);
   const cam = new THREE.PerspectiveCamera(50, 1, .05, 9000); cam.position.set(0, 330, 640);
@@ -64,13 +86,13 @@ export function initGalaxy(canvas) {
     const d = clamp(off.length() * k, ctl.minDistance, ctl.maxDistance); off.setLength(d);
     if (!R.focus) cam.position.copy(ctl.target).add(off);
   }, {passive: false});
-  const glow = radialTex([[0, 1], [.15, .7], [.4, .18], [1, 0]]);
-  const soft = radialTex([[0, .9], [.3, .35], [1, 0]]);
+  const qr = Q().spriteRes, glow = radialTex([[0, 1], [.15, .7], [.4, .18], [1, 0]], qr);
+  const soft = radialTex([[0, .9], [.3, .35], [1, 0]], qr);
   R = {renderer, scene, cam, ctl, glow, soft, ring: ringTex(), clouds: [cloudTex(7), cloudTex(91, 40, .16), cloudTex(1234, 22, .26)], detail: new Map(), fleets: new Map(), v: new THREE.Vector3(), focus: null, fx: [], mats: []};
-  R.cloud = R.clouds[0];
+  R.cloud = R.clouds[0]; window.__CRG = R;
   // --- ciel lointain : étoiles, nébuleuses de fond, galaxies lointaines ---
   {
-    const n = 4000, pos = [], col = [], size = [], ph = [];
+    const n = Math.round(4000 * Q().far), pos = [], col = [], size = [], ph = [];
     for (let i = 0; i < n; i++) {
       const u = rnd(-1, 1), th = rnd(0, 6.283), s = Math.sqrt(1 - u * u), r = 4200;
       pos.push(Math.cos(th) * s * r, u * r, Math.sin(th) * s * r);
@@ -79,7 +101,7 @@ export function initGalaxy(canvas) {
     }
     const m = twinkleMat(glow); R.mats.push(m); scene.add(new THREE.Points(pointsGeo(pos, col, size, ph), m));
     const far = [['#2a1a5e', .5], ['#123a5e', .45], ['#5e1a3a', .35], ['#1a4a4a', .3]];
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0, nf = Math.round(14 * Q().far); i < nf; i++) {
       const [c, o] = far[i % far.length], sp = new THREE.Sprite(new THREE.SpriteMaterial({map: R.clouds[i % 3], color: c, transparent: true, opacity: o, depthWrite: false, blending: THREE.AdditiveBlending}));
       const u = rnd(-.6, .6), th = rnd(0, 6.283), s = Math.sqrt(1 - u * u); sp.position.set(Math.cos(th) * s * 3800, u * 3800, Math.sin(th) * s * 3800);
       const k = rnd(1400, 2600); sp.scale.set(k, k * rnd(.5, 1), 1); sp.material.rotation = rnd(0, 6); scene.add(sp);
@@ -90,48 +112,8 @@ export function initGalaxy(canvas) {
       sp.scale.set(rnd(60, 120), rnd(18, 40), 1); sp.material.rotation = rnd(0, 3); scene.add(sp);
     }
   }
-  // --- le disque galactique (mis à l'échelle de la galaxie dans buildGalaxy) ---
+  // --- le disque galactique : construit pour chaque univers (buildDisc), selon sa forme et la qualité ---
   const D = new THREE.Group(); scene.add(D); R.disc = D;
-  {
-    const pos = [], col = [], size = [], ph = [];
-    const warm = new THREE.Color('#ffd7a0'), white = new THREE.Color('#e8eeff'), blue = new THREE.Color('#9ec2ff'), pink = new THREE.Color('#ff86c2'), dim = new THREE.Color('#6a74b8');
-    const push = (x, y, z, c, s) => { pos.push(x, y, z); col.push(c.r, c.g, c.b); size.push(s); ph.push(Math.random()); };
-    for (let i = 0; i < 30000; i++) { // bras
-      const arm = i % 4, r = Math.pow(Math.random(), .8) * 470 + 20, a = armAngle(arm, r) + gauss() * .16 * (1.25 - r / 600);
-      const th = 1 - r / 560, x = Math.cos(a) * r + gauss() * 7, z = Math.sin(a) * r + gauss() * 7, y = gauss() * (4 + 10 * th);
-      const c = r < 90 ? warm.clone().lerp(white, r / 90) : Math.random() < .04 ? pink : Math.random() < .55 ? blue : white;
-      push(x, y, z, c.clone().multiplyScalar(rnd(.35, .9)), Math.random() < .02 ? rnd(9, 14) : rnd(2.5, 6));
-    }
-    for (let i = 0; i < 9000; i++) { // bulbe central épais
-      const r = Math.abs(gauss()) * 62, a = rnd(0, 6.283), y = gauss() * 26 * Math.max(.15, 1 - r / 130);
-      push(Math.cos(a) * r, y, Math.sin(a) * r, warm.clone().multiplyScalar(rnd(.5, 1)), rnd(2.5, 7));
-    }
-    for (let i = 0; i < 9000; i++) { // champ diffus
-      const r = Math.sqrt(Math.random()) * 540, a = rnd(0, 6.283);
-      push(Math.cos(a) * r, gauss() * 12, Math.sin(a) * r, dim.clone().multiplyScalar(rnd(.25, .6)), rnd(2, 4.5));
-    }
-    const m = twinkleMat(glow); R.mats.push(m); const pts = new THREE.Points(pointsGeo(pos, col, size, ph), m); pts.renderOrder = 0; D.add(pts);
-  }
-  // nébuleuses colorées le long des bras + couloirs de poussière sombres
-  {
-    const pal = ['#ff4fa0', '#4f7dff', '#36d6c8', '#8f5cff', '#ff9a4a', '#5fb8ff'];
-    for (let i = 0; i < 170; i++) {
-      const arm = i % 4, r = rnd(60, 470), a = armAngle(arm, r) + rnd(-.1, .14);
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: R.clouds[i % 3], color: pal[(i * 7 + arm) % pal.length], transparent: true, opacity: rnd(.05, .15), depthWrite: false, blending: THREE.AdditiveBlending}));
-      const k = rnd(35, 120); sp.scale.set(k, k * rnd(.55, .9), 1); sp.material.rotation = rnd(0, 6.28);
-      sp.position.set(Math.cos(a) * r, gauss() * 5, Math.sin(a) * r); sp.renderOrder = 1; D.add(sp);
-    }
-    for (let i = 0; i < 150; i++) {
-      const arm = i % 4, r = rnd(70, 440), a = armAngle(arm, r) - rnd(.12, .22);
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: R.clouds[(i + 1) % 3], color: '#000000', transparent: true, opacity: rnd(.35, .6), depthWrite: false}));
-      const k = rnd(30, 80); sp.scale.set(k, k * rnd(.4, .7), 1); sp.material.rotation = rnd(0, 6.28);
-      sp.position.set(Math.cos(a) * r, gauss() * 2, Math.sin(a) * r); sp.renderOrder = 2; D.add(sp);
-    }
-    for (const [s, o, c] of [[420, .32, '#ffb070'], [210, .55, '#ffcf99'], [80, .9, '#fff4e0']]) {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: glow, color: c, transparent: true, opacity: o, depthWrite: false, blending: THREE.AdditiveBlending}));
-      sp.scale.set(s, s, 1); sp.renderOrder = 3; D.add(sp);
-    }
-  }
   R.world = new THREE.Group(); scene.add(R.world);
   scene.add(new THREE.AmbientLight(0x8090b0, .45)); const dl = new THREE.DirectionalLight(0xffffff, .9); dl.position.set(.6, 1, .8); cam.add(dl); scene.add(cam);
   R.terr = new THREE.Group(); scene.add(R.terr);
@@ -170,9 +152,54 @@ export function initGalaxy(canvas) {
 }
 const pick2 = a => a[Math.floor(Math.random() * a.length)];
 
+// disque galactique : étoiles, bulbe, barre, brumes, nébuleuses des amas et couloirs de poussière, d'après la forme de l'univers
+function buildDisc(G) {
+  const D = R.disc, q = Q(), S = galaxyShape(G.gseed);
+  while (D.children.length) { const c = D.children.pop(); if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); }
+  R.mats = R.mats.filter(m => !m.userData.disc);
+  if (!R.fog || R.fogRes !== q.fogRes) { R.fogRes = q.fogRes; R.fog = [fogTex(7, q.fogRes), fogTex(91, q.fogRes, 1.3), fogTex(1234, q.fogRes, .8), fogTex(555, q.fogRes, 1.6)]; }
+  let seed = (G.gseed || 1) >>> 0; const r = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296, R_ = (a, b) => a + (b - a) * r();
+  const g = () => { let u = 0, v = 0; while (!u) u = r(); while (!v) v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(6.283 * v); };
+  const pos = [], col = [], size = [], ph = [];
+  const warm = new THREE.Color('#ffd7a0'), white = new THREE.Color('#e8eeff'), blue = new THREE.Color('#9ec2ff'), pink = new THREE.Color('#ff86c2'), dim = new THREE.Color('#6a74b8'), young = new THREE.Color('#b8d4ff');
+  const push = (x, y, z, c, sz) => { pos.push(x, y, z); col.push(c.r, c.g, c.b); size.push(sz); ph.push(r()); };
+  const NS = Math.round(30000 * q.stars);
+  for (let i = 0; i < NS; i++) {
+    const p = sample(S, r, g), rr = Math.hypot(p.x, p.z), th = 1 - rr / 560, y = g() * (4 + 10 * Math.max(0, th));
+    const c = rr < 90 ? warm.clone().lerp(white, rr / 90) : p.kind === 'clump' ? (r() < .3 ? pink : young) : p.kind === 'field' ? dim : r() < .04 ? pink : r() < .55 ? blue : white;
+    push(p.x, y, p.z, c.clone().multiplyScalar(R_(.35, .9)), r() < .02 ? R_(9, 14) : R_(2.5, 6));
+  }
+  for (let i = 0, n = Math.round(9000 * q.stars); i < n; i++) { // bulbe, étiré le long de la barre s'il y en a une
+    let rr = Math.abs(g()) * 62, a = R_(0, 6.283), x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+    if (S.bar && r() < .5) { const p = sample(S, r, g, 'bar'); x = p.x; z = p.z; rr = Math.hypot(x, z); }
+    push(x, g() * 26 * Math.max(.15, 1 - rr / 130), z, warm.clone().multiplyScalar(R_(.5, 1)), R_(2.5, 7));
+  }
+  { const m = twinkleMat(R.glow); m.userData.disc = 1; R.mats.push(m); const pts = new THREE.Points(pointsGeo(pos, col, size, ph), m); pts.renderOrder = 0; D.add(pts); }
+  const spr = (map, color, op, x, y, z, k, kk, rot, add = true, order = 1) => {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({map, color, transparent: true, opacity: op, depthWrite: false, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending}));
+    sp.scale.set(k, k * kk, 1); sp.material.rotation = rot; sp.position.set(x, y, z); sp.renderOrder = order; D.add(sp); return sp;
+  };
+  const F = R.fog, hazeC = ['#3a4fae', '#5a3f9e', '#2f6a9a', '#7a4a8a'], nebC = ['#ff4fa0', '#4f7dff', '#36d6c8', '#8f5cff', '#ff9a4a', '#5fb8ff', '#ff6a6a'];
+  // grande brume diffuse qui suit les bras
+  for (let i = 0, n = Math.round(150 * q.fog); i < n; i++) { const p = sample(S, r, g, r() < .85 ? 'arm' : 'spur'); spr(F[i % 4], hazeC[i % hazeC.length], R_(.08, .15), p.x, g() * 4, p.z, R_(90, 240), R_(.45, .8), R_(0, 6.28)); }
+  // nébuleuses le long des bras
+  for (let i = 0, n = Math.round(170 * q.fog); i < n; i++) { const p = sample(S, r, g, r() < .7 ? 'arm' : 'spur'); spr(F[(i + 1) % 4], nebC[(i * 7) % nebC.length], R_(.08, .2), p.x, g() * 5, p.z, R_(30, 110), R_(.5, .9), R_(0, 6.28)); }
+  // régions de formation d'étoiles : les amas brillent de nébuleuses vives
+  for (const c of S.clumps) { const hue = c.hue < .5 ? ['#ff4f8f', '#ff7ab0', '#ffb0d0'] : ['#5fd0ff', '#36d6c8', '#a8f0ff']; for (let j = 0, n = Math.max(1, Math.round((3 + c.k * 3) * q.fog)); j < n; j++) spr(F[j % 4], hue[j % 3], R_(.1, .24) * c.k, c.x + g() * c.rad * .4, g() * 3, c.z + g() * c.rad * .4, c.rad * R_(1.2, 2.6), R_(.6, 1), R_(0, 6.28), true, 2); }
+  // couloirs de poussière sombres, sur le bord intérieur des bras
+  for (let i = 0, n = Math.round(150 * q.fog); i < n; i++) {
+    const ai = Math.floor(r() * S.arms.length), A = S.arms[ai], rr = R_(Math.max(60, A.r0), A.rmax - 20), a = shapeArm(S, ai, rr) - R_(.1, .2);
+    spr(F[(i + 2) % 4], '#000000', R_(.3, .55), Math.cos(a) * rr, g() * 2, Math.sin(a) * rr, R_(28, 80), R_(.35, .65), a + 1.57, false, 3);
+  }
+  // cœur lumineux (étiré par la barre)
+  for (const [k, o, c] of [[420, .32, '#ffb070'], [210, .55, '#ffcf99'], [80, .9, '#fff4e0']]) spr(R.glow, c, o, 0, 0, 0, k, S.bar ? .75 : 1, S.bar ? -S.bar.ang : 0, true, 4);
+  if (S.bar) spr(R.glow, '#ffd9a8', .35, 0, 0, 0, S.bar.len * 2.6, .28, -S.bar.ang, true, 4);
+}
+export function rebuildQuality() { if (R && st.G) { buildDisc(st.G); R.resize(); } }
+addEventListener('cr-quality', rebuildQuality);
 export function buildGalaxy() {
   const G = st.G, W = R.world;
-  R.disc.scale.setScalar((G.R || 430) / 430);
+  buildDisc(G); R.disc.scale.setScalar((G.R || 430) / 430);
   while (W.children.length) { const c = W.children.pop(); c.geometry && c.geometry.dispose(); }
   // systèmes : cœur brillant + halo coloré
   const pos = [], col = [], size = [], ph = [], hpos = [], hcol = [], hsize = [], hph = [];

@@ -582,6 +582,14 @@ export function dispatch(fid, type, a = {}) {
     case 'capmove': return moveCapital(f, a.pid);
     case 'dip': return DIPLO[a.v] ? DIPLO[a.v](fid, a.f) : 'Action inconnue';
     case 'offer': return answerOffer(fid, a.id, !!a.ok);
+    case 'profile': { // le joueur renomme sa civilisation, change sa couleur ou son pseudo
+      const name = String(a.name ?? f.name).replace(/[<>]/g, '').trim().slice(0, 28), color = String(a.color ?? f.color);
+      if (name.length < 2) return 'Le nom doit faire au moins 2 caractères.';
+      if (!/^#[0-9a-f]{6}$/i.test(color)) return 'Couleur invalide.';
+      if (majors().some(o => o !== f && o.name.toLowerCase() === name.toLowerCase())) return 'Une autre civilisation porte déjà ce nom.';
+      f.name = name; f.color = color; if (a.pseudo != null) f.pseudo = String(a.pseudo).replace(/[<>]/g, '').trim().slice(0, 20) || f.pseudo;
+      G().dirty = true; return null;
+    }
   }
   return 'Action inconnue';
 }

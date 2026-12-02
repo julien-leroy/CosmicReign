@@ -1,6 +1,8 @@
 // ===== État du monde, formules, génération, sauvegarde =====
 import {PT, STARS, BLD, PROJ, TECH, SHIP, SK, ZT, ARTS, AIS, SYL1, SYL2, ROMAN, LOAD, GSIZES, AI_LEVELS, AI_MAX, DOCS} from './data.js';
 import {depositSites, colonySite, wealthOf} from './terrain.js';
+import {galaxyShape, sample} from './gshape.js';
+const gaussR = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(6.283 * v); };
 
 export const st = {G: null};
 export const SAVE_KEY = 'cosmicreign-v3';
@@ -175,14 +177,15 @@ export function sanitizeAis(list, size = 'large') {
 }
 export function generate(speed, size = 'large', ais = null) {
   const GS = GSIZES[size] || GSIZES.large, K = GS.R / 430, N = GS.sys, sys = [], used = new Set();
+  // la forme de la galaxie (bras irréguliers, amas, barre, embranchements) est propre à chaque univers
+  const gseed = ri(1, 1e9), SH = galaxyShape(gseed);
   let tries = 0;
   while (sys.length < N && tries < 60000) {
     tries++;
-    const arm = ri(0, 3), r = (Math.pow(Math.random(), .7) * 400 + 30) * K;
-    const a = arm * Math.PI / 2 + r / K * .0105 + rnd(-.5, .5) * (1.35 - r / K / 520);
-    const x = Math.cos(a) * r, z = Math.sin(a) * r;
-    if (sys.some(s => (s.x - x) ** 2 + (s.z - z) ** 2 < 26 * 26)) continue;
-    sys.push({id: sys.length, name: genName(used), x, y: rnd(-1, 1) * (r / K < 140 ? 34 : 24) * K * (1 - r / K / 560), z, r: r / K, star: +wpick(Object.fromEntries(STARS.map((s, i) => [i, s]))), planets: [], owner: null});
+    const q = sample(SH, Math.random, gaussR), rr = Math.hypot(q.x, q.z); if (rr < 28 || rr > 485) continue;
+    const x = q.x * K, z = q.z * K, minD = q.kind === 'clump' ? rnd(13, 19) : rnd(17, 34); // espacements inégaux : paires serrées et étoiles isolées
+    if (sys.some(s => (s.x - x) ** 2 + (s.z - z) ** 2 < minD * minD)) continue;
+    sys.push({id: sys.length, name: genName(used), x, y: rnd(-1, 1) * (rr < 140 ? 34 : 24) * K * (1 - rr / 560), z, r: rr, star: +wpick(Object.fromEntries(STARS.map((s, i) => [i, s]))), planets: [], owner: null});
   }
   const planets = [];
   for (const s of sys) {
@@ -203,13 +206,17 @@ export function generate(speed, size = 'large', ais = null) {
   tries = 0;
   while (zones.length < GS.zones && tries < 20000) {
     tries++;
-    const r = Math.sqrt(Math.random()) * 420 + 20, a = rnd(0, 6.283), x = Math.cos(a) * r * K, z = Math.sin(a) * r * K;
-    if (sys.some(s => (s.x - x) ** 2 + (s.z - z) ** 2 < 20 * 20) || zones.some(s => (s.x - x) ** 2 + (s.z - z) ** 2 < (45 * K) ** 2)) continue;
-    let tier = r > 320 ? (Math.random() < .75 ? 1 : 2) : r > 220 ? (Math.random() < .6 ? 2 : 3) : r > 120 ? (Math.random() < .55 ? 3 : 4) : (Math.random() < .5 ? 4 : 5);
+    // points d'intérêt : surtout dans les amas et les nébuleuses, parfois entre les bras, jamais en grille
+    const u = Math.random(), q = sample(SH, Math.random, gaussR, u < .45 ? 'clump' : u < .72 ? 'field' : 'arm');
+    const r = Math.hypot(q.x, q.z); if (r < 20 || r > 490) continue;
+    const x = q.x * K, z = q.z * K, sep = rnd(22, 62) * K;
+    if (sys.some(s => (s.x - x) ** 2 + (s.z - z) ** 2 < 20 * 20) || zones.some(s => (s.x - x) ** 2 + (s.z - z) ** 2 < sep * sep)) continue;
+    const rn = r + rnd(-35, 35); // les paliers de danger suivent la distance au cœur, avec des exceptions
+    let tier = rn > 320 ? (Math.random() < .75 ? 1 : 2) : rn > 220 ? (Math.random() < .6 ? 2 : 3) : rn > 120 ? (Math.random() < .55 ? 3 : 4) : (Math.random() < .5 ? 4 : 5);
     const zt = ZT[tier - 1];
     zones.push({id: zones.length, tier, name: zt.n, x, y: rnd(-6, 6), z, r, guards: {...zero(), ...zt.g}, cd: 0, sc: {}});
   }
-  const G = {v: 3, speed, size: GSIZES[size] ? size : 'large', R: GS.R, maxH: GS.maxH, t: 0, savedAt: Date.now(), systems: sys, planets, zones, fleets: [], factions: {}, log: [], nid: 1, ov: 0, dirty: true, joinT: 0, tut: 0, started: false};
+  const G = {v: 3, gseed, speed, size: GSIZES[size] ? size : 'large', R: GS.R, maxH: GS.maxH, t: 0, savedAt: Date.now(), systems: sys, planets, zones, fleets: [], factions: {}, log: [], nid: 1, ov: 0, dirty: true, joinT: 0, tut: 0, started: false};
   st.G = G;
   // IA : capitales éloignées les unes des autres
   const cand = sys.filter(s => s.r > 170 && s.r < 410), AIL = (sanitizeAis(ais, size) || AIS.slice(0, GS.ais).map(a => ({...a, lvl: 'normal'}))).map((a, i) => ({...a, id: 'a' + (i + 1)}));

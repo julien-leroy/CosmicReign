@@ -7,6 +7,7 @@ import {gen, cityPlan, siteOf, uvOf, offset, tangent, decoSites, planetLook, fib
 import {paint} from './paint.js';
 import {planetGeometry, reliefFn} from './lowpoly.js';
 import {maxShield} from './sim.js';
+import {Q} from './settings.js';
 
 const THREE = window.THREE;
 export const PV = {pid: null, hover: null, open: false, t0: 0, emerge: false, mouse: {x: 0, y: 0}};
@@ -175,6 +176,19 @@ function normalize(o, size) {
   const w = new THREE.Group(); w.add(o); return w;
 }
 let loader = null; const FILES = new Map();
+let DECO_MAN = null, MANY = null; const BIO_LOADING = new Set();
+// charge à la demande les modèles de végétation et de cultures du biome affiché ; renvoie true quand ils sont prêts
+function ensureBiome(bio) {
+  if (!DECO_MAN || !bio || Q().flora <= 0) return true;
+  const crop = CROPS_OF[bio] || 'temperate', B = DECO_MAN.biomes || {}, C = DECO_MAN.crops || {};
+  const nb = DECOM.biomes[bio] === undefined && B[bio], nc = DECOM.crops[crop] === undefined && C[crop];
+  if (!nb && !nc) return true;
+  if (BIO_LOADING.has(bio)) return false; BIO_LOADING.add(bio);
+  Promise.all([nb ? MANY(B[bio], .5).then(l => { DECOM.biomes[bio] = l; }) : 0, nc ? MANY(C[crop], .1).then(l => { DECOM.crops[crop] = l; }) : 0])
+    .then(() => { BIO_LOADING.delete(bio); if (R) { R.decoFor = null; R.sig = null; } });
+  return false;
+}
+addEventListener('cr-quality', () => { if (R) { R.decoFor = null; R.sig = null; R.terrFor = null; } });
 // matériaux glTF (PBR) → Lambert, comme le reste de la scène : couleurs fidèles sans carte d'environnement
 function toLambert(m) {
   if (Array.isArray(m)) return m.map(toLambert);
@@ -212,8 +226,8 @@ export async function loadModels() {
     const many = (arr, size) => Promise.all((arr || []).map(f => { const e = typeof f === 'string' ? {file: f, size} : f; return loadFile(e.file).then(o => o && normalize(o, e.size || size)); })).then(l => l.filter(Boolean));
     for (const t in deco.flora || {}) DECOM.flora[t] = await many(deco.flora[t], .42);
     DECOM.rocks = await many(deco.rocks, .28); DECOM.rovers = await many(deco.rovers, .3);
-    for (const k in deco.biomes || {}) DECOM.biomes[k] = await many(deco.biomes[k], .5);
-    for (const k in deco.crops || {}) DECOM.crops[k] = await many(deco.crops[k], .1);
+    // végétation et cultures : chargées à la demande, seulement pour le biome affiché (et pas du tout en qualité Économie)
+    DECO_MAN = deco; MANY = many;
     if (deco.camp) for (const k in deco.camp) { const l = await many([deco.camp[k].file], deco.camp[k].size); if (l[0]) DECOM.camp[k] = l[0]; }
     if (deco.site) for (const k in deco.site) { const l = await many([deco.site[k].file], deco.site[k].size); if (l[0]) DECOM.site[k] = l[0]; }
     if (deco.houses) for (const k of ['big', 'small', 'extra']) DECOM.houses[k] = await many(deco.houses[k], k === 'small' ? .16 : .22);
@@ -282,7 +296,8 @@ function buildPlaza(p, plan, group, accent) {
 // champs cultivés en lisière des villages : leur nombre suit la population, les cultures suivent le biome
 const CROPS_OF = {forest: 'temperate', autumn: 'temperate', boreal: 'temperate', tropical: 'tropical', desert: 'desert', snow: 'snow', dead: 'alien', alien: 'alien'};
 function buildFields(p, SV, group) {
-  const L = R.look, crops = DECOM.crops[CROPS_OF[L && L.biome] || 'temperate'] || []; if (!crops.length || p.pop < 2) return;
+  const L = R.look; if (Q().flora <= 0 || !ensureBiome(L && L.biome)) return;
+  const crops = DECOM.crops[CROPS_OF[L && L.biome] || 'temperate'] || []; if (!crops.length || p.pop < 2) return;
   const S = settlementPlan(p), g = gen(p), plan = cityPlan(p), r = rng(p.seed + 313), nMax = Math.min(16, Math.floor(p.pop * .9));
   const villages = [S.main, ...S.annexes.filter(a => p.pop >= a.unlock)], fields = [], soil = L ? new THREE.Color(...L.rock).multiplyScalar(.75).lerp(new THREE.Color('#6b4f33'), .5) : new THREE.Color('#6b4f33');
   const far = (d, list, lim) => list.every(q => V3(q).angleTo(V3(d)) > lim);
@@ -387,7 +402,7 @@ function buildPeople(p, SV, plan, group) {
   R.peopleMesh = null;
   const ring = Array.from({length: 8}, (_, i) => offset(plan.site, Math.cos(i * .785) * .045, Math.sin(i * .785) * .045)); // autour du feu / de la place
   const pts = SV.houses.map(h => h.d).concat(Object.keys(plan.slots).filter(k => p.b[k]).map(k => plan.slots[k].d), ring); if (pts.length < 2) return;
-  const S = speciesOf(window.__CR_SP ? {seed: window.__CR_SP} : p), SG = speciesGeo(S), r = rng(p.seed + 99), N = Math.min(500, Math.round(8 + p.pop * 12)), base = new THREE.Color(F(p.owner).color), hsl = {}; base.getHSL(hsl);
+  const S = speciesOf(window.__CR_SP ? {seed: window.__CR_SP} : p), SG = speciesGeo(S), r = rng(p.seed + 99), N = Math.min(Q().people, Math.round(8 + p.pop * 12)), base = new THREE.Color(F(p.owner).color), hsl = {}; base.getHSL(hsl);
   const geo = new THREE.InstancedBufferGeometry(); for (const k of ['position', 'normal', 'part']) geo.setAttribute(k, SG.geo.attributes[k]); geo.instanceCount = N;
   const A = new Float32Array(N * 3), B = new Float32Array(N * 3), PP = new Float32Array(N * 4), C = new Float32Array(N * 3), spd = GAIT_SPEED[S.gait];
   for (let i = 0; i < N; i++) {
@@ -438,6 +453,8 @@ function instScatter(group, p, models, items, sink) {
 function buildDeco(p) {
   const {deco} = R; while (deco.children.length) { const c = deco.children[0]; deco.remove(c); if (c.isInstancedMesh) c.dispose && c.dispose(); }
   R.decoFor = p.id + ':' + Math.round((p.owner ? p.vit : 100) / 10);
+  if (Q().flora <= 0) return; // qualité Économie : pas de végétation
+  if (!ensureBiome(R.look && R.look.biome)) { R.decoFor = null; return; } // modèles en cours de chargement
   const bio = R.look && R.look.biome, bl = DECOM.biomes[bio], fl = bl && bl.length ? bl : DECOM.flora[p.type] || [], rk = bl && bl.length ? [] : DECOM.rocks; if (!fl.length && !rk.length) return;
   const ds = decoSites(p), keep = p.owner ? clamp(p.vit / 100, .05, 1) : 1, dummy = new THREE.Object3D();
   const scatter = (models, list, sink, filter) => instScatter(deco, p, models, list.filter(filter), sink);
@@ -445,7 +462,8 @@ function buildDeco(p) {
   const flT = !tint ? fl : fl.map(m => { const c = m.clone(true); c.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.lerp(tint, .55); } }); return c; });
   // contraste avec le sol vu du ciel : la végétation est légèrement assombrie
   const flD = flT.map(m => { const c = m.clone(true); c.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.multiplyScalar(.78); } }); return c; });
-  if (fl.length) scatter(flD, ds.flora, -.03, f => f.v <= keep);
+  const dens = Q().flora; // densité de végétation selon la qualité
+  if (fl.length) scatter(flD, ds.flora, -.03, (f, i) => f.v <= keep && (dens >= 1 || ((i * .6180339) % 1) < dens));
   if (rk.length) scatter(rk, ds.rocks, -.06, () => true);
 }
 // rovers qui circulent entre les bâtiments
@@ -498,7 +516,7 @@ class FreeOrbit {
   }
 }
 export function initPlanet(canvas) {
-  const renderer = new THREE.WebGLRenderer({canvas, antialias: true});
+  const renderer = new THREE.WebGLRenderer({canvas, antialias: Q().aa});
   renderer.setPixelRatio((window.CR_QUAL || {}).dpr || Math.min(1.75, window.devicePixelRatio || 1));
   const scene = new THREE.Scene(); scene.background = new THREE.Color(0x020309);
   const cam = new THREE.PerspectiveCamera(42, 1, .1, 4000);
@@ -786,7 +804,7 @@ function buildFx(p, L) {
   }
 }
 function setTerrain(p) {
-  const t = planetGeometry(THREE, p, RP); if (R.terr === t && R.terrFor === p.id) return false;
+  const t = planetGeometry(THREE, p, RP, Q().det); if (R.terr === t && R.terrFor === p.id) return false;
   R.terr = t; R.terrFor = p.id; R.planet.geometry = t.geo; R.look = t.look; return true;
 }
 export function openPlanet(pid, emerge) {
