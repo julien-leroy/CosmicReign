@@ -1,7 +1,7 @@
 // ===== Démarrage, boucle de jeu, rattrapage hors ligne, synchronisation serveur =====
 import './vendor.js';
 import {SET, Q} from './settings.js';
-import {st, F, P, save, loadSave, H, touchOwnership, newFaction} from './state.js';
+import {st, F, P, save, loadSave, H, touchOwnership, newFaction, owned} from './state.js';
 import {step, SIMF} from './sim.js';
 import {initGalaxy, buildGalaxy, renderGalaxy, setGalaxyVisible, focusOn} from './galaxy.js';
 import {initPlanet, renderPlanet, PV} from './planet.js';
@@ -63,9 +63,11 @@ function applySnapshot(j) {
   st.G = G; NET.uni = j.meta;
   return G;
 }
+// rapport d'absence en ligne : on retient où en était le joueur à sa dernière visite
+function markSeen() { const me = F('me'); if (!me || !me.joined) return; try { localStorage.setItem('cr-seen-' + net.u, JSON.stringify({t: st.G.t, res: me.res, n: owned('me').length, pop: owned('me').reduce((a, p) => a + p.pop, 0)})); } catch (e) {} }
 async function poll() {
   if (net.busy) return; net.busy = true;
-  try { applySnapshot(await fetchState()); } catch (e) {} finally { net.busy = false; }
+  try { applySnapshot(await fetchState()); markSeen(); } catch (e) {} finally { net.busy = false; }
 }
 async function post(path, body) {
   try {
@@ -91,6 +93,9 @@ async function netBoot(u) {
     document.getElementById('start').hidden = true;
     document.documentElement.style.setProperty('--me', me.color);
     if (me.capital != null && me.joined) goPlanet(me.capital); else renderAll(true);
+    let before = null; try { before = JSON.parse(localStorage.getItem('cr-seen-' + u) || 'null'); } catch (e) {}
+    if (before && me.joined && st.G.t - before.t > 600 * st.G.speed) catchupSummary(before);
+    markSeen();
     return;
   }
   initNetStart(j.meta, setup => { net.pending = Object.assign(newFaction('me', setup.name, setup.color, false, setup.doc), {joined: false}); st.G.factions.me = net.pending; });
@@ -101,7 +106,7 @@ async function catchUp() {
   const G = st.G, missedReal = Math.min(24 * H, Math.max(0, (Date.now() - G.savedAt) / 1000));
   const game = missedReal * G.speed; if (game < 30) return;
   UI.catching = true; const box = $('#catch'); box.hidden = false;
-  const me = F('me'), before = {t: G.t, res: {...me.res}};
+  const me = F('me'), before = {t: G.t, res: {...me.res}, n: owned('me').length, pop: owned('me').reduce((a, p) => a + p.pop, 0)};
   const dt = Math.max(5, game / 12000); let done = 0;
   while (done < game) {
     const end = performance.now() + 30;

@@ -1,5 +1,5 @@
 // ===== État du monde, formules, génération, sauvegarde =====
-import {PT, STARS, BLD, PROJ, TECH, SHIP, SK, ZT, ARTS, AIS, SYL1, SYL2, ROMAN, LOAD, GSIZES, AI_LEVELS, AI_MAX, DOCS} from './data.js';
+import {PT, STARS, BLD, PROJ, TECH, SHIP, SK, ZT, ARTS, AIS, SYL1, SYL2, ROMAN, LOAD, GSIZES, AI_LEVELS, AI_MAX, DOCS, PSEUDOS} from './data.js';
 import {depositSites, colonySite, wealthOf} from './terrain.js';
 import {galaxyShape, sample} from './gshape.js';
 const gaussR = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(6.283 * v); };
@@ -63,21 +63,21 @@ export function resMult(f, r) {
 export const atkM = f => (1 + .1 * f.tech.arm + art(f, 'atk')) * (f.doc === 'mil' ? 1.1 : 1);
 export const hpM = f => 1 + .1 * f.tech.bli + art(f, 'hp');
 export const spdM = f => (1 + .15 * f.tech.pro + art(f, 'spd')) * (f.doc === 'exp' ? 1.2 : 1);
-export const range = f => f.tech.pro < 1 ? 0 : (50 + 35 * f.tech.pro) * (1 + art(f, 'rng')) * (f.doc === 'exp' ? 1.2 : 1);
+export const range = (f, p) => f.tech.pro < 1 ? 0 : (50 + 35 * f.tech.pro) * (1 + art(f, 'rng')) * (f.doc === 'exp' ? 1.2 : 1) * (p && p.proj && p.proj.gate ? 1.5 : 1);
 export const colonyCap = f => { const c = f.capital != null ? P(f.capital) : null; return 3 + f.tech.adm + (c && c.owner === f.id ? (c.b.gov || 0) : 0) + art(f, 'cap'); };
 
 // ---------- planètes ----------
 export const habOf = p => PT[p.type].hab + (p.proj.terra ? .15 : 0);
 export function popMax(p) {
   const f = p.owner ? F(p.owner) : null; const bio = f ? f.tech.bio : 0;
-  return ((1.5 + p.size) * habOf(p) + 1.5 * (p.b.hab || 0) + (p.proj.arc ? 3 : 0)) * (1 + .1 * bio) * (1 + (f ? art(f, 'pop') : 0));
+  return ((1.5 + p.size) * habOf(p) + 1.5 * (p.b.hab || 0) + (p.proj.arc ? 3 : 0) + (p.proj.ark ? 4 : 0)) * (1 + .1 * bio) * (1 + (f ? art(f, 'pop') : 0));
 }
 // vivres : ce que la planète nourrit (en M d'habitants). La biosphère sauvage en fournit l'essentiel tant qu'elle est saine ;
 // les Habitations (jardins hydroponiques) et la Station écologique en ajoutent.
 export function foodOf(p) {
   const f = p.owner ? F(p.owner) : null, bio = f ? f.tech.bio : 0, v = clamp((p.vit ?? 100) / 100, 0, 1);
   const wild = (1 + p.size * .9) * habOf(p) * (.15 + .85 * v);
-  return (wild + 1.1 * (p.b.hab || 0) + 1.6 * (p.b.eco || 0)) * (1 + .1 * bio) * (p.proj.bios ? 1.2 : 1) * (p.proj.arc ? 1.15 : 1);
+  return (wild + 1.1 * (p.b.hab || 0) + 1.6 * (p.b.eco || 0)) * (1 + .1 * bio) * (p.proj.bios ? 1.2 : 1) * (p.proj.arc ? 1.15 : 1) * (p.proj.ark ? 1.25 : 1);
 }
 export function workers(p) { let w = 0; for (const k in p.b) w += (BLD[k].wk || 0) * p.b[k]; return w; }
 // ---------- écologie et gisements ----------
@@ -110,11 +110,12 @@ export function planetRates(p) {
     S: (3 * p.pop + (30 * g(Lv('lab')) + 8 * Lv('pro') + 8 * Lv('ars')) * eff) * (p.proj.univ ? 1.3 : 1) * vp
   };
   const m = ECO * resMult(f, 'M'), c = ECO * resMult(f, 'C');
-  for (const k in r) r[k] *= ECO * resMult(f, k);
+  for (const k in r) r[k] *= ECO * resMult(f, k) * (p.proj.nexus && k !== 'S' ? 1.35 : 1);
   const draw = (p.proj.recy ? .7 : 1);
   return {r, wk, eff, draw: {M: mineM * vp * m * draw, C: rafC * vp * c * draw}};
 }
-export const qSlots = p => p.proj.plan ? 2 : 1;
+export const qSlots = p => p.proj.plan ? 2 : 1;                       // chantiers simultanés
+export const waitCap = f => (f && f.tech.log) || 0;                    // places de file d'attente (recherche Logistique)
 export function bCost(p, k, lvl) { // coût du niveau lvl (≥1)
   const b = BLD[k], o = {}; for (const r in b.base) o[r] = Math.round(b.base[r] * Math.pow(b.g, lvl - 1)); return o;
 }
@@ -158,8 +159,8 @@ function genName(used) {
 }
 
 export function newFaction(id, name, color, ai, doc) {
-  return {id, name, color, ai, doc, npc: false, joined: !ai, st: 0, res: {M: 500, E: 350, C: 120, S: 0},
-    tech: {pro: 0, ind: 0, bio: 0, adm: 0, arm: 0, bli: 0}, rq: null, capMoveT: -1e9, arts: [], rel: {}, att: {}, warT: {}, peaceT: {},
+  return {id, name, color, ai, doc, npc: false, joined: !ai, st: 0, res: {M: 500, E: 350, C: 120, S: 0, X: 0},
+    tech: {pro: 0, ind: 0, bio: 0, adm: 0, arm: 0, bli: 0, log: 0}, rq: null, goals: {}, stats: {pve: 0, conq: 0, repel: 0, raids: 0, titan: 0, hits: 0}, capMoveT: -1e9, arts: [], rel: {}, att: {}, warT: {}, peaceT: {},
     vassalOf: null, trib: .15, capital: null, human: !ai, log: [], offers: [], joinT: 0, rate: {M: 0, E: 0, C: 0, S: 0}, up: 0, short: false,
     aiT: rnd(0, 20), dipT: rnd(60, 300), tgt: null, lastOffer: 0, intel: {}};
 }
@@ -228,15 +229,31 @@ export function generate(speed, size = 'large', ais = null) {
   }
   const docs = ['ind', 'sci', 'mil', 'exp', 'ind', 'mil', 'sci', 'exp'].sort(() => Math.random() - .5);
   AIL.forEach((a, i) => {
-    const f = newFaction(a.id, a.name, a.color, true, a.doc || docs[i % docs.length]); f.lvl = a.lvl || 'normal';
+    const f = newFaction(a.id, a.name, a.color, true, a.doc || docs[i % docs.length]); f.lvl = a.lvl || 'normal'; f.pseudo = aiPseudo(G);
     f.st = Math.round(rnd(0, 4) * H); f.home = caps[i] ? P(caps[i].planets[0]).id : null;
     G.factions[a.id] = f;
   });
   G.factions.P = Object.assign(newFaction('P', 'Pirates', '#9aa3b5', false, 'none'), {npc: true, human: false});
+  spawnMenaces(G, Math.max(1, Math.round(GS.zones / 10)));
+  G.raids = [];
   G.preT = 4 * H; // l'univers existe depuis 4 h quand le joueur arrive
   return G;
 }
 
+// pseudo de joueur pour une IA (unique dans l'univers)
+export function aiPseudo(G = st.G) {
+  const used = new Set(Object.values(G.factions || {}).map(f => f.pseudo));
+  const free = PSEUDOS.filter(p => !used.has(p)); return free.length ? pick(free) : pick(PSEUDOS) + ri(2, 99);
+}
+// menaces communes : quelques entités colossales, placées dans les régions habitées
+export function spawnMenaces(G, n) {
+  const K = (G.R || 430) / 430, zt = ZT[5];
+  for (let k = 0, tries = 0; k < n && tries < 4000; tries++) {
+    const s = pick(G.systems), a = rnd(0, 6.283), d = rnd(28, 45) * K, x = s.x + Math.cos(a) * d, z = s.z + Math.sin(a) * d;
+    if (G.systems.some(o => Math.hypot(o.x - x, o.z - z) < 18 * K) || G.zones.some(o => Math.hypot(o.x - x, o.z - z) < 40 * K)) continue;
+    G.zones.push({id: G.zones.length, tier: 6, name: zt.n, x, y: rnd(-6, 6), z, r: Math.hypot(x, z), guards: {...zero(), ...zt.g}, cd: 0, sc: {}, hitT: 0}); k++;
+  }
+}
 export function startEmpire(f, pid) {
   const p = P(pid), G = st.G;
   setOwner(p, f.id); f.capital = pid; f.joined = true;

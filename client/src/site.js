@@ -54,10 +54,9 @@ async function loadUniverses() {
       const [sn, sc] = SIZE[u.size] || SIZE.large, full = u.open === false, [ln, lc] = LOAD[u.lvl] || LOAD.vide;
       return `<article class="uni">
       <div class="chips"><span class="chip" style="--c:${sc}">${sn}</span><span class="chip" style="--c:#3ad1ff">Vitesse ×${u.speed}</span></div>
-      <div class="fill" style="--c:${lc}" title="${u.civs} civilisations pour ${u.sys} systèmes · ${u.free} mondes vierges viables"><span class="bar"><i style="width:${Math.max(4, Math.round((u.load || 0) * 100))}%"></i></span><b>${ln}</b><small>${u.civs} civ. · ${u.sys} systèmes</small></div>
+      <div class="fill" style="--c:${lc}" title="${u.civs} joueurs pour ${u.sys} systèmes · ${u.free} mondes vierges viables"><span class="bar"><i style="width:${Math.max(4, Math.round((u.load || 0) * 100))}%"></i></span><b>${ln}</b><small>${u.civs} pour ${u.sys} systèmes</small></div>
       <h3>${esc(u.name)}</h3>
-      <div class="meta"><div><b>${u.humans}</b>${u.humans > 1 ? 'joueurs' : 'joueur'}</div><div><b>${u.civs}</b>civilisations</div><div><b>${age(u.age)}</b>d’histoire</div></div>
-      ${u.ais ? `<div class="who">${aiSummary(u.ais)}</div>` : ''}
+      <div class="meta"><div><b>${u.humans}</b>${u.humans > 1 ? 'joueurs' : 'joueur'}</div><div><b>${u.free}</b>${u.free > 1 ? 'mondes vierges' : 'monde vierge'}</div><div><b>${age(u.age)}</b>d’histoire</div></div>
       ${u.leader ? `<div class="leader"><span class="dot" style="--c:${okColor(u.leader.color)}"></span>En tête : <b>${esc(u.leader.name)}</b>${u.leader.human && u.leader.pseudo ? ` (${esc(u.leader.pseudo)})` : ''}</div>` : ''}
       ${full ? `<a class="btn" href="play.html?u=${encodeURIComponent(u.id)}">Complet : observer</a>` : `<a class="btn pri" href="play.html?u=${encodeURIComponent(u.id)}">Rejoindre</a>`}
     </article>`; }).join('');
@@ -95,7 +94,7 @@ function renderBoard() {
     : '<tr><th>#</th><th>Joueur</th><th class="hide-s">Civilisation</th><th class="hide-s">Univers</th><th class="num">Planètes</th><th class="num">Score</th></tr>';
   if (!rows.length) { $('#bbody').innerHTML = `<tr><td colspan="6" class="empty">${tab === 'civs' ? 'Aucune civilisation classée pour l’instant.' : 'Aucun joueur classé : rejoignez un univers public pour apparaître ici.'}</td></tr>`; return; }
   $('#bbody').innerHTML = rows.map((c, i) => tab === 'civs'
-    ? `<tr><td class="pos">${i + 1}</td><td><span class="civ"><span class="dot" style="--c:${okColor(c.color)}"></span>${esc(c.name)}</span></td><td class="hide-s who">${c.human ? esc(c.pseudo || 'Joueur') : 'IA'}</td><td class="hide-s who">${esc(c.universe)}</td><td class="num">${c.planets}</td><td class="num"><b>${fmt(c.score)}</b></td></tr>`
+    ? `<tr><td class="pos">${i + 1}</td><td><span class="civ"><span class="dot" style="--c:${okColor(c.color)}"></span>${esc(c.name)}</span></td><td class="hide-s who">${esc(c.pseudo || 'Joueur')}</td><td class="hide-s who">${esc(c.universe)}</td><td class="num">${c.planets}</td><td class="num"><b>${fmt(c.score)}</b></td></tr>`
     : `<tr><td class="pos">${i + 1}</td><td><b>${esc(c.pseudo || 'Joueur')}</b></td><td class="hide-s"><span class="civ"><span class="dot" style="--c:${okColor(c.color)}"></span>${esc(c.name)}</span></td><td class="hide-s who">${esc(c.universe)}</td><td class="num">${c.planets}</td><td class="num"><b>${fmt(c.score)}</b></td></tr>`).join('');
 }
 async function loadBoard() { try { board = await (await fetch('api/leaderboard')).json(); renderBoard(); } catch (e) { $('#bbody').innerHTML = '<tr><td colspan="6" class="empty">Le classement n’est pas disponible pour le moment.</td></tr>'; } }

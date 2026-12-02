@@ -248,7 +248,7 @@ footer nav{display:flex;gap:18px;flex-wrap:wrap}
 .tbl td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
 .r{font-variant-numeric:tabular-nums;white-space:nowrap}
 .r i{font-style:normal;display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;vertical-align:1px}
-.res-M{background:#c9d1e6}.res-E{background:#ffd36a}.res-C{background:#59e0ff}.res-S{background:#c59bff}
+.res-M{background:#c9d1e6}.res-E{background:#ffd36a}.res-C{background:#59e0ff}.res-S{background:#c59bff}.res-X{background:#ff3df0}
 .cards4{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:18px}
 .card{background:var(--deep);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
 .card b{display:flex;align-items:center;gap:8px;font:600 17px var(--display)}

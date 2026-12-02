@@ -2,7 +2,8 @@
 // Toutes les durées sont en secondes de « temps d'univers » ; les productions sont exprimées par heure d'univers.
 
 export const RES = ['M', 'E', 'C', 'S'];
-export const RN = {M: 'Métal', E: 'Énergie', C: 'Cristaux', S: 'Science'};
+export const RN = {M: 'Métal', E: 'Énergie', C: 'Cristaux', S: 'Science', X: 'Noyaux exotiques'};
+// les noyaux exotiques ne se trouvent que dans les menaces communes (raids à plusieurs) : ils servent aux mégastructures
 
 export const SPEEDS = [
   {v: 1, n: 'Persistant', d: 'Rythme d’un vrai monde permanent : on revient plusieurs fois par jour.'},
@@ -49,7 +50,7 @@ export const BORDER = ['hab', 'mine', 'cen', 'raf', 'eco', 'lab', 'pro', 'ars', 
 export const PROJ = {
   recy: {n: 'Recyclage industriel', d: '−25 % de pollution industrielle et −30 % de prélèvement sur les gisements.', base: {M: 1000, E: 800, C: 250}, t: 3000, req: {b: {mine: 4}}},
   bios: {n: 'Restauration de la biosphère', d: '+30 % de capacité écologique.', base: {M: 1400, E: 1400, C: 500}, t: 4800, req: {b: {eco: 3}}},
-  plan: {n: 'Bureau de planification', d: 'Une seconde file de construction sur cette planète.', base: {M: 1200, E: 900, C: 300}, t: 3600, req: {b: {lab: 3}}},
+  plan: {n: 'Bureau de planification', d: 'Un second chantier simultané sur cette planète.', base: {M: 1200, E: 900, C: 300}, t: 3600, req: {b: {lab: 3}}},
   deep: {n: 'Forage profond', d: '+25 % de métal sur cette planète.', base: {M: 1500, E: 1000, C: 300}, t: 3600, req: {b: {mine: 5}}},
   grid: {n: 'Réseau de fusion', d: '+25 % d’énergie sur cette planète.', base: {M: 1500, E: 800, C: 500}, t: 3600, req: {b: {cen: 5}}},
   lens: {n: 'Lentilles cristallines', d: '+25 % de cristaux sur cette planète.', base: {M: 1800, E: 1200, C: 600}, t: 4200, req: {b: {raf: 4}}},
@@ -57,7 +58,12 @@ export const PROJ = {
   arc: {n: 'Arcologies', d: '+3 M d’habitants maximum.', base: {M: 3000, E: 2000, C: 800}, t: 5400, req: {b: {hab: 6}}},
   terra: {n: 'Terraformation', d: '+15 % d’habitabilité (croissance et population).', base: {M: 2500, E: 2500, C: 1000}, t: 7200, req: {t: {bio: 2}}},
   elev: {n: 'Ascenseur orbital', d: '−20 % sur le coût des vaisseaux construits ici.', base: {M: 3000, E: 1500, C: 1000}, t: 5400, req: {b: {cha: 3}}},
-  aegis: {n: 'Égide planétaire', d: '+50 % de bouclier orbital.', base: {M: 2000, E: 3000, C: 1500}, t: 5400, req: {b: {def: 3}}}
+  aegis: {n: 'Égide planétaire', d: '+50 % de bouclier orbital.', base: {M: 2000, E: 3000, C: 1500}, t: 5400, req: {b: {def: 3}}},
+  // mégastructures de fin de partie : elles demandent des noyaux exotiques, arrachés aux menaces communes
+  nexus: {n: 'Nexus quantique', d: 'Mégastructure : +35 % de métal, d’énergie et de cristaux sur cette planète.', base: {M: 9000, E: 9000, C: 6000, X: 40}, t: 10800, req: {b: {lab: 6}}, mega: true},
+  bastion: {n: 'Bastion stellaire', d: 'Mégastructure : +6 tourelles possibles, tourelles 50 % plus puissantes ici.', base: {M: 8000, E: 6000, C: 4000, X: 30}, t: 9000, req: {b: {def: 4}}, mega: true},
+  gate: {n: 'Porte de saut', d: 'Mégastructure : les flottes parties d’ici voyagent deux fois plus vite et 50 % plus loin.', base: {M: 10000, E: 12000, C: 6000, X: 50}, t: 12600, req: {b: {pro: 5}}, mega: true},
+  ark: {n: 'Arche génétique', d: 'Mégastructure : +4 M d’habitants maximum et +25 % de vivres ici.', base: {M: 7000, E: 7000, C: 5000, X: 35}, t: 9000, req: {b: {hab: 8}}, mega: true}
 };
 
 export const TECH = {
@@ -66,7 +72,8 @@ export const TECH = {
   bio: {n: 'Biologie', d: 'Coloniser des mondes plus hostiles (désert, glace, astéroïdes → volcans, toxiques → géantes). +10 % de population.', bld: 'lab', base: {S: 120, M: 200, E: 200, C: 80}, g: 2, t: 1200},
   adm: {n: 'Administration', d: '+1 colonie gérable par niveau.', bld: 'lab', base: {S: 150, M: 400, E: 300, C: 100}, g: 2, t: 1500},
   arm: {n: 'Armement', d: '+10 % de dégâts. Débloque frégates (1), croiseurs (3), cuirassés (5).', bld: 'ars', base: {S: 100, M: 300, C: 100}, g: 1.9, t: 900},
-  bli: {n: 'Blindage', d: '+10 % de coque et de boucliers. Requis pour les coques lourdes.', bld: 'ars', base: {S: 100, M: 300, E: 100, C: 50}, g: 1.9, t: 900}
+  bli: {n: 'Blindage', d: '+10 % de coque et de boucliers. Requis pour les coques lourdes.', bld: 'ars', base: {S: 100, M: 300, E: 100, C: 50}, g: 1.9, t: 900},
+  log: {n: 'Logistique', d: 'Chaque niveau ajoute une place à la file d’attente des constructions de chaque planète (un ordre en attente est payé à son démarrage).', bld: 'lab', base: {S: 30, M: 150, E: 120}, g: 1.75, t: 400}
 };
 
 export const SHIP = {
@@ -85,7 +92,9 @@ export const ZT = [
   {tier: 2, n: 'Repaire pirate', d: 'Une base pirate cachée dans un nuage de poussière.', g: {chs: 12, fre: 3}, loot: {M: 1800, E: 900, C: 450}, tech: .06, art: .05, col: '#f2d14a'},
   {tier: 3, n: 'Épave de vaisseau-monde', d: 'La carcasse d’un vaisseau colossal, encore défendue par ses automates.', g: {fre: 12, cro: 3}, loot: {M: 4500, E: 2500, C: 1600}, tech: .12, art: .1, col: '#ff9a3d'},
   {tier: 4, n: 'Faille dimensionnelle', d: 'Une déchirure de l’espace d’où surgissent des entités hostiles.', g: {cro: 12, cui: 3}, loot: {M: 11000, E: 6500, C: 4500}, tech: .2, art: .2, col: '#ff4d6a'},
-  {tier: 5, n: 'Nid du Léviathan', d: 'Le repaire d’une créature cosmique et de sa progéniture.', g: {cro: 25, cui: 12}, loot: {M: 30000, E: 16000, C: 12000}, tech: .35, art: .4, col: '#c86bff'}
+  {tier: 5, n: 'Nid du Léviathan', d: 'Le repaire d’une créature cosmique et de sa progéniture.', g: {cro: 25, cui: 12}, loot: {M: 30000, E: 16000, C: 12000}, tech: .35, art: .4, col: '#c86bff'},
+  // menace commune : trop forte pour un seul empire, elle ravage les mondes voisins tant qu'on ne l'abat pas ensemble
+  {tier: 6, n: 'Dévoreur d’étoiles', d: 'Une entité colossale qui ravage les mondes voisins. Aucun empire ne l’abattra seul : lancez un raid commun.', g: {cro: 70, cui: 40}, loot: {M: 60000, E: 40000, C: 30000, X: 120}, tech: .5, art: .6, col: '#ff3df0', group: true}
 ];
 
 export const ARTS = {
@@ -122,6 +131,8 @@ export const AIS = [
   {id: 'a9', name: 'Archontes de Velis', color: '#7ec8ff'},
   {id: 'a10', name: 'Marée de Qorrh', color: '#b5e655'}
 ];
+// pseudos portés par les empires IA : elles se présentent comme des joueurs
+export const PSEUDOS = ['Kaelith', 'xVortex', 'Nyra_77', 'GalacticDad', 'Orbitalis', 'Mr.Nova', 'Zephyrine', 'Tchoupi42', 'Draknar', 'SpaceLlama', 'Ilyana', 'Kronos_fr', 'Belzebuth', 'Morgane', 'ZeroGravity', 'Pixelord', 'Arkadia', 'LeBaronRouge', 'Soren', 'Mireille_K', 'Vandal', 'Cassiopee', 'ToxicPanda', 'Elowen', 'RoiDesRats', 'Quasar', 'Nebulix', 'Hyperion', 'Lunaria', 'Captain_Flan'];
 // niveaux de difficulté des empires IA
 // eco : production ; think : secondes d'univers entre deux décisions ; aggr : envie de guerre ; war : supériorité militaire exigée avant d'attaquer
 export const AI_LEVELS = {
@@ -134,7 +145,7 @@ export const AI_LEVELS = {
 export const AI_MAX = {large: 10, medium: 6, small: 4};
 // tourelles de défense : construites à l'unité, améliorées par niveau (le niveau maximum suit la Défense orbitale)
 export const TUR = {n: 'Tourelle', d: 'Tire sur les flottes qui attaquent la planète et encaisse une partie des coups.', cost: {M: 150, E: 60, C: 25}, t: 120, atk: 10, hp: 40,
-  max: p => 3 + 2 * (p.b.def || 0), lvlMax: p => 1 + (p.b.def || 0), up: L => ({M: Math.round(400 * Math.pow(1.7, L)), E: Math.round(300 * Math.pow(1.7, L)), C: Math.round(120 * Math.pow(1.7, L))}), upT: L => Math.round(300 * Math.pow(1.5, L)), k: L => 1 + .3 * L};
+  max: p => 3 + 2 * (p.b.def || 0) + (p.proj && p.proj.bastion ? 6 : 0), lvlMax: p => 1 + (p.b.def || 0), up: L => ({M: Math.round(400 * Math.pow(1.7, L)), E: Math.round(300 * Math.pow(1.7, L)), C: Math.round(120 * Math.pow(1.7, L))}), upT: L => Math.round(300 * Math.pow(1.5, L)), k: L => 1 + .3 * L};
 export const PCOLORS = ['#3ad1ff', '#ff7ad9', '#f2f4ff', '#c6ff4a', '#7aa7ff', '#8af5d0', '#ff9e8a', '#ffd9f0'];
 
 export const SYL1 = ['Ka', 'Vel', 'Or', 'Tha', 'Zen', 'Ix', 'Mor', 'Ae', 'Ryn', 'Sol', 'Qua', 'Dra', 'Ny', 'Ce', 'Lu', 'Bar', 'Es', 'Ul', 'Tor', 'Vey', 'Sa', 'Ki', 'Nor', 'Hel', 'Pyr', 'Gal', 'Xe', 'Ob', 'Ira', 'Mi', 'Ven', 'Ast', 'Cor', 'Del', 'Fen', 'Ith'];

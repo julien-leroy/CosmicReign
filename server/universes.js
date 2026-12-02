@@ -1,9 +1,10 @@
 // Univers partagés : chaque univers est simulé ici, en continu, avec le même code que le client.
 import crypto from 'node:crypto';
-import {st, F, P, majors, owned, generate, newFaction, startOk, startWhy, freeWorlds} from '../client/src/state.js';
+import {st, F, P, majors, owned, generate, newFaction, startOk, startWhy, freeWorlds, aiPseudo} from '../client/src/state.js';
 import {step, presim, joinPlayer, dispatch, score} from '../client/src/sim.js';
 
 const U = new Map();
+const AI_KEYS = new Set(['ai', 'lvl', 'aiT', 'dipT', 'tgt', 'st', 'home', 'lastOffer']);
 const id6 = () => crypto.randomBytes(5).toString('base64url').slice(0, 7);
 function withG(u, fn) { const prev = st.G; st.G = u.G; try { return fn(); } finally { st.G = prev; } }
 function advance(u, realSec, maxStep) {
@@ -15,6 +16,7 @@ export function loadAll(db) {
   for (const row of db.allUniverses()) {
     const u = {id: row.id, name: row.name, speed: row.speed, priv: !!row.private, creator: row.creator, created: row.created_at, G: JSON.parse(row.state), members: new Map(), last: Date.now()};
     for (const m of db.members(u.id)) u.members.set(m.token, {fid: m.fid, pseudo: m.pseudo});
+    withG(u, () => { for (const f of majors()) if (f.ai && !f.pseudo) f.pseudo = aiPseudo(); u.G.raids = u.G.raids || []; });
     // rattrapage du temps écoulé serveur arrêté (plafonné à 7 jours d'univers)
     const missed = Math.min((Date.now() - row.updated_at) / 1000, 7 * 86400 / u.speed);
     if (missed > 5) advance(u, missed, 60);
@@ -40,7 +42,15 @@ export function persist(db) { db.tx(() => { for (const u of U.values()) db.saveU
 // instantané envoyé à un joueur : son empire devient « me », les journaux et propositions des autres sont retirés
 export function snapshot(u, token) {
   const m = u.members.get(token), fid = m ? m.fid : null;
-  const txt = JSON.stringify(u.G, function (k, v) { if ((k === 'log' || k === 'offers') && this && this.human && this.id !== fid) return undefined; return v; });
+  // les empires IA se présentent comme des joueurs : rien dans l'instantané ne les distingue
+  const txt = JSON.stringify(u.G, function (k, v) {
+    if (this && this.rel && typeof this.rel === 'object' && 'doc' in this) {
+      if ((k === 'log' || k === 'offers') && this.id !== fid) return undefined;
+      if (AI_KEYS.has(k)) return undefined;
+      if (k === 'human') return !this.npc;
+    }
+    return v;
+  });
   const g = fid ? txt.split(`"${fid}"`).join('"me"') : txt;
   const meta = info(u); meta.joined = !!fid;
   return `{"meta":${JSON.stringify(meta)},"G":${g}}`;
@@ -74,8 +84,8 @@ function load(u, civs) {
 }
 export function info(u) {
   return withG(u, () => {
-    const civs = majors().filter(f => f.joined).map(f => ({name: f.name, color: f.color, human: !!f.human, pseudo: f.pseudo || null, score: score(f.id), planets: owned(f.id).length})).sort((a, b) => b.score - a.score);
-    return {id: u.id, name: u.name, speed: u.speed, size: u.G.size || 'large', ...load(u, civs.length), priv: u.priv, created: u.created, age: Math.round(u.G.t), humans: majors().filter(f => f.human && f.joined).length, members: u.members.size, civs: civs.length, leader: civs[0] || null, top: civs.slice(0, 10), ais: Object.values(u.G.factions).filter(f => f.ai).map(f => f.lvl || 'normal')};
+    const civs = majors().filter(f => f.joined).map(f => ({name: f.name, color: f.color, human: true, pseudo: f.pseudo || null, score: score(f.id), planets: owned(f.id).length})).sort((a, b) => b.score - a.score);
+    return {id: u.id, name: u.name, speed: u.speed, size: u.G.size || 'large', ...load(u, civs.length), priv: u.priv, created: u.created, age: Math.round(u.G.t), humans: majors().filter(f => f.joined).length, members: u.members.size, civs: civs.length, leader: civs[0] || null, top: civs.slice(0, 10)};
   });
 }
 export function list() { return [...U.values()].filter(u => !u.priv).map(info).sort((a, b) => b.humans - a.humans || b.created - a.created); }
@@ -83,7 +93,7 @@ export function leaderboard() {
   const civs = [], players = [];
   for (const u of U.values()) {
     if (u.priv) continue;
-    withG(u, () => { for (const f of majors()) if (f.joined) { const e = {name: f.name, color: f.color, score: score(f.id), planets: owned(f.id).length, universe: u.name, uid: u.id, human: !!f.human, pseudo: f.pseudo || null}; civs.push(e); if (f.human) players.push(e); } });
+    withG(u, () => { for (const f of majors()) if (f.joined) { const e = {name: f.name, color: f.color, score: score(f.id), planets: owned(f.id).length, universe: u.name, uid: u.id, human: true, pseudo: f.pseudo || null}; civs.push(e); players.push(e); } });
   }
   civs.sort((a, b) => b.score - a.score); players.sort((a, b) => b.score - a.score);
   const best = new Map(); for (const p of players) if (!best.has(p.pseudo)) best.set(p.pseudo, p);

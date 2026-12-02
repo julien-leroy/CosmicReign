@@ -3,21 +3,28 @@ import {PT, BLD, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, STARS, CAP_MOVE, AI_LEVELS
 const LV = f => AI_LEVELS[f.lvl] || AI_LEVELS.normal;
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, addShips, setOwner, touchOwnership, planetRates, popMax, qSlots,
   bCost, bTime, bReq, projReq, techCap, techCost, techTime, shipCost, shipReq, canPay, pay, bioOk, range, colonyCap, spdM, atkM, hpM,
-  rnd, ri, pick, clamp, d3, esc, dur, log, bus, startEmpire, art, ecoCap, ecoLoad, vitGrow, foodOf, stamNow, stamMax, STAM_MS, depF, depSites, newFaction, worldOpen, startOk} from './state.js';
+  rnd, ri, pick, clamp, d3, esc, dur, log, bus, startEmpire, art, ecoCap, ecoLoad, vitGrow, foodOf, stamNow, stamMax, STAM_MS, depF, depSites, newFaction, worldOpen, startOk, waitCap, aiPseudo, spawnMenaces} from './state.js';
 
 const G = () => st.G;
 export const fn = id => esc(F(id).name);
 
 // ================= ACTIONS (joueur et IA) =================
 export function startBuild(f, p, k) {
-  if (p.owner !== f.id || p.q.length >= qSlots(p) || p.q.some(q => q.k === k)) return 'File occupée';
+  if (p.owner !== f.id) return 'Indisponible';
   const r = bReq(p, k); if (r) return r;
+  // chantier occupé : l'ordre rejoint la file d'attente (places données par la recherche Logistique), payé au démarrage
+  if (p.q.length >= qSlots(p) || p.q.some(q => q.k === k) || (p.wq && p.wq.length)) {
+    p.wq = p.wq || []; const cap = waitCap(f);
+    if (!cap) return 'Chantier occupé. La recherche Logistique permet de mettre des constructions en file d’attente.';
+    if (p.wq.length >= cap) return `File d’attente pleine (${cap}). Chaque niveau de Logistique ajoute une place.`;
+    p.wq.push(k); pumpQueue(f, p); return null;
+  }
   const lvl = (p.b[k] || 0) + 1, c = bCost(p, k, lvl);
   if (!canPay(f, c)) return 'Ressources insuffisantes';
   pay(f, c); const T = bTime(k, lvl); p.q.push({k, lvl, t: T, T}); return null;
 }
 // tourelles : construites à l'unité (nombre limité par la Défense orbitale), améliorées par niveau
-export const turretStats = p => { const k = TUR.k(p.turL || 0); return {n: p.tur || 0, atk: TUR.atk * k, hp: TUR.hp * k}; };
+export const turretStats = p => { const k = TUR.k(p.turL || 0) * (p.proj && p.proj.bastion ? 1.5 : 1); return {n: p.tur || 0, atk: TUR.atk * k, hp: TUR.hp * k}; };
 export function buildTurrets(f, p, n = 1) {
   if (p.owner !== f.id) return 'Indisponible';
   const room = TUR.max(p) - (p.tur || 0) - (p.tq ? p.tq.n : 0); if (room <= 0) return `Maximum atteint : ${TUR.max(p)} tourelles. La Défense orbitale en autorise davantage.`;
@@ -32,6 +39,17 @@ export function upgradeTurrets(f, p) {
   const c = TUR.up(L); if (!canPay(f, c)) return 'Ressources insuffisantes';
   pay(f, c); p.tup = {lvl: L + 1, t: TUR.upT(L), T: TUR.upT(L)}; return null;
 }
+// file d'attente : dès qu'un chantier se libère, le premier ordre démarre s'il est payable
+export function pumpQueue(f, p) {
+  p.wq = p.wq || []; p.wqStall = false;
+  while (p.wq.length && p.q.length < qSlots(p)) {
+    const k = p.wq[0]; if (p.q.some(q => q.k === k)) break;
+    const r = bReq(p, k); if (r) { p.wq.shift(); if (!f.ai) log(`${esc(p.name)} : ${BLD[k].n} retiré de la file (${r}).`, 'info', f.id); continue; }
+    const lvl = (p.b[k] || 0) + 1, c = bCost(p, k, lvl); if (!canPay(f, c)) { p.wqStall = true; break; }
+    pay(f, c); const T = bTime(k, lvl); p.q.push({k, lvl, t: T, T}); p.wq.shift();
+  }
+}
+export function unqueue(f, p, i) { if (p.owner !== f.id || !p.wq || !p.wq[i]) return 'Indisponible'; p.wq.splice(i, 1); return null; }
 export function cancelBuild(f, p, i) {
   const q = p.q[i]; if (!q) return; const c = bCost(p, q.k, q.lvl);
   for (const r in c) f.res[r] += c[r] * .7; p.q.splice(i, 1);
@@ -92,6 +110,7 @@ function econ(dt) {
       const q = p.q[i]; q.t -= dt;
       if (q.t <= 0) { p.b[q.k] = q.lvl; p.q.splice(i, 1); if (!f.ai) log(`${esc(p.name)} : ${BLD[q.k].n} niveau ${q.lvl} terminé.`, 'good', f.id); g.dirty = true; bus.emit('built', p, q.k); }
     }
+    if (p.wq && p.wq.length) pumpQueue(f, p);
     if (p.tq) { p.tq.t -= dt; while (p.tq && p.tq.t <= 0) { p.tur = (p.tur || 0) + 1; p.tq.n--; if (p.tq.n > 0) p.tq.t += p.tq.T; else { p.tq = null; if (!f.ai) log(`${esc(p.name)} : tourelles en place (${p.tur}).`, 'good', f.id); } } }
     if (p.tup) { p.tup.t -= dt; if (p.tup.t <= 0) { p.turL = p.tup.lvl; p.tup = null; if (!f.ai) log(`${esc(p.name)} : tourelles améliorées au niveau ${p.turL}.`, 'good', f.id); } }
     if (p.pq) { p.pq.t -= dt; if (p.pq.t <= 0) { p.proj[p.pq.k] = 1; if (!f.ai) log(`${esc(p.name)} : projet « ${PROJ[p.pq.k].n} » achevé.`, 'good', f.id); p.pq = null; } }
@@ -223,9 +242,9 @@ export function tgtPos(tk, tid) { return tk === 'z' ? Z(tid) : SY(P(tid).sys); }
 export function fleetSpeed(f, ships) { let m = 9; for (const k of SK) if (ships[k] > 0) m = Math.min(m, SHIP[k].spd); if (m === 9) m = 1; return 60 * m * spdM(f); }
 export function travelTime(f, fromPid, tk, tid, ships) {
   const a = SY(P(fromPid).sys), b = tgtPos(tk, tid), d = d3(a, b);
-  return d / fleetSpeed(f, ships) * H + 300;
+  return d / fleetSpeed(f, ships) * H / (P(fromPid).proj.gate ? 2 : 1) + 300;
 }
-export function inRange(f, fromPid, tk, tid) { const a = SY(P(fromPid).sys), b = tgtPos(tk, tid); return d3(a, b) <= range(f) + .01; }
+export function inRange(f, fromPid, tk, tid) { const a = SY(P(fromPid).sys), b = tgtPos(tk, tid); return d3(a, b) <= range(f, P(fromPid)) + .01; }
 export function launch(f, fromPid, tk, tid, ships, mis) {
   const p = P(fromPid);
   if (p.owner !== f.id) return 'Planète d’origine perdue';
@@ -234,6 +253,7 @@ export function launch(f, fromPid, tk, tid, ships, mis) {
   if (mis !== 'move' && !inRange(f, fromPid, tk, tid)) return 'Hors de portée : améliorez la Propulsion';
   if (mis === 'mine' && (tk !== 'p' || P(tid).owner)) return 'Une expédition minière se pose sur une planète libre.';
   if (mis === 'mine' && !fleetCargo(ships)) return 'Aucune soute dans cette flotte.';
+  if (mis === 'pve' && tk === 'z' && ZT[Z(tid).tier - 1].group) return 'Menace commune : lancez ou rejoignez un raid commun.';
   for (const k of SK) p.ships[k] -= ships[k] || 0;
   const a = SY(p.sys), b = tgtPos(tk, tid), T = travelTime(f, fromPid, tk, tid, ships);
   const fl = {id: G().nid++, owner: f.id, ships: Object.assign(zero(), ships), home: fromPid, mis, tk, tid, sx: a.x, sy: a.y, sz: a.z, ex: b.x, ey: b.y, ez: b.z, t: 0, T};
@@ -247,7 +267,122 @@ function sendHome(fl) {
 }
 const removeFleet = fl => { const g = G(), i = g.fleets.indexOf(fl); if (i >= 0) g.fleets.splice(i, 1); };
 export function fleetPos(fl) { const k = clamp(fl.t / fl.T, 0, 1); return {x: fl.sx + (fl.ex - fl.sx) * k, y: fl.sy + (fl.ey - fl.sy) * k, z: fl.sz + (fl.ez - fl.sz) * k, k}; }
-function moveFleets(dt) { for (const fl of [...G().fleets]) { if (fl.land) continue; fl.t += dt; if (fl.t >= fl.T) { if (SIMF.ai) arrive(fl); else fl.t = fl.T; } } }
+function moveFleets(dt) { for (const fl of [...G().fleets]) { if (fl.land || fl.hold) continue; fl.t += dt; if (fl.t >= fl.T) { if (SIMF.ai) arrive(fl); else fl.t = fl.T; } } }
+
+// ================= RAIDS COMMUNS =================
+// un empire appelle à un raid : pendant la fenêtre d'inscription, tous ceux qui ne sont pas en guerre contre lui peuvent y envoyer une flotte.
+// au signal, toutes les flottes arrivées combattent ensemble ; le butin est partagé selon la puissance engagée.
+export const raidWindow = () => Math.max(4 * H, 7200 * (G().speed || 1));
+export const raidOf = id => (G().raids || []).find(R => R.id === id);
+export const openRaids = () => (G().raids || []).filter(R => !R.done && G().t < R.t0);
+export function canJoinRaid(fid, R) { return R && !R.done && G().t < R.t0 && F(R.by) && (fid === R.by || !atWar(fid, R.by)); }
+export function callRaid(f, zid) {
+  const z = Z(zid), g = G(); if (!z) return 'Zone inconnue';
+  if (f.tech.pro < 1) return 'Propulsion 1 requise';
+  if (z.cd > g.t) return 'Cette zone a été nettoyée récemment.';
+  if ((g.raids || []).some(R => !R.done && R.zid === zid)) return 'Un raid est déjà organisé contre cette zone : rejoignez-le.';
+  const R = {id: g.nid++, zid, by: f.id, t0: g.t + raidWindow(), done: false, members: [f.id]};
+  (g.raids = g.raids || []).push(R);
+  log(`${fn(f.id)} appelle à un raid commun contre ${esc(z.name)} ${'★'.repeat(z.tier)}. Inscriptions ouvertes pendant ${dur(raidWindow() / (g.speed || 1))}.`, 'raid');
+  return null;
+}
+export function joinRaid(f, rid, from, ships) {
+  const R = raidOf(rid), g = G(); if (!canJoinRaid(f.id, R)) return 'Ce raid n’accepte plus d’inscriptions.';
+  const p = P(from); if (!p || p.owner !== f.id) return 'Planète d’origine invalide';
+  if (!MIL.some(k => (ships[k] || 0) > 0)) return 'Envoyez des vaisseaux de combat.';
+  if (!inRange(f, from, 'z', R.zid)) return 'Zone hors de portée depuis cette planète.';
+  const s = {}; for (const k of MIL) if (ships[k] > 0) s[k] = ships[k] | 0;
+  if (g.t + travelTime(f, from, 'z', R.zid, s) > R.t0) return 'Votre flotte arriverait après le départ du raid.';
+  const fl = launch(f, from, 'z', R.zid, s, 'raid'); if (typeof fl === 'string') return fl;
+  fl.rid = R.id; if (!R.members.includes(f.id)) { R.members.push(f.id); if (f.id !== R.by) plog(R.by, `${fn(f.id)} rejoint votre raid contre ${esc(Z(R.zid).name)}.`, 'good'); }
+  return null;
+}
+function raidArrive(fl) {
+  const R = raidOf(fl.rid);
+  if (!R || R.done) { plog(fl.owner, 'Le raid est terminé : votre flotte rentre.', 'info'); sendHome(fl); return; }
+  fl.hold = true; fl.t = fl.T; plog(fl.owner, `Votre flotte est en position devant ${esc(Z(R.zid).name)} : assaut au signal.`, 'info');
+}
+function resolveRaid(R) {
+  const g = G(), z = Z(R.zid), zt = ZT[z.tier - 1]; R.done = true;
+  const fls = g.fleets.filter(fl => fl.rid === R.id && fl.hold && F(fl.owner));
+  if (!fls.length) { log(`Le raid contre ${esc(z.name)} n’a réuni personne.`, 'raid'); return; }
+  const A = zero(); let pw = 0, am = 0, ah = 0; const share = new Map();
+  for (const fl of fls) { const f = F(fl.owner), w = milPow(fl.ships) || 1; addShips(A, fl.ships); pw += w; am += atkM(f) * w; ah += hpM(f) * w; share.set(fl.owner, (share.get(fl.owner) || 0) + w * atkM(f)); }
+  am /= pw; ah /= pw; const m = zoneMult(z), r = battle(A, am, ah, z.guards, m, m, 0, 0);
+  z.guards = r.D; bus.emit('fx', z.x, z.y, z.z, '#ff3df0');
+  for (const fl of fls) { for (const k of SK) if (fl.ships[k]) { const x = fl.ships[k] * (A[k] ? r.A[k] / A[k] : 0); fl.ships[k] = Math.floor(x) + (Math.random() < x % 1 ? 1 : 0); } fl.hold = false; }
+  const who = [...share.keys()], tot = [...share.values()].reduce((a, b) => a + b, 0), names = who.map(fn).join(', ');
+  const win = !SK.some(k => z.guards[k] > 0 && SHIP[k].atk > 0);
+  if (win) {
+    z.cd = g.t + (zt.group ? 48 : 3 * z.tier) * H;
+    for (const fid of who) {
+      const f = F(fid), k = share.get(fid) / tot, gain = {};
+      for (const r_ in zt.loot) { gain[r_] = Math.round(zt.loot[r_] * k * rnd(.9, 1.2)); if (r_ === 'X') gain.X = Math.max(gain.X, 6); f.res[r_] = (f.res[r_] || 0) + gain[r_]; }
+      stat(fid, 'raids'); if (zt.group) stat(fid, 'titan');
+      let extra = '';
+      if (Math.random() < zt.art * Math.min(1, .3 + k)) { const free = Object.keys(ARTS).filter(a => !f.arts.includes(a)); if (free.length) { const a = pick(free); f.arts.push(a); plog(fid, `Artefact découvert : ${ARTS[a].n}. ${ARTS[a].d}, pour tout votre empire.`, 'art'); } }
+      if (Math.random() < zt.tech * Math.min(1, .3 + k)) { const t = pick(Object.keys(TECH)); f.tech[t]++; extra = ` Technologie récupérée : ${TECH[t].n} ${f.tech[t]}.`; }
+      plog(fid, `Raid victorieux contre ${esc(z.name)} (part ${Math.round(k * 100)} %) : ${['M', 'E', 'C', 'X'].filter(r_ => gain[r_]).map(r_ => `+${gain[r_]} ${RN_[r_]}`).join(', ')}.${extra}`, 'gold');
+    }
+    log(`${zt.group ? 'Menace abattue' : 'Raid victorieux'} : ${esc(z.name)} tombe sous les coups de ${names}.`, 'raid');
+  } else {
+    for (const fid of who) plog(fid, `Le raid contre ${esc(z.name)} échoue : la créature tient bon, mais elle est affaiblie. Les survivants rentrent.`, 'war');
+    log(`Le raid de ${names} contre ${esc(z.name)} est repoussé.`, 'raid');
+  }
+  for (const fl of fls) { if (shipCount(fl.ships)) sendHome(fl); else removeFleet(fl); }
+}
+const RN_ = {M: 'métal', E: 'énergie', C: 'cristaux', X: 'noyaux exotiques'};
+// les menaces communes ravagent régulièrement le monde habité le plus proche, tant qu'on ne les abat pas
+function menaceTick(g) {
+  if (g.t < 24 * H) return;
+  const K = (g.R || 430) / 430;
+  for (const z of g.zones) {
+    if (!ZT[z.tier - 1].group || z.cd > g.t || g.t - (z.hitT || 0) < 14 * H) continue;
+    const t = g.planets.filter(p => p.owner && !F(p.owner).npc && !protectedF(p.owner) && d3(SY(p.sys), z) < 110 * K).sort((a, b) => d3(SY(a.sys), z) - d3(SY(b.sys), z))[0];
+    z.hitT = g.t; if (!t) continue;
+    const X = F(t.owner), guards = {}; for (const k of SK) guards[k] = Math.ceil((z.guards[k] || 0) * .25);
+    const pow = milPow(guards) * zoneMult(z) * 2, dp = defPower(t), t0 = t.tur || 0;
+    const r = battle(guards, zoneMult(z), zoneMult(z), t.ships, atkM(X), hpM(X), t.shield, 25 * (t.b.def || 0), t.tur ? turretStats(t) : null);
+    t.ships = r.D; t.shield = r.sh; if (r.tur) t.tur = r.tur.n;
+    warDamage(t, pow, dp, t.owner, t0 - (t.tur || 0));
+    log(`${esc(z.name)} ravage ${esc(t.name)} (${fn(t.owner)}). Seul un raid commun peut l’arrêter.`, 'raid');
+    if (t.pop < .05) devastate(t, z.name);
+  }
+}
+
+// ================= OBJECTIFS =================
+const totPop = f => owned(f.id).reduce((a, p) => a + p.pop, 0);
+const anyB = (f, k) => owned(f.id).some(p => p.b[k]);
+export const GOALS = [
+  {id: 'mine', n: 'Premier chantier', d: 'Construire une Mine de métal.', t: f => anyB(f, 'mine'), rew: {M: 200, E: 150}},
+  {id: 'lab', n: 'L’éveil de la science', d: 'Bâtir un Centre de recherche.', t: f => anyB(f, 'lab'), rew: {M: 300, E: 300, C: 80}},
+  {id: 'tech', n: 'Première découverte', d: 'Terminer une recherche.', t: f => Object.values(f.tech).some(v => v > 0), rew: {S: 80}},
+  {id: 'space', n: 'Partir dans l’espace', d: 'Atteindre Propulsion 1.', t: f => f.tech.pro >= 1, rew: {M: 600, E: 600, C: 150}},
+  {id: 'yard', n: 'Le premier chantier spatial', d: 'Construire un Chantier spatial.', t: f => anyB(f, 'cha'), rew: {M: 500, E: 400}},
+  {id: 'colony', n: 'Un nouveau monde', d: 'Fonder une colonie.', t: f => owned(f.id).length >= 2, rew: {M: 1000, E: 800, C: 300}},
+  {id: 'pve', n: 'Premier raid', d: 'Vaincre une zone dangereuse.', t: f => (f.stats || {}).pve >= 1, rew: {M: 800, E: 500, C: 300}},
+  {id: 'art', n: 'Archéologue', d: 'Découvrir un artefact.', t: f => f.arts.length >= 1, rew: {S: 300}},
+  {id: 'turret', n: 'Sous bonne garde', d: 'Dresser 5 tourelles sur une même planète.', t: f => owned(f.id).some(p => (p.tur || 0) >= 5), rew: {M: 800, C: 300}},
+  {id: 'repel', n: 'Rempart', d: 'Repousser un assaut ennemi.', t: f => (f.stats || {}).repel >= 1, rew: {M: 1500, E: 1000}},
+  {id: 'ally', n: 'Main tendue', d: 'Conclure une alliance.', t: f => Object.values(f.rel).includes('alliance'), rew: {M: 1000, E: 1000, C: 400}},
+  {id: 'raid', n: 'Frères d’armes', d: 'Participer à un raid commun victorieux.', t: f => (f.stats || {}).raids >= 1, rew: {M: 2000, E: 1500, C: 800}},
+  {id: 'empire5', n: 'Un empire', d: 'Posséder 5 planètes.', t: f => owned(f.id).length >= 5, p: f => [owned(f.id).length, 5], rew: {M: 3000, E: 2500, C: 1000}},
+  {id: 'fleet', n: 'Armada', d: 'Réunir une puissance militaire de 1 000.', t: f => milOf(f.id) >= 1000, p: f => [Math.round(milOf(f.id)), 1000], rew: {M: 2500, E: 1500}},
+  {id: 'conq', n: 'Conquérant', d: 'Prendre une planète à un autre empire.', t: f => (f.stats || {}).conq >= 1, rew: {M: 3000, C: 1000}},
+  {id: 'proj', n: 'Grand œuvre', d: 'Achever un grand projet.', t: f => owned(f.id).some(p => Object.keys(p.proj).length), rew: {M: 2000, E: 2000, C: 800}},
+  {id: 'pop50', n: 'Cinquante millions', d: 'Atteindre 50 M d’habitants dans tout l’empire.', t: f => totPop(f) >= 50, p: f => [Math.floor(totPop(f)), 50], rew: {M: 5000, E: 4000, C: 2000}},
+  {id: 'titan', n: 'Tueur de titans', d: 'Abattre une menace commune lors d’un raid.', t: f => (f.stats || {}).titan >= 1, rew: {M: 8000, E: 6000, C: 4000, X: 10}},
+  {id: 'mega', n: 'Mégastructure', d: 'Bâtir une mégastructure (noyaux exotiques requis).', t: f => owned(f.id).some(p => Object.keys(p.proj).some(k => PROJ[k].mega)), rew: {M: 10000, E: 10000, C: 5000}},
+  {id: 'empire10', n: 'Hégémonie', d: 'Posséder 10 planètes.', t: f => owned(f.id).length >= 10, p: f => [owned(f.id).length, 10], rew: {M: 12000, E: 10000, C: 6000, X: 15}}
+];
+export function checkGoals(f) {
+  f.goals = f.goals || {};
+  for (const G_ of GOALS) {
+    if (f.goals[G_.id] || !G_.t(f)) continue;
+    f.goals[G_.id] = G().t; for (const r in G_.rew) f.res[r] = (f.res[r] || 0) + G_.rew[r];
+    log(`Objectif accompli : ${G_.n}. Récompense : ${Object.keys(G_.rew).map(r => `+${G_.rew[r]} ${RN_[r] || 'science'}`).join(', ')}.`, 'goal', f.id);
+  }
+}
 
 // ================= COMBAT =================
 function kill(sh, dmg, hm) {
@@ -302,7 +437,7 @@ function arrive(fl) {
     if (p.owner) { plog(o, `${esc(p.name)} est déjà occupée. Le vaisseau colonial fait demi-tour.`, 'war'); sendHome(fl); return; }
     if (!bioOk(f, p)) { plog(o, `${esc(p.name)} est trop hostile pour vos colons.`, 'war'); sendHome(fl); return; }
     if (owned(f.id).length >= colonyCap(f)) { plog(o, `Limite de colonies atteinte (${colonyCap(f)}). Améliorez l’Administration.`, 'war'); sendHome(fl); return; }
-    fl.ships.col--; setOwner(p, f.id); p.pop = .4; p.b = {hab: 1}; p.q = []; p.proj = {}; p.pq = null; p.yard = []; p.born = G().t;
+    fl.ships.col--; setOwner(p, f.id); p.pop = .4; p.b = {hab: 1}; p.q = []; p.wq = []; p.proj = {}; p.pq = null; p.yard = []; p.born = G().t;
     p.ships = Object.assign(zero(), fl.ships); removeFleet(fl);
     if (hum(o)) { log(`Nouvelle colonie fondée : ${esc(p.name)} !`, 'good', o); bus.emit('colony', p, o); }
     return;
@@ -316,12 +451,14 @@ function arrive(fl) {
     return;
   }
   if (fl.mis === 'pve') { pveFight(fl); return; }
+  if (fl.mis === 'raid') { raidArrive(fl); return; }
   if (fl.mis === 'atk') { assault(fl); return; }
   sendHome(fl);
 }
 function pveFight(fl) {
   const z = Z(fl.tid), f = F(fl.owner), o = fl.owner, g = G();
   if (z.cd > g.t) { plog(o, `${esc(z.name)} a déjà été nettoyé récemment. Retour.`); sendHome(fl); return; }
+  if (ZT[z.tier - 1].group) { plog(o, `${esc(z.name)} est une menace commune : il faut un raid à plusieurs.`, 'war'); sendHome(fl); return; }
   const m = zoneMult(z), r = battle(fl.ships, atkM(f), hpM(f), z.guards, m, m, 0, 0);
   fl.ships = r.A; z.guards = r.D; z.sc[f.id] = g.t; bus.emit('fx', fl.ex, fl.ey, fl.ez, f.color);
   if (!shipCount(fl.ships)) { plog(o, `Désastre à ${esc(z.name)} : votre flotte est anéantie.`, 'war'); removeFleet(fl); return; }
@@ -331,7 +468,7 @@ function pveFight(fl) {
   let extra = '';
   if (Math.random() < zt.tech) { const k = pick(Object.keys(TECH)); f.tech[k]++; extra += ` Technologie récupérée : ${TECH[k].n} niveau ${f.tech[k]} !`; }
   if (Math.random() < zt.art) { const free = Object.keys(ARTS).filter(a => !f.arts.includes(a)); if (free.length) { const a = pick(free); f.arts.push(a); plog(o, `Artefact découvert : ${ARTS[a].n}. ${ARTS[a].d}, pour tout votre empire.`, 'art'); } }
-  z.cd = g.t + 3 * H * z.tier;
+  z.cd = g.t + 3 * H * z.tier; f.stats = f.stats || {}; f.stats.pve = (f.stats.pve || 0) + 1;
   plog(o, `Victoire à ${esc(z.name)} : +${gain.M} métal, +${gain.E} énergie, +${gain.C} cristaux.${extra}`, extra ? 'gold' : 'good');
   sendHome(fl);
 }
@@ -344,8 +481,8 @@ function assault(fl) {
   fl.ships = r.A; p.ships = r.D; p.shield = r.sh; if (r.tur) p.tur = r.tur.n; bus.emit('fx', fl.ex, fl.ey, fl.ez, f.color);
   warDamage(p, pow, dp, victim, t0 - (p.tur || 0));
   if (p.pop < .05) { devastate(p, o); sendHome(fl); return; }
-  if (!shipCount(fl.ships)) { plog(o, `Assaut repoussé à ${esc(p.name)}, votre flotte est détruite.`, 'war'); plog(victim, `${fn(o)} attaque ${esc(p.name)} et se fait anéantir.`, 'good'); removeFleet(fl); return; }
-  if (SK.some(k => p.ships[k] > 0 && SHIP[k].atk > 0) || p.shield > 1 || p.tur > 0) { plog(o, `${esc(p.name)} tient bon. Votre flotte se replie.`, 'war'); plog(victim, `${fn(o)} est repoussé à ${esc(p.name)}.`, 'good'); sendHome(fl); return; }
+  if (!shipCount(fl.ships)) { plog(o, `Assaut repoussé à ${esc(p.name)}, votre flotte est détruite.`, 'war'); plog(victim, `${fn(o)} attaque ${esc(p.name)} et se fait anéantir.`, 'good'); stat(victim, 'repel'); removeFleet(fl); return; }
+  if (SK.some(k => p.ships[k] > 0 && SHIP[k].atk > 0) || p.shield > 1 || p.tur > 0) { plog(o, `${esc(p.name)} tient bon. Votre flotte se replie.`, 'war'); plog(victim, `${fn(o)} est repoussé à ${esc(p.name)}.`, 'good'); stat(victim, 'repel'); sendHome(fl); return; }
   if (X.capital === p.id) {
     // une capitale se pille (une fois toutes les 12 h) ; entre deux pillages, on ne fait que la bombarder
     if (!p.raidT || g.t - p.raidT >= 12 * H) {
@@ -360,13 +497,14 @@ function assault(fl) {
     sendHome(fl); return;
   }
   setOwner(p, f.id); p.pop *= .5; for (const k in p.b) { p.b[k]--; if (p.b[k] <= 0) delete p.b[k]; }
-  p.q = []; p.pq = null; p.yard = []; p.ships = Object.assign(zero(), fl.ships); removeFleet(fl);
+  p.q = []; p.wq = []; p.pq = null; p.yard = []; p.ships = Object.assign(zero(), fl.ships); removeFleet(fl);
   plog(o, `${esc(p.name)} est conquise !`, 'good'); plog(victim, `${esc(p.name)} est tombée aux mains de ${fn(f.id)} !`, 'war');
   log(`${fn(f.id)} s’empare de ${esc(p.name)}, prise à ${fn(victim)}.`);
-  X.att[f.id] = (X.att[f.id] || 0) - 25;
+  X.att[f.id] = (X.att[f.id] || 0) - 25; stat(f.id, 'conq');
   if (!owned(victim).length) exile(X);
 }
 // chaque assaut tue une partie de la population et irradie la planète, quelle qu'en soit l'issue
+const stat = (fid, k, n = 1) => { const f = F(fid); if (!f) return; f.stats = f.stats || {}; f.stats[k] = (f.stats[k] || 0) + n; };
 function warDamage(p, pow, dp, victim, turLost) {
   const k = clamp(pow / (pow + dp + 80), .08, .92), dead = p.pop * (.02 + .12 * k), rad = 2 + 10 * k;
   p.pop = Math.max(0, p.pop - dead); p.vit = Math.max(0, p.vit - rad); p.warT = G().t;
@@ -375,8 +513,8 @@ function warDamage(p, pow, dp, victim, turLost) {
 // une planète vidée de ses habitants est dévastée : plus rien n'y vit, elle se régénère lentement
 function devastate(p, by) {
   const X = p.owner, name = esc(p.name);
-  setOwner(p, null); p.b = {}; p.q = []; p.pq = null; p.yard = []; p.ships = zero(); p.pop = 0; p.vit = Math.min(p.vit, 8); p.tur = 0; p.turL = 0; p.tq = null; p.tup = null; p.shield = 0; p.devT = G().t;
-  log(`${name} est dévastée par ${fn(by)} : plus rien n’y vit.`, 'war');
+  setOwner(p, null); p.b = {}; p.q = []; p.wq = []; p.pq = null; p.yard = []; p.ships = zero(); p.pop = 0; p.vit = Math.min(p.vit, 8); p.tur = 0; p.turL = 0; p.tq = null; p.tup = null; p.shield = 0; p.devT = G().t;
+  log(`${name} est dévastée par ${F(by) ? fn(by) : esc(by)} : plus rien n’y vit.`, 'war');
   plog(X, `${name} est dévastée : votre peuple y a péri.`, 'war');
   const XF = F(X); if (XF.capital === p.id) { const rest = owned(X).sort((a, b) => b.pop - a.pop); XF.capital = rest.length ? rest[0].id : null; if (rest.length) plog(X, `Le gouvernement se replie sur ${esc(rest[0].name)}.`, 'war'); }
   if (!owned(X).length) exile(XF);
@@ -426,7 +564,7 @@ export const OFFER = {
   grace: (o, F_) => ({title: `${F_.name} demande grâce`, text: `Acculé, ${F_.name} propose de devenir votre vassal et de vous verser une part de sa production.`, yes: 'Accepter le vassal', no: 'Continuer la guerre'}),
   submit: (o, F_) => ({title: `${F_.name} exige votre soumission`, text: `Devenez son vassal : la guerre cesse, mais vous lui versez ${Math.round((.15 + (F_.doc === 'mil' ? .05 : 0)) * 100)} % de votre production. Vous pourrez vous rebeller plus tard.`, yes: 'Se soumettre', no: 'Refuser'}),
   peace: (o, F_) => ({title: `${F_.name} propose la paix`, text: 'Un traité de paix vous est proposé.', yes: 'Signer la paix', no: 'Refuser'}),
-  ally: (o, F_) => ({title: `${F_.name} propose une alliance`, text: 'Une alliance de défense mutuelle vous est proposée : ses alliés IA entreront en guerre à vos côtés.', yes: 'Conclure l’alliance', no: 'Décliner'})
+  ally: (o, F_) => ({title: `${F_.name} propose une alliance`, text: 'Une alliance de défense mutuelle vous est proposée : ses alliés entreront en guerre à vos côtés.', yes: 'Conclure l’alliance', no: 'Décliner'})
 };
 export function addOffer(to, type, from) {
   const T = F(to); T.offers = T.offers || [];
@@ -491,17 +629,17 @@ function pickBuild(f, p) {
     if (Lv('ars') || Lv('cha')) w.push(['def', 1 - Lv('def') * .6 + (warring ? 1.5 : 0)]);
   }
   w.sort((a, b) => b[1] - a[1]);
-  for (const [k] of w.slice(0, 2)) if (!bReq(p, k) && !startBuild(f, p, k)) return;
+  for (const [k] of w.slice(0, 3)) if (!p.q.some(q => q.k === k) && !(p.wq || []).includes(k) && !bReq(p, k) && !startBuild(f, p, k)) return;
 }
 function pickResearch(f) {
   const cap = owned(f.id).length >= colonyCap(f) - 1;
-  const base = {pro: 3.2, ind: 3, bio: 2.4, adm: cap ? 4 : 2, arm: f.doc === 'mil' ? 3 : 1.8, bli: f.doc === 'mil' ? 2.6 : 1.6};
+  const base = {pro: 3.2, ind: 3, bio: 2.4, adm: cap ? 4 : 2, arm: f.doc === 'mil' ? 3 : 1.8, bli: f.doc === 'mil' ? 2.6 : 1.6, log: 3.4};
   if (f.doc === 'exp') base.pro += 1; if (f.doc === 'sci') base.ind += .5;
   const c = Object.keys(TECH).filter(k => techCap(f, k) > f.tech[k]).map(k => [k, (f.tech.pro < 1 && k === 'pro' ? 99 : base[k]) - f.tech[k] * .7]).sort((a, b) => b[1] - a[1]);
   if (c[0]) startResearch(f, c[0][0]);
 }
 export function colonTargets(f, fromPid) {
-  const a = SY(P(fromPid).sys), R = range(f), g = G();
+  const a = SY(P(fromPid).sys), R = range(f, P(fromPid)), g = G();
   return g.planets.filter(p => !p.owner && bioOk(f, p) && d3(a, SY(p.sys)) <= R && !g.fleets.some(fl => fl.mis === 'col' && fl.tid === p.id))
     .map(p => [p, PT[p.type].hab * p.size + PT[p.type].rich.M + PT[p.type].rich.C - d3(a, SY(p.sys)) / 60]).sort((x, y) => y[1] - x[1]).map(x => x[0]);
 }
@@ -522,9 +660,9 @@ function aiThink(f) {
   const colInProg = g.fleets.filter(fl => fl.owner === f.id && fl.mis === 'col').length + mine.reduce((a, p) => a + (p.ships.col || 0) + p.yard.filter(y => y.k === 'col').length, 0);
   const wantCol = f.tech.pro >= 1 && yards0.length && !colInProg && mine.length < colonyCap(f) && colonTargets(f, yards0[0].id).length;
   const saving = wantCol && !canPay(f, shipCost(f, yards0[0], 'col'));
-  if (!saving) for (const p of mine) if (p.q.length < qSlots(p)) pickBuild(f, p);
+  if (!saving) for (const p of mine) for (let n = 0; n < 3 && p.q.length + (p.wq || []).length < qSlots(p) + waitCap(f); n++) { const c0 = p.q.length + (p.wq || []).length; pickBuild(f, p); if (p.q.length + (p.wq || []).length === c0) break; }
   if (!f.rq && !saving) pickResearch(f);
-  if (cap.b.lab >= 4 && !cap.pq && Math.random() < .2) { for (const k of (cap.vit < 80 ? ['recy', 'bios'] : []).concat(['plan', 'recy', 'deep', 'grid', 'univ', 'lens', 'arc'])) if (!cap.proj[k] && !projReq(cap, k) && !startProj(f, cap, k)) break; }
+  if (cap.b.lab >= 4 && !cap.pq && Math.random() < .2) { for (const k of (cap.vit < 80 ? ['recy', 'bios'] : []).concat(['plan', 'recy', 'deep', 'grid', 'univ', 'lens', 'arc', 'nexus', 'bastion', 'ark', 'gate'])) if (!cap.proj[k] && !projReq(cap, k) && !startProj(f, cap, k)) break; }
   const yards = mine.filter(p => p.b.cha);
   // colonisation
   if (f.tech.pro >= 1 && yards.length) {
@@ -536,6 +674,16 @@ function aiThink(f) {
   for (const p of mine) if (!saving && (atWarAny || f.res.M > 2500) && p.pop > 1 && (p.tur || 0) + (p.tq ? p.tq.n : 0) < TUR.max(p) && Math.random() < .5) {
     if (!buildTurrets(f, p, 1) && Math.random() < .3) upgradeTurrets(f, p);
   }
+  // raids communs : l'IA se joint aux raids ouverts (si elle n'est pas en guerre contre l'organisateur) et en lance contre les menaces
+  { const base0 = mine.slice().sort((a, b) => milPow(b.ships) - milPow(a.ships))[0], pw0 = milPow(base0.ships) * atkM(f) * hpM(f);
+    if (pw0 > 80 && f.tech.pro >= 1) {
+      for (const R of openRaids()) {
+        if (R.members.includes(f.id) || !canJoinRaid(f.id, R) || !inRange(f, base0.id, 'z', R.zid) || Math.random() < .4) continue;
+        const s = {}; for (const k of MIL) s[k] = Math.floor((base0.ships[k] || 0) * .6); if (!joinRaid(f, R.id, base0.id, s)) break;
+      }
+      const mz = g.zones.find(z => ZT[z.tier - 1].group && z.cd <= g.t && inRange(f, base0.id, 'z', z.id) && !(g.raids || []).some(R => !R.done && R.zid === z.id));
+      if (mz && pw0 > zonePower(mz) * .1 && Math.random() < .15 && !callRaid(f, mz.id)) { const R = g.raids[g.raids.length - 1], s = {}; for (const k of MIL) s[k] = Math.floor((base0.ships[k] || 0) * .7); joinRaid(f, R.id, base0.id, s); }
+    } }
   // armée
   const reserve = 900 + 400 * mine.length;
   for (const y of yards) if (y.yard.length < 2 && f.res.M > reserve && mine.length > 1) {
@@ -609,6 +757,13 @@ export function step(dt) {
     f.dipT -= dt; if (f.dipT <= 0 && on) { f.dipT = 20 * 60; aiDiplo(f); }
   }
   for (const z of g.zones) if (z.cd && z.cd <= g.t) { z.cd = 0; z.guards = Object.assign(zero(), ZT[z.tier - 1].g); }
+  if (SIMF.ai) {
+    g.raids = g.raids || [];
+    for (const R of g.raids) if (!R.done && g.t >= R.t0) resolveRaid(R);
+    if (g.raids.length > 30) g.raids = g.raids.filter(R => !R.done || g.t - R.t0 < 48 * H);
+    menaceTick(g);
+    g.goalT = (g.goalT || 0) - dt; if (g.goalT <= 0) { g.goalT = 60; for (const f of majors()) if (f.joined && !f.ai) checkGoals(f); }
+  }
   for (const f of majors()) if (f.offers && f.offers.length) f.offers = f.offers.filter(o => g.t - o.t < 6 * H);
 }
 export function presim(onProg) {
@@ -629,7 +784,7 @@ export function dispatch(fid, type, a = {}) {
   const f = F(fid); if (!f) return 'Empire inconnu';
   const pl = a.pid != null ? P(a.pid) : null;
   if (pl === undefined) return 'Planète inconnue';
-  if (['build', 'cancel', 'proj', 'ships', 'mine', 'capmove', 'turret', 'turup'].includes(type) && (!pl || pl.owner !== fid)) return 'Cette planète ne vous appartient pas.';
+  if (['build', 'cancel', 'proj', 'ships', 'mine', 'capmove', 'turret', 'turup', 'unqueue'].includes(type) && (!pl || pl.owner !== fid)) return 'Cette planète ne vous appartient pas.';
   if ((type === 'build' && !BLD[a.k]) || (type === 'proj' && !PROJ[a.k]) || (type === 'research' && !TECH[a.k]) || (type === 'ships' && !SHIP[a.k])) return 'Élément inconnu';
   if (type === 'launch') {
     if (!['col', 'atk', 'pve', 'scout', 'move', 'mine'].includes(a.mis) || !['p', 'z'].includes(a.tk) || !(a.tk === 'z' ? Z(a.tid) : P(a.tid)) || !P(a.from)) return 'Ordre invalide';
@@ -647,6 +802,9 @@ export function dispatch(fid, type, a = {}) {
     case 'frecall': return recallFleet(f, G().fleets.find(x => x.id === +a.fl));
     case 'capmove': return moveCapital(f, a.pid);
     case 'turret': return buildTurrets(f, pl, a.n);
+    case 'unqueue': return unqueue(f, pl, a.i | 0);
+    case 'raid': return callRaid(f, +a.zid);
+    case 'raidjoin': return joinRaid(f, +a.rid, +a.from, a.ships || {});
     case 'turup': return upgradeTurrets(f, pl);
     case 'dip': return DIPLO[a.v] ? DIPLO[a.v](fid, a.f) : 'Action inconnue';
     case 'offer': return answerOffer(fid, a.id, !!a.ok);

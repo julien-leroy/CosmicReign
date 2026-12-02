@@ -374,7 +374,7 @@ function labels() {
     if (pr && !(R.detailK > .6 && near < 150)) req.push({x: s.x, y: s.y, z: s.z, t: s.name, c: s.owner ? F(s.owner).color : null, pr, cls: s.owner === 'me' ? 'me' : ''});
   }
   if (GX.cands) for (const pid of GX.cands) { const s = SY(P(pid).sys); req.push({x: s.x, y: s.y, z: s.z, t: '◆ ' + P(pid).name, c: '#ffffff', pr: 9, cls: 'cand'}); }
-  for (const z of G.zones) if (camD < 1000) req.push({x: z.x, y: z.y, z: z.z, t: `${z.name} · ${'★'.repeat(z.tier)}`, c: ZT[z.tier - 1].col, pr: z.cd > G.t ? 1.5 : 2.6, cls: 'zone' + (z.cd > G.t ? ' cool' : '')});
+  for (const z of G.zones) if (camD < 1000) req.push({x: z.x, y: z.y, z: z.z, t: `${z.name} · ${ZT[z.tier - 1].group ? 'menace commune' : '★'.repeat(z.tier)}${(G.raids || []).some(R => !R.done && R.zid === z.id) ? ' · raid ouvert' : ''}`, c: ZT[z.tier - 1].col, pr: z.cd > G.t ? 1.5 : 2.6, cls: 'zone' + (z.cd > G.t ? ' cool' : '')});
   if (R.detailK > .6) for (const [, d] of R.detail) for (const q of d.planets) { const w = q.m.getWorldPosition(new THREE.Vector3()); req.push({x: w.x, y: w.y, z: w.z, t: q.p.name, c: q.p.owner ? F(q.p.owner).color : null, pr: q.p.owner === 'me' ? 7 : 5, cls: 'pl'}); }
   req.sort((a, b) => b.pr - a.pr);
   const occ = new Set(); let i = 0;
@@ -423,7 +423,7 @@ export function renderGalaxy(dt) {
   if (GX.sel) { const p = objPos(GX.sel); R.selRing.visible = true; R.selRing.position.set(p.x, p.y, p.z); R.selRing.rotation.y = t * .5; const s = GX.sel.k === 'z' ? 2.2 : GX.sel.k === 'p' ? .5 : 1; R.selRing.scale.setScalar(s * (1 + Math.sin(t * 3) * .04)); } else R.selRing.visible = false;
   // mode ciblage : portée
   if (GX.target) {
-    const o = SY(P(GX.target.from).sys), rg = GX.target.mis === 'move' ? 0 : range(F('me'));
+    const o = SY(P(GX.target.from).sys), rg = GX.target.mis === 'move' ? 0 : range(F('me'), P(GX.target.from));
     R.rangeRing.visible = R.rangeFill.visible = rg > 0;
     R.rangeRing.position.set(o.x, -3, o.z); R.rangeRing.scale.setScalar(rg); R.rangeFill.position.set(o.x, -3.2, o.z); R.rangeFill.scale.setScalar(rg);
     R.rangeRing.material.color.set(F('me').color); R.rangeFill.material.color.set(F('me').color);

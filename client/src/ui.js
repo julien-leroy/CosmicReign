@@ -2,11 +2,11 @@ import {planetLook, FEATS, speciesOf, wealthOf} from './terrain.js';
 import {SET, QUALS, saveSettings} from './settings.js';
 // ===== Interface : barre du haut, panneaux, tiroirs, départ, tutoriel =====
 import {RES, RN, PT, STARS, BLD, BORDER, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, DOCS, SPEEDS, PCOLORS, GSIZES, TUR} from './data.js';
-import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates, popMax, workers, habOf, qSlots, bCost, bTime, bReq, projReq,
+import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates, popMax, workers, habOf, qSlots, waitCap, bCost, bTime, bReq, projReq,
   techCap, techCost, techTime, shipCost, shipReq, canPay, range, colonyCap, bioOk, esc, fmt, dur, d3, clamp, bus, log, save, wipeSave,
   generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites, foodOf, startWhy, startRisk, worldOpen, freeWorlds} from './state.js';
 import {startBuild, cancelBuild, startProj, startResearch, queueShips, launch, travelTime, inRange, maxShield, zonePower, defPower, zoneMult,
-  rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, capCost, CAP_CD, dispatch, OFFER, score, fleetCargo, fleetStam, fleetStamMax, turretStats} from './sim.js';
+  rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, capCost, CAP_CD, dispatch, OFFER, score, fleetCargo, fleetStam, fleetStamMax, turretStats, GOALS, openRaids, canJoinRaid, raidWindow} from './sim.js';
 import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt, saveCam, restoreCam} from './galaxy.js';
 import {PV, openPlanet, closePlanet, planetView, focusBuilding} from './planet.js';
 
@@ -33,6 +33,7 @@ const pips = (n, max, cls = '') => `<span class="pips ${cls}">${Array.from({leng
 const fspan = id => `<span class="own" style="--c:${F(id).color}">${esc(F(id).name)}</span>`;
 const bar = (k, c) => `<div class="bar" style="--c:${c || 'var(--me)'}"><i style="width:${Math.round(clamp(k, 0, 1) * 100)}%"></i></div>`;
 const ICON = {
+  trophy: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8v4a4 4 0 0 1-8 0V3zM6 5H3.5a2.5 2.5 0 0 0 3 3M14 5h2.5a2.5 2.5 0 0 1-3 3M10 11v3M7 17h6M8 14h4v3H8z"/></svg>',
   gear: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="2.6"/><path d="M10 1.8v2.4M10 15.8v2.4M1.8 10h2.4M15.8 10h2.4M4.2 4.2l1.7 1.7M14.1 14.1l1.7 1.7M4.2 15.8l1.7-1.7M14.1 5.9l1.7-1.7"/><circle cx="10" cy="10" r="5.4"/></svg>',
   build: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17h14M5 17V9l5-4 5 4v8M8 17v-4h4v4"/></svg>',
   tech: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="2"/><ellipse cx="10" cy="10" rx="8" ry="3.2"/><ellipse cx="10" cy="10" rx="8" ry="3.2" transform="rotate(60 10 10)"/><ellipse cx="10" cy="10" rx="8" ry="3.2" transform="rotate(120 10 10)"/></svg>',
@@ -50,7 +51,7 @@ function renderTop() {
   const me = F('me'), g = G(); if (!me || !me.joined) { $('#top').style.display = UI.mode === 'choose' ? 'flex' : 'none'; }
   else $('#top').style.display = 'flex';
   const r = me.rate || {M: 0, E: 0, C: 0, S: 0};
-  setHTML($('#res'), RES.map(k => `<div class="rc" data-tip="res:${k}"><b class="r ${k}">${fmt(me.res[k])}</b><small class="${r[k] < 0 ? 'neg' : ''}">${RN[k]} ${r[k] >= 0 ? '+' : ''}${fmt(ph(r[k]))}/h</small></div>`).join('')
+  setHTML($('#res'), RES.concat(me.res.X > 0 ? ['X'] : []).map(k => `<div class="rc" data-tip="res:${k}"><b class="r ${k}">${fmt(me.res[k])}</b>${k === 'X' ? '<small>exotiques</small>' : `<small class="${r[k] < 0 ? 'neg' : ''}">${RN[k]} ${r[k] >= 0 ? '+' : ''}${fmt(ph(r[k]))}/h</small>`}</div>`).join('')
     + `<div class="rc" data-tip="pop"><b>${owned('me').reduce((a, p) => a + p.pop, 0).toFixed(1)} M</b><small>habitants</small></div>`);
   const n = owned('me').length;
   let s = `<span class="stat" data-tip="cap">Planètes <b>${n}/${colonyCap(me)}</b></span>`;
@@ -63,7 +64,7 @@ function renderTop() {
   const threats = g.fleets.filter(f => f.owner !== 'me' && f.mis === 'atk' && f.tk === 'p' && P(f.tid).owner === 'me').length;
   const btn = (k, l, ic) => `<button class="btn sm ${UI.drawer === k ? 'on' : ''}" data-act="drawer" data-v="${k}" title="${l}">${ic}<span class="nl">${l}</span></button>`;
   setHTML($('#nav'), (UI.view === 'planet' ? `<button class="btn sm" data-act="map" title="Carte galactique">${ICON.map}<span class="nl">Carte</span></button>` : `<button class="btn sm" data-act="home" title="Capitale" ${me.capital == null ? 'disabled' : ''}>${ICON.home}<span class="nl">Capitale</span></button>`)
-    + btn('tech', 'Recherche', ICON.tech) + btn('empire', 'Empire', ICON.empire) + btn('diplo', 'Diplomatie', ICON.diplo) + btn('fleets', 'Flottes', ICON.fleets + (threats ? `<em class="badge">${threats}</em>` : '')) + `<button class="btn sm" data-act="help" aria-label="Aide">${ICON.help}<span class="nl">Aide</span></button>` + btn('settings', 'Réglages', ICON.gear));
+    + btn('tech', 'Recherche', ICON.tech) + btn('empire', 'Empire', ICON.empire) + btn('diplo', 'Diplomatie', ICON.diplo) + btn('fleets', 'Flottes', ICON.fleets + (threats ? `<em class="badge">${threats}</em>` : '')) + btn('goals', 'Objectifs', ICON.trophy + ((n => n ? `<em class="badge gold">${n}</em>` : '')(openRaids().filter(R => !R.members.includes('me') && canJoinRaid('me', R)).length))) + `<button class="btn sm" data-act="help" aria-label="Aide">${ICON.help}<span class="nl">Aide</span></button>` + btn('settings', 'Réglages', ICON.gear));
 }
 
 // ================= PANNEAU LATÉRAL (carte) =================
@@ -112,7 +113,7 @@ function sideSystem(sid, hl) {
   const s = SY(sid), me = F('me'), T = GX.target;
   let h = `<div class="ph"><div><h2>${esc(s.name)}</h2><div class="sub"><span class="chip" style="--c:${STARS[s.star].c}">${STARS[s.star].n}</span>${s.owner ? fspan(s.owner) : '<span class="mut">Système libre</span>'}</div></div><button class="x" data-act="close" aria-label="Fermer">×</button></div>`;
   if (hl != null && !T) h += `<p class="mut sm">${esc(P(hl).name)} est sélectionnée : cliquez de nouveau dessus sur la carte, ou sur son bouton ci-dessous, pour l’ouvrir.</p>`;
-  if (T) { const o = SY(P(T.from).sys), d = d3(o, s), R = T.mis === 'move' ? Infinity : range(me); h += `<div class="hint ${d > R ? 'warn' : ''}">${d > R ? `Hors de portée (${Math.round(d)} / ${Math.round(R)} al). Améliorez la Propulsion.` : `À ${Math.round(d)} al de ${esc(P(T.from).name)}.`}</div>`; }
+  if (T) { const o = SY(P(T.from).sys), d = d3(o, s), R = T.mis === 'move' ? Infinity : range(me, P(T.from)); h += `<div class="hint ${d > R ? 'warn' : ''}">${d > R ? `Hors de portée (${Math.round(d)} / ${Math.round(R)} al). Améliorez la Propulsion.` : `À ${Math.round(d)} al de ${esc(P(T.from).name)}.`}</div>`; }
   for (const pid of s.planets) {
     const p = P(pid), ty = PT[p.type], o = p.owner;
     let act = '';
@@ -133,12 +134,18 @@ function sideZone(zid) {
   h += sc ? `<div class="ships">${MIL.filter(k => z.guards[k]).map(k => `<div><b>${z.guards[k]}</b><span>${SHIP[k].n}</span></div>`).join('') || '<div><b>0</b><span>aucune</span></div>'}</div><div class="row"><span>Puissance estimée</span><b>${Math.round(zonePower(z))}</b></div>` : `<div class="hint">Forces inconnues. Envoyez une Sonde pour les révéler (puissance typique ≈ ${Math.round(zonePower({guards: zt.g, tier: z.tier}))}).</div>`;
   h += `<h3>Butin</h3><div class="row"><span>Ressources</span><span>${costHTML(null, zt.loot)}</span></div><div class="row"><span>Chance de technologie</span><b>${Math.round(zt.tech * 100)} %</b></div><div class="row"><span>Chance d’artefact</span><b>${Math.round(zt.art * 100)} %</b></div>`;
   if (T) { const ok = targetCheck(T, 'z', zid); h += ok === true ? `<div class="acts"><button class="btn pri" data-act="aim" data-k="z" data-v="${zid}">Choisir comme cible</button></div>` : `<div class="hint warn">${esc(ok)}</div>`; }
-  else h += `<div class="hint">Pour attaquer : ouvrez une de vos planètes, onglet Flotte, puis « Expédition PvE ».</div>`;
+  else {
+    const R = (g.raids || []).find(x => !x.done && x.zid === zid);
+    if (R) h += `<h3>Raid commun</h3>` + raidCard(R);
+    else if (z.cd <= g.t) h += `<h3>Raid commun</h3><p class="mut sm">Rassemblez d’autres empires : pendant ${rt(raidWindow())}, tous ceux qui ne sont pas en guerre contre vous peuvent envoyer une flotte. Les flottes arrivées à temps attaquent ensemble.</p><div class="acts"><button class="btn ${zt.group ? 'pri' : ''}" data-act="raidcall" data-v="${zid}" ${me.tech.pro ? '' : 'disabled'}>Organiser un raid commun</button></div>`;
+    h += zt.group ? `<div class="hint warn">Menace commune : trop forte pour un seul empire, elle ravage régulièrement les mondes voisins. Seul un raid commun peut l’abattre, et lui seul rapporte des noyaux exotiques.</div>` : `<div class="hint">Pour attaquer seul : ouvrez une de vos planètes, onglet Flotte, puis « Expédition PvE ».</div>`;
+  }
   return h;
 }
 function targetCheck(T, tk, tid) {
   const me = F('me'), m = T.mis;
   if (m !== 'move' && !inRange(me, T.from, tk, tid)) return 'Hors de portée';
+  if (tk === 'z' && m === 'pve' && ZT[Z(tid).tier - 1].group) return 'Menace commune : organisez ou rejoignez un raid commun.';
   if (tk === 'z') return m === 'pve' || m === 'scout' ? true : 'Mission inadaptée';
   const p = P(tid);
   if (m === 'col') return p.owner ? 'Occupée' : !bioOk(me, p) ? `Biologie ${PT[p.type].bio} requise` : owned('me').length >= colonyCap(me) ? 'Limite de colonies' : true;
@@ -207,12 +214,15 @@ function renderPlanetPanel() {
 function tabBuild(p) {
   const me = F('me'); let h = '';
   if (p.q.length) h += `<h3>En construction (${p.q.length}/${qSlots(p)})</h3>` + p.q.map((q, i) => `<div class="row"><span>${BLD[q.k].n} → ${q.lvl}</span><span>${rt(q.t)} <button class="btn sm" data-act="bcancel" data-v="${i}" title="Annuler (70 % remboursés)">×</button></span></div>${bar(1 - q.t / q.T)}`).join('');
-  else h += `<div class="hint">Aucune construction en cours : la file est libre.</div>`;
+  else h += `<div class="hint">Aucune construction en cours : le chantier est libre.</div>`;
+  const wq = p.wq || [], cap = waitCap(me);
+  if (wq.length) h += `<h3>File d’attente (${wq.length}/${cap})</h3>` + wq.map((k, i) => `<div class="row"><span>${i + 1}. ${BLD[k].n}</span><span>${i === 0 && p.wqStall ? '<span class="mut sm">en attente de ressources</span> ' : ''}<button class="btn sm" data-act="unqueue" data-v="${i}" title="Retirer de la file">×</button></span></div>`).join('');
+  else if (!cap) h += `<p class="mut sm">Pas de file d’attente : un seul ordre à la fois. La recherche Logistique ajoute une place de file par niveau.</p>`;
   for (const k of BORDER) {
     const b = BLD[k], L = p.b[k] || 0, lvl = L + 1, req = bReq(p, k), c = bCost(p, k, lvl), inq = p.q.some(q => q.k === k);
     if (b.cap && me.capital !== p.id) continue;
-    const full = p.q.length >= qSlots(p);
-    h += `<div class="bld" data-b="${k}" id="bld-${k}"><div class="fh"><b>${b.n} <span class="lv">${L ? 'niv. ' + L : 'non construit'}</span></b>${inq ? '<span class="chip">En cours</span>' : req ? `<span class="mut sm">${esc(req)}</span>` : `<button class="btn sm ${L ? '' : 'pri'}" data-act="build" data-v="${k}" ${full || !canPay(me, c) ? 'disabled' : ''}>${L ? 'Améliorer' : 'Construire'}</button>`}</div>
+    const busy = p.q.length >= qSlots(p) || inq || wq.length, canQ = busy && wq.length < cap, full = busy && !canQ;
+    h += `<div class="bld" data-b="${k}" id="bld-${k}"><div class="fh"><b>${b.n} <span class="lv">${L ? 'niv. ' + L : 'non construit'}</span></b>${req ? `<span class="mut sm">${esc(req)}</span>` : `${inq ? '<span class="chip">En cours</span> ' : ''}${!inq || cap ? `<button class="btn sm ${L || canQ ? '' : 'pri'}" data-act="build" data-v="${k}" ${full || (!canQ && !canPay(me, c)) ? 'disabled' : ''} title="${canQ ? 'Payé au démarrage de la construction' : ''}">${canQ ? 'Mettre en file' : L ? 'Améliorer' : 'Construire'}</button>` : ''}`}</div>
       <small>${b.d}${b.wk ? ` · ${b.wk} M travailleurs/niv.` : ''}${LOADTXT(k)}</small><small>${costHTML(me, c)} · ${rt(bTime(k, lvl))}</small></div>`;
   }
   if (me.capital !== p.id) {
@@ -226,8 +236,10 @@ function tabProj(p) {
   const me = F('me'); let h = '';
   if (p.pq) h += `<h3>Projet en cours</h3><div class="row"><span>${PROJ[p.pq.k].n}</span><span>${rt(p.pq.t)}</span></div>${bar(1 - p.pq.t / p.pq.T, '#ffd36a')}`;
   h += `<p class="mut">Les projets sont de grands chantiers uniques qui transforment durablement la planète. Un seul à la fois.</p>`;
+  let megaH = false;
   for (const k in PROJ) {
     const x = PROJ[k], done = p.proj[k], req = projReq(p, k);
+    if (x.mega && !megaH) { megaH = true; h += `<h3>Mégastructures</h3><p class="mut sm">Les chantiers de fin de partie. Ils demandent des noyaux exotiques, qu’on n’obtient qu’en abattant les menaces communes lors de raids à plusieurs.</p>`; }
     h += `<div class="bld" data-p="${k}"><div class="fh"><b>${x.n}</b>${done ? '<span class="chip" style="--c:#4fe39a">Achevé</span>' : req ? `<span class="mut sm">${esc(req)}</span>` : `<button class="btn sm" data-act="proj" data-v="${k}" ${p.pq || !canPay(me, x.base) ? 'disabled' : ''}>Lancer</button>`}</div><small>${x.d}</small>${done ? '' : `<small>${costHTML(me, x.base)} · ${rt(x.t)}</small>`}</div>`;
   }
   return h;
@@ -263,8 +275,43 @@ function tabFleet(p) {
 function renderDrawer() {
   const el = $('#drawer'); if (!UI.drawer) { el.hidden = true; last.drawer = null; return; }
   el.hidden = false;
-  const h = {tech: drTech, empire: drEmpire, diplo: drDiplo, fleets: drFleets, settings: drSettings}[UI.drawer]();
-  setHTML(el, `<div class="ph"><h2>${{tech: 'Recherche', empire: 'Empire', diplo: 'Diplomatie', fleets: 'Flottes', settings: 'Réglages'}[UI.drawer]}</h2><button class="x" data-act="drawer" data-v="${UI.drawer}" aria-label="Fermer">×</button></div>` + h);
+  const h = {tech: drTech, empire: drEmpire, diplo: drDiplo, fleets: drFleets, settings: drSettings, goals: drGoals}[UI.drawer]();
+  setHTML(el, `<div class="ph"><h2>${{tech: 'Recherche', empire: 'Empire', diplo: 'Diplomatie', fleets: 'Flottes', settings: 'Réglages', goals: 'Objectifs et raids'}[UI.drawer]}</h2><button class="x" data-act="drawer" data-v="${UI.drawer}" aria-label="Fermer">×</button></div>` + h);
+}
+// ---- objectifs et raids communs ----
+function raidCard(R) {
+  const z = Z(R.zid), g = G(), me = F('me'), mine = R.members.includes('me'), ok = canJoinRaid('me', R);
+  let h = `<div class="card ${mine ? 'on' : ''}"><div class="fh"><b>${esc(z.name)} ${'★'.repeat(z.tier)}</b><span>${R.done ? 'terminé' : `départ dans ${rt(R.t0 - g.t)}`}</span></div>
+    <div class="fm"><span>Organisé par ${fspan(R.by)}</span><span>${R.members.length} empire${R.members.length > 1 ? 's' : ''} inscrit${R.members.length > 1 ? 's' : ''}</span></div>
+    <small class="mut">${R.members.map(fspan).join(' · ')}</small>`;
+  if (!R.done) {
+    if (!ok) h += `<div class="hint warn">Vous êtes en guerre contre l’organisateur : impossible de vous joindre à ce raid.</div>`;
+    else {
+      const pl = owned('me').filter(p => MIL.some(k => p.ships[k] > 0) && inRange(me, p.id, 'z', R.zid));
+      if (!pl.length) h += `<p class="mut sm">Aucune de vos planètes n’a de vaisseaux de combat à portée.</p>`;
+      for (const p of pl) {
+        const s = {}; for (const k of MIL) s[k] = p.ships[k] || 0; const late = g.t + travelTime(me, p.id, 'z', R.zid, s) > R.t0;
+        h += `<div class="row"><span>${esc(p.name)} · puissance ${Math.round(milPow(p.ships) * atkM(me) * hpM(me))}</span><span>${late ? '<span class="mut sm">arriverait trop tard</span>' : `<button class="btn sm" data-act="raidjoin" data-v="${R.id}" data-p="${p.id}" data-r=".5">50 %</button> <button class="btn sm pri" data-act="raidjoin" data-v="${R.id}" data-p="${p.id}" data-r="1">Tout envoyer</button>`}</span></div>`;
+      }
+    }
+  }
+  return h + `<div class="acts"><button class="btn sm" data-act="zview" data-v="${R.zid}">Voir la zone</button></div></div>`;
+}
+function drGoals() {
+  const me = F('me'), g = G(), done = me.goals || {}; let h = '';
+  const open = openRaids(), past = (g.raids || []).filter(R => R.done).slice(-3).reverse();
+  h += `<h3>Raids communs</h3><p class="mut sm">Un raid réunit plusieurs empires contre une zone dangereuse ou une menace commune. Tous ceux qui ne sont pas en guerre contre l’organisateur peuvent s’inscrire pendant la fenêtre d’inscription ; le butin est partagé selon la puissance engagée. Les noyaux exotiques, indispensables aux mégastructures, ne tombent que des menaces communes.</p>`;
+  h += open.length ? open.map(raidCard).join('') : `<div class="hint">Aucun raid en préparation. Ouvrez une zone dangereuse sur la carte pour en organiser un.</div>`;
+  const men = g.zones.filter(z => ZT[z.tier - 1].group);
+  if (men.length) h += `<h3>Menaces communes</h3>` + men.map(z => `<div class="row"><span>${esc(z.name)} ${z.cd > g.t ? `<span class="mut sm">abattue, revient dans ${rt(z.cd - g.t)}</span>` : '<span class="chip" style="--c:#ff3df0">active</span>'}</span><button class="btn sm" data-act="zview" data-v="${z.id}">Voir</button></div>`).join('');
+  if (past.length) h += `<h3>Derniers raids</h3>` + past.map(R => `<div class="row"><span>${esc(Z(R.zid).name)}</span><span class="mut sm">${R.members.length} empire${R.members.length > 1 ? 's' : ''}</span></div>`).join('');
+  const n = GOALS.filter(x => done[x.id]).length;
+  h += `<h3>Objectifs (${n}/${GOALS.length})</h3>${bar(n / GOALS.length, '#ffd36a')}`;
+  for (const x of GOALS) {
+    const ok = done[x.id], pr = !ok && x.p ? x.p(me) : null;
+    h += `<div class="goal ${ok ? 'ok' : ''}"><span class="gi">${ok ? '✓' : ''}</span><div><b>${esc(x.n)}</b><small>${esc(x.d)}</small>${pr ? `<small class="mut">${Math.min(pr[0], pr[1])} / ${pr[1]}</small>` : ''}<small>${costHTML(null, x.rew)}</small></div></div>`;
+  }
+  return h;
 }
 function drTech() {
   const me = F('me'); let h = '';
@@ -301,6 +348,9 @@ function drSettings() {
     <div class="acts"><button class="btn pri" data-act="stsave">Enregistrer le profil</button><span class="mut sm" id="st-msg"></span></div>`;
   h += `<h3>Qualité graphique</h3><div class="qopts">${Object.entries(QUALS).map(([k, q]) => `<button class="${SET.quality === k ? 'on' : ''}" data-act="stqual" data-v="${k}"><b>${q.n}</b><span>${q.d}</span></button>`).join('')}</div>
     <p class="mut sm">Le changement s’applique tout de suite. Le lissage des bords suit au prochain chargement de la page.</p>`;
+  const perm = typeof Notification === 'undefined' ? 'none' : Notification.permission;
+  h += `<h3>Notifications</h3><p class="mut sm">Quand l’onglet du jeu est en arrière-plan : attaques, objectifs, artefacts, propositions diplomatiques et raids communs auxquels vous pouvez vous joindre.</p>
+    <div class="acts">${perm === 'none' ? '<span class="mut sm">Votre navigateur ne les gère pas.</span>' : perm === 'denied' ? '<span class="mut sm">Bloquées dans les réglages du navigateur pour ce site.</span>' : `<button class="btn ${SET.notif && perm === 'granted' ? '' : 'pri'}" data-act="stnotif">${SET.notif && perm === 'granted' ? 'Désactiver les notifications' : 'Activer les notifications'}</button>`}</div>`;
   h += `<h3>Votre partie</h3>`;
   if (sy && sy.code) h += `<div class="row"><span>Code de sauvegarde</span><b>${esc(sy.code)}</b></div><p class="mut sm">Pour reprendre cette partie sur un autre appareil, ouvrez le lien de l’univers en ajoutant <code>?code=${esc(sy.code)}</code> à la fin de l’adresse.</p>`;
   h += `<div class="acts"><button class="btn" data-act="tutoagain">Revoir le tutoriel</button><a class="btn" href="./">Site de Cosmic Reign</a></div>`;
@@ -323,7 +373,7 @@ function drDiplo() {
     else a = b('war', 'Déclarer la guerre', 'red') + b('ally', 'Alliance') + b('gift', 'Cadeau (500 M, 500 E)');
     const wars = majors().filter(o => o.id !== f.id && o.id !== 'me' && atWar(f.id, o.id)).map(o => esc(o.name)).join(', ');
     h += `<div class="fac"><div class="fh"><span class="fn" style="--c:${f.color}">${esc(f.name)}</span><span class="chip" style="--c:${sc}">${st_}</span></div>
-      <div class="fm">${f.human ? `<span class="chip" style="--c:#ffffff">Joueur${f.pseudo ? ' · ' + esc(f.pseudo) : ''}</span>` : ''}<span>${DOCS[f.doc].n}</span><span>${n} planète${n > 1 ? 's' : ''}</span><span>Puissance ${fmt(p)} (${p > pm ? '×' + (p / pm).toFixed(1) : Math.round(p / pm * 100) + ' %'})</span>${f.vassalOf && f.vassalOf !== 'me' ? `<span>Vassal de ${esc(F(f.vassalOf).name)}</span>` : ''}${wars ? `<span>En guerre : ${wars}</span>` : ''}</div>
+      <div class="fm">${f.pseudo ? `<span class="chip" style="--c:#ffffff">${esc(f.pseudo)}</span>` : ''}<span>${DOCS[f.doc].n}</span><span>${n} planète${n > 1 ? 's' : ''}</span><span>Puissance ${fmt(p)} (${p > pm ? '×' + (p / pm).toFixed(1) : Math.round(p / pm * 100) + ' %'})</span>${f.vassalOf && f.vassalOf !== 'me' ? `<span>Vassal de ${esc(F(f.vassalOf).name)}</span>` : ''}${wars ? `<span>En guerre : ${wars}</span>` : ''}</div>
       <div class="att">Relation <div class="bar"><i style="left:${att < 0 ? 50 + att / 2 : 50}%;width:${Math.abs(att) / 2}%;background:${att < 0 ? '#ff5a5f' : '#4fe39a'}"></i></div><b>${att}</b></div>
       <div class="acts">${a}${f.capital != null ? `<button class="btn sm" data-act="locate" data-v="${f.capital}">Localiser</button>` : ''}</div></div>`;
   }
@@ -346,12 +396,32 @@ function drFleets() {
 // ================= JOURNAL, BANDEAU, TUTO =================
 export function mergedLog(n) { const me = F('me'); return [...(me && me.log || []), ...G().log].sort((a, b) => b.t - a.t || (b.id || 0) - (a.id || 0)).slice(0, n); }
 // propositions reçues, artefacts découverts, exil : détectés dans l'état (marche en local comme en ligne)
-const seen = {offers: new Set(), art: new Set(), init: false};
+const seen = {offers: new Set(), art: new Set(), ids: new Set(), raids: new Set(), init: false, unread: 0};
+// notifications du navigateur, seulement quand l'onglet est en arrière-plan
+function notify(title, body) {
+  if (typeof document === 'undefined' || !document.hidden) return;
+  seen.unread++; document.title = `(${seen.unread}) Cosmic Reign`;
+  if (!SET.notif || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  try { const n = new Notification(title, {body: body.replace(/<[^>]+>/g, ''), tag: 'cr-' + title, icon: 'favicon.svg'}); n.onclick = () => { window.focus(); n.close(); }; } catch (e) {}
+}
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden) { seen.unread = 0; document.title = 'Cosmic Reign'; } });
 function watchEvents() {
   const me = F('me'); if (!me) return;
-  if (!seen.init) { seen.init = true; for (const l of me.log || []) if (l.c === 'art') seen.art.add(l.id); }
+  if (!seen.init) { seen.init = true; for (const l of me.log || []) { seen.ids.add(l.id); if (l.c === 'art') seen.art.add(l.id); } for (const R of G().raids || []) seen.raids.add(R.id); }
+  for (const l of me.log || []) {
+    if (seen.ids.has(l.id)) continue; seen.ids.add(l.id);
+    if (l.c === 'goal') { modal({title: 'Objectif accompli !', text: l.m.replace(/<[^>]+>/g, ''), choices: [{l: 'Continuer', p: 1}, {l: 'Voir les objectifs', fn: () => { UI.drawer = 'goals'; renderAll(true); }}]}); notify('Objectif accompli', l.m); }
+    else if (l.c === 'war' || l.c === 'crisis') notify('Cosmic Reign : alerte', l.m);
+    else if (l.c === 'gold' || l.c === 'art') notify('Cosmic Reign', l.m);
+  }
+  for (const R of openRaids()) {
+    if (seen.raids.has(R.id)) continue; seen.raids.add(R.id);
+    if (R.by === 'me' || !canJoinRaid('me', R)) continue;
+    const t = `${F(R.by).name} appelle à un raid commun contre ${Z(R.zid).name} (départ dans ${rt(R.t0 - G().t)}).`;
+    toast(t + ' Voir Objectifs.'); notify('Raid commun', t);
+  }
   for (const o of me.offers || []) {
-    if (seen.offers.has(o.id) || !F(o.from)) continue; seen.offers.add(o.id);
+    if (seen.offers.has(o.id) || !F(o.from)) continue; seen.offers.add(o.id); notify('Proposition diplomatique', OFFER[o.type](o, F(o.from)).title);
     const t = OFFER[o.type](o, F(o.from));
     modal({title: t.title, text: t.text, choices: [{l: t.yes, p: 1, fn: () => { const r = doAction('offer', {id: o.id, ok: true}); if (r) toast(r); }}, {l: t.no, fn: () => doAction('offer', {id: o.id, ok: false})}]});
   }
@@ -449,6 +519,11 @@ function act(b) {
     case 'drawer': UI.drawer = UI.drawer === v ? null : v; break;
     case 'stcolor': $('#st-color').value = v; document.querySelectorAll('#st-sw button').forEach(x => x.classList.toggle('on', x.dataset.v === v)); return;
     case 'stqual': saveSettings({quality: v}); last.drawer = null; break;
+    case 'stnotif': {
+      if (SET.notif && Notification.permission === 'granted') { saveSettings({notif: false}); last.drawer = null; break; }
+      Notification.requestPermission().then(p => { saveSettings({notif: p === 'granted'}); last.drawer = null; renderAll(true); if (p === 'granted') toast('Notifications activées.'); });
+      break;
+    }
     case 'stsave': {
       const a = {name: $('#st-name').value, color: $('#st-color').value}; if ($('#st-pseudo')) { a.pseudo = $('#st-pseudo').value; try { localStorage.setItem('cr-pseudo', a.pseudo.trim()); } catch (e) {} }
       const r = doAction('profile', a); if (r) { toast(r); return; }
@@ -465,9 +540,13 @@ function act(b) {
     case 'locate': UI.drawer = null; if (UI.view !== 'map') goMap(); GX.sel = {k: 'p', id: +v}; focusOn({k: 'p', id: +v}, 260); break;
     case 'locfl': { const fl = G().fleets.find(f => f.id === +v); if (fl) { UI.drawer = null; if (UI.view !== 'map') goMap(); GX.sel = fl.tk === 'z' ? {k: 'z', id: fl.tid} : {k: 'p', id: fl.tid}; focusOn(GX.sel, 300); } break; }
     case 'ptab': UI.ptab = v; break;
-    case 'turret': { const r = doAction('turret', {pid: UI.planet, n: +v}); if (r) toast(r); break; }
-    case 'turup': { const r = doAction('turup', {pid: UI.planet}); if (r) toast(r); break; }
+    case 'turret': { const r = doAction('turret', {pid: P0.id, n: +v}); if (r) toast(r); break; }
+    case 'turup': { const r = doAction('turup', {pid: P0.id}); if (r) toast(r); break; }
     case 'build': err(doAction('build', {pid: P0.id, k: v})); focusBuilding(v); break;
+    case 'unqueue': err(doAction('unqueue', {pid: P0.id, i: +v})); break;
+    case 'raidcall': err(doAction('raid', {zid: +v})); break;
+    case 'raidjoin': { const p = P(+b.dataset.p), k = +b.dataset.r, s = {}; for (const x of MIL) s[x] = Math.floor((p.ships[x] || 0) * k); err(doAction('raidjoin', {rid: +v, from: p.id, ships: s})); break; }
+    case 'zview': UI.drawer = null; goMap(); GX.sel = {k: 'z', id: +v}; focusOn({k: 'z', id: +v}, 220); break;
     case 'bcancel': doAction('cancel', {pid: P0.id, i: +v}); break;
     case 'proj': err(doAction('proj', {pid: P0.id, k: v})); focusBuilding(null); break;
     case 'ship': err(doAction('ships', {pid: P0.id, k: v, n: +b.dataset.n})); focusBuilding('cha'); break;
@@ -599,7 +678,7 @@ export function initNetStart(meta, onSetup) {
     $('#start').hidden = true; UI.mode = 'choose'; UI.cands = startCandidates(); GX.cands = UI.cands; setGalaxyVisible(true);
     if (UI.cands[0]) { GX.sel = {k: 's', id: P(UI.cands[0]).sys}; focusOn({k: 'p', id: UI.cands[0]}, 520); }
     renderAll(true);
-    modal({title: 'Choisissez votre monde natal', text: 'Cet univers est partagé avec d’autres joueurs et des empires IA. Les étoiles marquées d’un losange sont des mondes libres et accueillants, loin des frontières. Comparez-les à droite, puis établissez-vous.', choices: [{l: 'Explorer les candidats', p: 1}]});
+    modal({title: 'Choisissez votre monde natal', text: 'Cet univers est partagé avec d’autres joueurs. Les étoiles marquées d’un losange sont des mondes libres et accueillants, loin des frontières. Comparez-les à droite, puis établissez-vous.', choices: [{l: 'Explorer les candidats', p: 1}]});
   });
 }
 export function initStart(hasSave, onResume) {
@@ -635,9 +714,24 @@ async function settle(pid) {
 }
 export function catchupSummary(before) {
   const me = F('me'), g = G(); if (!me || !me.joined) return;
-  const gain = ['M', 'E', 'C', 'S'].map(k => `<span class="r ${k}">+${fmt(Math.max(0, me.res[k] - before.res[k]))}</span>`).join(' ');
-  const evts = mergedLog(40).filter(l => l.t > before.t).slice(0, 8).map(l => `<li>${l.m}</li>`).join('');
-  modal({title: 'Pendant votre absence', html: `<p>${rt(g.t - before.t)} se sont écoulées dans l’univers.</p><p>Ressources accumulées : ${gain}</p>${evts ? `<ul class="how">${evts}</ul>` : '<p class="mut">Rien de notable.</p>'}`, choices: [{l: 'Reprendre les commandes', p: 1}]});
+  const strip = m => m.replace(/<[^>]+>/g, '');
+  const mine = (me.log || []).filter(l => l.t > before.t), gal = g.log.filter(l => l.t > before.t);
+  const gain = ['M', 'E', 'C', 'S', 'X'].filter(k => k !== 'X' || me.res.X).map(k => `<span class="r ${k}">${me.res[k] >= (before.res[k] || 0) ? '+' : '−'}${fmt(Math.abs(me.res[k] - (before.res[k] || 0)))}</span>`).join(' ');
+  const pop = owned('me').reduce((a, p) => a + p.pop, 0), n = owned('me').length;
+  const war = mine.filter(l => l.c === 'war' || l.c === 'crisis'), hits = war.filter(l => /sous les bombes/.test(l.m)).length;
+  const built = mine.filter(l => /terminé|achevé|prêts?\.|en place|améliorées/.test(l.m)).length, rs = mine.filter(l => /^Recherche terminée/.test(l.m));
+  const goals = mine.filter(l => l.c === 'goal'), raids = [...mine.filter(l => /[Rr]aid/.test(l.m)), ...gal.filter(l => l.c === 'raid')].slice(0, 4);
+  const sec = (t, list) => list.length ? `<h3>${t}</h3><ul class="how">${list.map(l => `<li>${typeof l === 'string' ? l : strip(l.m)}</li>`).join('')}</ul>` : '';
+  let html = `<p>${rt(g.t - before.t)} se sont écoulées dans l’univers.</p><div class="row"><span>Ressources</span><span>${gain}</span></div>`;
+  if (before.n != null) html += `<div class="row"><span>Planètes</span><b>${n}${n !== before.n ? ` (${n > before.n ? '+' : ''}${n - before.n})` : ''}</b></div><div class="row"><span>Habitants</span><b>${pop.toFixed(1)} M${before.pop != null ? ` (${pop >= before.pop ? '+' : ''}${(pop - before.pop).toFixed(1)})` : ''}</b></div>`;
+  html += `<div class="row"><span>Chantiers terminés</span><b>${built}</b></div>`;
+  if (hits) html += `<div class="hint warn">Vos mondes ont été bombardés ${hits} fois. Pensez aux tourelles.</div>`;
+  html += sec('Guerre', war.slice(0, 5)) + sec('Recherches', rs.slice(0, 3)) + sec('Objectifs accomplis', goals) + sec('Raids communs', raids);
+  const opens = openRaids().filter(R => !R.members.includes('me') && canJoinRaid('me', R));
+  if (opens.length) html += `<div class="hint">${opens.length} raid${opens.length > 1 ? 's' : ''} commun${opens.length > 1 ? 's' : ''} ouvert${opens.length > 1 ? 's' : ''} aux inscriptions : voir Objectifs.</div>`;
+  if ((me.offers || []).length) html += `<div class="hint">${me.offers.length} proposition${me.offers.length > 1 ? 's' : ''} diplomatique${me.offers.length > 1 ? 's' : ''} vous attend${me.offers.length > 1 ? 'ent' : ''}.</div>`;
+  if (!war.length && !built && !goals.length && !raids.length) html += '<p class="mut">Rien de notable.</p>';
+  modal({title: 'Pendant votre absence', html, choices: [{l: 'Reprendre les commandes', p: 1}].concat(opens.length ? [{l: 'Voir les raids', fn: () => { UI.drawer = 'goals'; renderAll(true); }}] : [])});
 }
 
 // ================= INFOBULLES =================
@@ -645,6 +739,7 @@ const RTIP = {
   M: ['Le métal est la base de toutes les constructions et de la coque des vaisseaux.', 'Mine de métal (niveau), recherche Industrie, projet Forage profond, doctrine Industrielle, artefact Cœur de forge.', 'Les mines vident les gisements de vos planètes : au-dessous de 30 % de réserves, elles ralentissent.'],
   E: ['L’énergie alimente les constructions, la recherche et l’entretien des flottes.', 'Centrale énergétique (niveau), étoiles chaudes (géantes bleues), recherche Industrie, projet Réseau de fusion.', 'Si le stock tombe à zéro alors que la production est négative, vos chantiers s’arrêtent.'],
   C: ['Les cristaux servent à la haute technologie : laboratoires, recherches, vaisseaux lourds.', 'Raffinerie de cristaux, mondes cristallins (glace, toxiques, astéroïdes), projet Lentilles cristallines, zones PvE.', 'Au début, vous pouvez en extraire à la main sur l’affleurement de cristaux de votre planète.'],
+  X: ['Les noyaux exotiques sont arrachés aux menaces communes : elles seules en contiennent.', 'Raids communs victorieux contre une menace commune (partagés selon la puissance engagée), quelques objectifs avancés.', 'Ils servent aux mégastructures de fin de partie (onglet Projets) : Nexus quantique, Bastion stellaire, Porte de saut, Arche génétique.'],
   S: ['La science paie les recherches (bouton Recherche).', 'Centre de recherche, laboratoires, population, projet Grande Université, doctrine Savante, artefact Codex oublié.', 'Chaque domaine de recherche est plafonné par le niveau de son bâtiment.']
 };
 function sources(k) {
@@ -657,6 +752,7 @@ function tipHTML(key) {
   const [k, a] = key.split(':');
   const P0 = PV.pid != null ? P(PV.pid) : null;
   if (k === 'res') {
+    if (a === 'X') return `<b>${RN.X}</b> · stock ${fmt(me.res.X || 0)}<p>${RTIP.X[0]}</p><p class="mut">Source : ${RTIP.X[1]}</p><p class="mut">${RTIP.X[2]}</p>`;
     const t = RTIP[a], s0 = sources(a), r = me.rate[a];
     let h = `<b>${RN[a]}</b> · stock ${fmt(me.res[a])}<p>${t[0]}</p><div class="tr"><span>Bâtiments</span><b>+${fmt(ph(s0.bld))}/h</b></div>`;
     if (s0.pop > 0) h += `<div class="tr"><span>Population</span><b>+${fmt(ph(s0.pop))}/h</b></div>`;
