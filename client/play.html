@@ -72,7 +72,7 @@ p{margin:6px 0}.mut{color:var(--mute)}.sm{font-size:12px}.warnc{color:#ffb36a}.o
 .tabs{display:flex;border-bottom:1px solid var(--line);margin:12px -4px 4px;position:sticky;top:-14px;background:var(--panel);z-index:1}
 .tabs button{flex:1;background:none;border:0;padding:9px 4px;cursor:pointer;color:var(--mute);font:600 13px "Chakra Petch",sans-serif;border-bottom:2px solid transparent}
 .tabs button.on{color:var(--ink);border-bottom-color:var(--me)}
-.bld{padding:9px 0;border-bottom:1px solid rgba(150,175,255,.07);transition:background .3s}
+.bld[data-b],.bld[data-p]{cursor:pointer}.bld[data-b]:hover,.bld[data-p]:hover{background:rgba(120,160,255,.05)}.bld{padding:9px 0;border-bottom:1px solid rgba(150,175,255,.07);transition:background .3s}
 .bld small{display:block;color:var(--mute);font-size:12px;margin-top:2px}
 .bld.flash{background:color-mix(in srgb,var(--me) 16%,transparent)}
 .fh{display:flex;justify-content:space-between;align-items:center;gap:8px}

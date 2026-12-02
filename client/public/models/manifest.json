@@ -161,11 +161,11 @@
     "site": {
       "crane": {
         "file": "chantier/grue.glb",
-        "size": 1.3
+        "size": 0.8
       },
       "dozer": {
         "file": "chantier/bulldozer.glb",
-        "size": 0.3
+        "size": 0.26
       },
       "cone": {
         "file": "chantier/cone.glb",

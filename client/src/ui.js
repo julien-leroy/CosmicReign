@@ -6,8 +6,8 @@ import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates,
   generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites} from './state.js';
 import {startBuild, cancelBuild, startProj, startResearch, queueShips, launch, travelTime, inRange, maxShield, zonePower, defPower, zoneMult,
   rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, capCost, CAP_CD, dispatch, OFFER, score, fleetCargo, fleetStam, fleetStamMax} from './sim.js';
-import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt} from './galaxy.js';
-import {PV, openPlanet, closePlanet, planetView} from './planet.js';
+import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt, saveCam, restoreCam} from './galaxy.js';
+import {PV, openPlanet, closePlanet, planetView, focusBuilding} from './planet.js';
 
 const $ = s => document.querySelector(s);
 // mode en ligne : branché par main.js quand le jeu est servi par un serveur Cosmic Reign
@@ -191,7 +191,7 @@ function tabProj(p) {
   h += `<p class="mut">Les projets sont de grands chantiers uniques qui transforment durablement la planète. Un seul à la fois.</p>`;
   for (const k in PROJ) {
     const x = PROJ[k], done = p.proj[k], req = projReq(p, k);
-    h += `<div class="bld"><div class="fh"><b>${x.n}</b>${done ? '<span class="chip" style="--c:#4fe39a">Achevé</span>' : req ? `<span class="mut sm">${esc(req)}</span>` : `<button class="btn sm" data-act="proj" data-v="${k}" ${p.pq || !canPay(me, x.base) ? 'disabled' : ''}>Lancer</button>`}</div><small>${x.d}</small>${done ? '' : `<small>${costHTML(me, x.base)} · ${rt(x.t)}</small>`}</div>`;
+    h += `<div class="bld" data-p="${k}"><div class="fh"><b>${x.n}</b>${done ? '<span class="chip" style="--c:#4fe39a">Achevé</span>' : req ? `<span class="mut sm">${esc(req)}</span>` : `<button class="btn sm" data-act="proj" data-v="${k}" ${p.pq || !canPay(me, x.base) ? 'disabled' : ''}>Lancer</button>`}</div><small>${x.d}</small>${done ? '' : `<small>${costHTML(me, x.base)} · ${rt(x.t)}</small>`}</div>`;
   }
   return h;
 }
@@ -202,7 +202,7 @@ function tabYard(p) {
   if (me.short) h += `<div class="hint warn">Pénurie d’énergie : le chantier est à l’arrêt.</div>`;
   for (const k of SK) {
     const s = SHIP[k], req = shipReq(me, p, k), c = shipCost(me, p, k), c5 = {}; for (const r in c) c5[r] = c[r] * 5;
-    h += `<div class="bld"><div class="fh"><b>${s.n}</b>${req ? `<span class="mut sm">${esc(req)}</span>` : `<span><button class="btn sm" data-act="ship" data-v="${k}" data-n="1" ${canPay(me, c) ? '' : 'disabled'}>+1</button> <button class="btn sm" data-act="ship" data-v="${k}" data-n="5" ${canPay(me, c5) ? '' : 'disabled'}>+5</button></span>`}</div>
+    h += `<div class="bld" data-b="cha"><div class="fh"><b>${s.n}</b>${req ? `<span class="mut sm">${esc(req)}</span>` : `<span><button class="btn sm" data-act="ship" data-v="${k}" data-n="1" ${canPay(me, c) ? '' : 'disabled'}>+1</button> <button class="btn sm" data-act="ship" data-v="${k}" data-n="5" ${canPay(me, c5) ? '' : 'disabled'}>+5</button></span>`}</div>
       <small>${s.d}${s.atk ? ` · attaque ${s.atk} · coque ${s.hp}` : ''}${s.up ? ` · entretien ${s.up * 2} E/h` : ''} · soute ${s.cargo}</small><small>${costHTML(me, c)} · ${rt(s.t)}</small></div>`;
   }
   return h;
@@ -344,6 +344,7 @@ export function renderAll(force) {
 
 // ================= NAVIGATION =================
 export function goPlanet(pid, emerge) {
+  if (UI.view === 'map') saveCam();
   UI.view = 'planet'; UI.comp = zero(); setGalaxyVisible(false); openPlanet(pid, emerge); $('#tip').style.display = 'none';
   if (P(pid).owner !== 'me') UI.ptab = 'b';
   renderAll(true);
@@ -380,7 +381,7 @@ function act(b) {
   const err = r => { if (typeof r === 'string') toast(r); };
   switch (a) {
     case 'drawer': UI.drawer = UI.drawer === v ? null : v; break;
-    case 'map': goMap(PV.pid); break;
+    case 'map': goMap(); restoreCam(); break;
     case 'home': if (me.capital != null) goPlanet(me.capital); break;
     case 'help': showHelp(); break;
     case 'close': GX.sel = null; break;
@@ -388,10 +389,10 @@ function act(b) {
     case 'locate': UI.drawer = null; if (UI.view !== 'map') goMap(); GX.sel = {k: 'p', id: +v}; focusOn({k: 'p', id: +v}, 260); break;
     case 'locfl': { const fl = G().fleets.find(f => f.id === +v); if (fl) { UI.drawer = null; if (UI.view !== 'map') goMap(); GX.sel = fl.tk === 'z' ? {k: 'z', id: fl.tid} : {k: 'p', id: fl.tid}; focusOn(GX.sel, 300); } break; }
     case 'ptab': UI.ptab = v; break;
-    case 'build': err(doAction('build', {pid: P0.id, k: v})); break;
+    case 'build': err(doAction('build', {pid: P0.id, k: v})); focusBuilding(v); break;
     case 'bcancel': doAction('cancel', {pid: P0.id, i: +v}); break;
-    case 'proj': err(doAction('proj', {pid: P0.id, k: v})); break;
-    case 'ship': err(doAction('ships', {pid: P0.id, k: v, n: +b.dataset.n})); break;
+    case 'proj': err(doAction('proj', {pid: P0.id, k: v})); focusBuilding(null); break;
+    case 'ship': err(doAction('ships', {pid: P0.id, k: v, n: +b.dataset.n})); focusBuilding('cha'); break;
     case 'research': err(doAction('research', {k: v})); break;
     case 'cmp': { const c = UI.comp; c[v] = b.dataset.d === 'all' ? P0.ships[v] : clamp((c[v] || 0) + +b.dataset.d, 0, P0.ships[v] || 0); break; }
     case 'mission': startTarget(v); break;
@@ -409,6 +410,8 @@ function act(b) {
   }
   renderAll();
 }
+// cliquer sur la fiche d'un bâtiment (hors bouton) ramène la caméra dessus
+document.addEventListener('pointerdown', e => { if (e.button !== 0 || UI.view !== 'planet' || e.target.closest('[data-act]')) return; const r = e.target.closest('[data-b]'); if (r) focusBuilding(r.dataset.b); else if (e.target.closest('.proj, [data-p]')) focusBuilding(null); });
 document.addEventListener('pointerdown', e => { if (e.button !== 0) return; const b = e.target.closest('[data-act]'); if (b && !b.disabled && G()) { e.preventDefault(); act(b); } });
 document.addEventListener('click', e => { if (e.detail !== 0) return; const b = e.target.closest('[data-act]'); if (b && !b.disabled && G()) act(b); });
 addEventListener('keydown', e => {
@@ -416,7 +419,7 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if (UI.drawer) UI.drawer = null;
     else if (GX.target) { const from = GX.target.from; GX.target = null; goPlanet(from); return; }
-    else if (UI.view === 'planet' && F('me').joined) goMap(PV.pid);
+    else if (UI.view === 'planet' && F('me').joined) { goMap(); restoreCam(); }
     else GX.sel = null;
     renderAll();
   }

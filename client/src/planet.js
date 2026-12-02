@@ -286,13 +286,34 @@ function moveRovers(p, t) {
 const shipGeo = (() => { const g = new THREE.ConeGeometry(.12, .45, 4); g.rotateX(Math.PI / 2); return g; })();
 
 // ---------- scène ----------
+// caméra libre autour du globe (« trackball ») : aucune butée aux pôles, inertie douce
+class FreeOrbit {
+  constructor(cam, el) {
+    Object.assign(this, {cam, el, target: new THREE.Vector3(), minDistance: 1, maxDistance: 100, rotateSpeed: .5, zoomSpeed: .9, vx: 0, vy: 0, drag: null, zoomTo: null});
+    el.addEventListener('pointerdown', e => { if (e.button !== 0 && e.pointerType === 'mouse') return; this.drag = {x: e.clientX, y: e.clientY, id: e.pointerId}; this.vx = this.vy = 0; });
+    addEventListener('pointermove', e => { const d = this.drag; if (!d || d.id !== e.pointerId) return; const k = 2.6 / Math.max(300, el.clientHeight) * this.rotateSpeed / .5; this.vx = -(e.clientX - d.x) * k; this.vy = (e.clientY - d.y) * k; this.apply(this.vx, this.vy); d.x = e.clientX; d.y = e.clientY; });
+    addEventListener('pointerup', e => { if (this.drag && this.drag.id === e.pointerId) this.drag = null; });
+    el.addEventListener('wheel', e => { e.preventDefault(); const len = this.cam.position.distanceTo(this.target); this.zoomTo = clamp((this.zoomTo || len) * Math.exp(Math.sign(e.deltaY) * Math.min(.3, Math.abs(e.deltaY) * .0012 * this.zoomSpeed)), this.minDistance, this.maxDistance); }, {passive: false});
+  }
+  apply(ax, ay) {
+    const c = this.cam; c.updateMatrixWorld(); const up = new THREE.Vector3().setFromMatrixColumn(c.matrixWorld, 1).normalize(), right = new THREE.Vector3().setFromMatrixColumn(c.matrixWorld, 0).normalize();
+    const q = new THREE.Quaternion().setFromAxisAngle(up, ax).multiply(new THREE.Quaternion().setFromAxisAngle(right, ay));
+    c.position.sub(this.target).applyQuaternion(q).add(this.target); c.up.copy(up).applyQuaternion(q); c.lookAt(this.target);
+  }
+  update() {
+    if (!this.drag && (Math.abs(this.vx) > 1e-5 || Math.abs(this.vy) > 1e-5)) { this.apply(this.vx, this.vy); this.vx *= .9; this.vy *= .9; }
+    const off = this.cam.position.clone().sub(this.target); let len = off.length();
+    if (this.zoomTo != null) { len += (this.zoomTo - len) * .18; if (Math.abs(this.zoomTo - len) < .002) this.zoomTo = null; }
+    off.setLength(clamp(len, this.minDistance, this.maxDistance)); this.cam.position.copy(this.target).add(off); this.cam.lookAt(this.target);
+  }
+}
 export function initPlanet(canvas) {
   const renderer = new THREE.WebGLRenderer({canvas, antialias: true});
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   const scene = new THREE.Scene(); scene.background = new THREE.Color(0x020309);
   const cam = new THREE.PerspectiveCamera(42, 1, .1, 4000);
-  const ctl = new THREE.OrbitControls(cam, canvas);
-  Object.assign(ctl, {enableDamping: true, dampingFactor: .08, enablePan: false, minDistance: RP + 1.5, maxDistance: 40, rotateSpeed: .5, zoomSpeed: .9});
+  const ctl = new FreeOrbit(cam, canvas);
+  Object.assign(ctl, { minDistance: RP + 1.5, maxDistance: 40, rotateSpeed: .5, zoomSpeed: .9});
   const glow = glowTex();
   // ciel étoilé
   { const n = 3500, p = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const u = Math.random() * 2 - 1, t = Math.random() * 6.283, s = Math.sqrt(1 - u * u); p.set([Math.cos(t) * s * 1500, u * 1500, Math.sin(t) * s * 1500], i * 3); }
@@ -451,11 +472,15 @@ function buildLanded(p) {
 function buildSite(p, plan, keys) {
   const S = DECOM.site, r = rng(p.seed + 77);
   const put = (m, d, sink = 0, rot = r() * 6.283) => { const o = m.clone(true); placeAt(o, p, d, sink); o.rotateY(rot); R.colony.add(o); return o; };
+  // chantier : les engins sont répartis en couronne autour de la parcelle et repartent un à un à mesure que les travaux avancent
+  R.siteProps = [];
   if (S.crane) for (const k of keys) {
-    if (!(!p.b[k] || p.q.some(q => q.k === k))) continue; const d = plan.slots[k].d;
-    put(S.crane, offset(d, .09, -.04)); if (S.dozer) put(S.dozer, offset(d, -.08, .07));
-    if (S.cone) for (let i = 0; i < 4; i++) { const a = i / 4 * 6.283 + .4; put(S.cone, offset(d, Math.cos(a) * .1, Math.sin(a) * .1)); }
-    if (S.sign) put(S.sign, offset(d, 0, -.11), 0, 0);
+    if (!p.q.some(q => q.k === k) && p.b[k]) continue; const d = plan.slots[k].d, a0 = r() * 6.283;
+    const ring = (m, ang, rad, th, faceIn = true) => { if (!m) return; const q = offset(d, Math.cos(ang) * rad, Math.sin(ang) * rad); const o = put(m, q, 0, 0); if (faceIn) { const tgt = V3(d).multiplyScalar(surfR(p, d)), up = V3(q).normalize(); const fw = tgt.sub(o.position); fw.addScaledVector(up, -fw.dot(up)).normalize(); o.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(new THREE.Vector3(), fw.negate(), up)); } R.siteProps.push({o, k, th}); };
+    ring(S.crane, a0, .14, .96);
+    ring(S.dozer, a0 + 2.3, .13, .8);
+    ring(S.sign, a0 + 3.6, .12, .7);
+    if (S.cone) for (let i = 0; i < 6; i++) ring(S.cone, a0 + 1.1 + i * .75, .105 + (i % 2) * .012, .15 + i * .09, false);
   }
   if (S.pylon && plan.slots.cen && plan.slots.gov && p.b.cen) {
     const a = V3(plan.slots.cen.d), b = V3(plan.slots.gov.d), ang = a.angleTo(b), n = Math.max(1, Math.floor(ang / .07)), tops = [];
@@ -583,11 +608,18 @@ export function openPlanet(pid, emerge) {
 }
 // caméra : toujours en orbite autour du centre de la planète
 function frameColony(k = 1) {
-  R.ctl.target.set(0, 0, 0); R.cam.up.set(0, 1, 0); R.fly = null;
+  R.ctl.target.set(0, 0, 0); R.cam.up.set(0, 1, 0); R.fly = null; R.ctl.vx = R.ctl.vy = 0; R.ctl.zoomTo = null;
   const d = V3(siteOf(P(PV.pid))), {N} = tangent(siteOf(P(PV.pid)));
   R.cam.position.copy(d).multiplyScalar(13 * k).addScaledVector(V3(N), -2.5 * k); R.ctl.update();
 }
-function flyTo(dir, dist) { R.fly = {dir: dir.clone().normalize(), dist: dist || clamp(R.cam.position.length(), RP + 3, 17)}; }
+// recentre la caméra sur un bâtiment (ou sur la ville pour un projet, sur le chantier spatial pour un vaisseau)
+export function focusBuilding(k) {
+  if (!R || !PV.open) return; const p = P(PV.pid);
+  if (k === 'cha' && R.station) { flyTo(R.station.position.clone(), RP + 5); return; }
+  const b = k && R.blds.find(o => o.userData.k === k), dir = b ? b.position.clone() : V3(siteOf(p));
+  flyTo(dir, b ? RP + 3 : RP + 3.8);
+}
+function flyTo(dir, dist) { R.ctl.vx = R.ctl.vy = 0; R.ctl.zoomTo = null; R.fly = {dir: dir.clone().normalize(), dist: dist || clamp(R.cam.position.length(), RP + 3, 17)}; }
 export function planetView(mode) {
   if (!R || !PV.open) return null;
   if (mode === 'colony') { flyTo(V3(siteOf(P(PV.pid)))); return null; }
@@ -629,6 +661,7 @@ export function renderPlanet(dt) {
   R.amb.intensity = .22 + .3 * night;
   // apparition des bâtiments
   for (const b of R.blds) { const a = PV.emerge ? clamp(em * 3.2 - b.userData.idx * .4, 0, 1) : 1; b.visible = a > 0; const s0 = BS * (1 + Math.min(p.b[b.userData.k] || 1, 20) * .03); b.scale.set(s0, s0 * Math.max(.02, a), s0); }
+  for (const sp of R.siteProps || []) { const q = p.q.find(x => x.k === sp.k), prog = q ? clamp(1 - q.t / q.T, 0, 1) : 0; sp.o.visible = prog < sp.th; }
   for (const [kind, o, sp] of R.anim) { if (kind === 'spinZ') o.rotation.z = t * sp; else o.rotation.y = t * sp; }
   R.colony.traverse(o => { if (o.userData.blink) o.visible = Math.sin(t * 6) > 0; });
   for (const k in R.deps) { const D = R.deps[k], hv = PV.hover && PV.hover.k === 'dep' && PV.hover.s === +k; D.userData.beam.material.opacity = (hv ? .45 : .2) * clamp((R.cam.position.length() - RP - 1) / 8, .15, 1); const h = D.userData.halo; h.material.opacity = (hv ? .75 : .3) + .1 * Math.sin(t * 3); }

@@ -54,9 +54,20 @@ export function initGalaxy(canvas) {
   const renderer = new THREE.WebGLRenderer({canvas, antialias: true});
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   const scene = new THREE.Scene(); scene.background = new THREE.Color(0x020309);
-  const cam = new THREE.PerspectiveCamera(48, 1, .5, 9000); cam.position.set(0, 330, 640);
+  const cam = new THREE.PerspectiveCamera(50, 1, .05, 9000); cam.position.set(0, 330, 640);
   const ctl = new THREE.OrbitControls(cam, canvas);
-  Object.assign(ctl, {enableDamping: true, dampingFactor: .07, maxPolarAngle: 1.48, minDistance: 10, maxDistance: 1500, screenSpacePanning: false, rotateSpeed: .5, zoomSpeed: 1.1});
+  Object.assign(ctl, {enableDamping: true, dampingFactor: .07, minPolarAngle: .02, maxPolarAngle: Math.PI - .02, minDistance: 1.2, maxDistance: 1500, screenSpacePanning: false, rotateSpeed: .5, zoomSpeed: 1.1, enableZoom: false});
+  // zoom vers le curseur : on plonge dans la galaxie là où l'on regarde (vitesse proportionnelle à la distance)
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault(); if (!R) return;
+    const k = Math.exp(Math.sign(e.deltaY) * Math.min(.35, Math.abs(e.deltaY) * .0016 * ctl.zoomSpeed)), off = cam.position.clone().sub(ctl.target);
+    const d = clamp(off.length() * k, ctl.minDistance, ctl.maxDistance); if (Math.abs(d - off.length()) < 1e-4) return;
+    if (k < 1) { // rapprocher la cible du point visé sur le plan galactique (ou du système le plus proche du rayon)
+      const r = canvas.getBoundingClientRect(), m = new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), ray = new THREE.Raycaster(); ray.setFromCamera(m, cam);
+      const hit = new THREE.Vector3(); if (ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -ctl.target.y), hit) && hit.distanceTo(ctl.target) < off.length() * 4) { const t = 1 - d / off.length(); ctl.target.lerp(hit, t); }
+    }
+    R.focus = null; off.setLength(d); cam.position.copy(ctl.target).add(off);
+  }, {passive: false});
   const glow = radialTex([[0, 1], [.15, .7], [.4, .18], [1, 0]]);
   const soft = radialTex([[0, .9], [.3, .35], [1, 0]]);
   R = {renderer, scene, cam, ctl, glow, soft, ring: ringTex(), clouds: [cloudTex(7), cloudTex(91, 40, .16), cloudTex(1234, 22, .26)], detail: new Map(), fleets: new Map(), v: new THREE.Vector3(), focus: null, fx: [], mats: []};
@@ -293,6 +304,9 @@ export function pickAt(x, y) {
   return best;
 }
 export function objPos(o) { return o.k === 'z' ? Z(o.id) : o.k === 's' ? SY(o.id) : SY(P(o.id).sys); }
+// la vue de la carte est conservée quand on passe sur une planète puis qu'on revient
+export function saveCam() { if (R) R.saved = {p: R.cam.position.clone(), t: R.ctl.target.clone()}; }
+export function restoreCam() { if (R && R.saved) { R.focus = null; R.cam.position.copy(R.saved.p); R.ctl.target.copy(R.saved.t); R.ctl.update(); } }
 export function focusOn(o, dist) {
   const p = objPos(o); const off = R.cam.position.clone().sub(R.ctl.target);
   const d = dist || off.length(); off.setLength(d);
