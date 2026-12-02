@@ -157,6 +157,32 @@
         "maisons/moulin.glb",
         "maisons/puits.glb"
       ]
+    },
+    "site": {
+      "crane": {
+        "file": "chantier/grue.glb",
+        "size": 1.3
+      },
+      "dozer": {
+        "file": "chantier/bulldozer.glb",
+        "size": 0.3
+      },
+      "cone": {
+        "file": "chantier/cone.glb",
+        "size": 0.08
+      },
+      "sign": {
+        "file": "chantier/barriere.glb",
+        "size": 0.14
+      },
+      "pylon": {
+        "file": "chantier/pylone.glb",
+        "size": 0.6
+      },
+      "frame": {
+        "file": "chantier/structure.glb",
+        "size": 1.0
+      }
     }
   }
 }

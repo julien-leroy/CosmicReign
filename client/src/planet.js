@@ -158,7 +158,7 @@ function stationMesh(L, accent) {
 //   "pro": {"parts": [{"file": "pad.glb"}, {"file": "fusee.glb", "on": "top", "scale": .5}]}   assemblage
 //   options : size (taille), rotY (degrés). "deco": {flora: {type: [...]}, rocks: [...], rovers: [...]}
 // Tout modèle absent garde sa forme procédurale.
-const MODELS = {}, DECOM = {flora: {}, rocks: [], rovers: [], houses: {big: [], small: [], extra: []}};
+const MODELS = {}, DECOM = {flora: {}, rocks: [], rovers: [], houses: {big: [], small: [], extra: []}, site: {}};
 const MODEL_SIZE = {station: 2.6, depM: 1.1, depC: 1.1, son: .35, col: .75, chs: .4, fre: .55, cro: .75, cui: 1};
 const SHIPK = new Set(['son', 'col', 'chs', 'fre', 'cro', 'cui']);
 function normalize(o, size) {
@@ -206,6 +206,7 @@ export async function loadModels() {
     const many = (arr, size) => Promise.all((arr || []).map(f => loadFile(f).then(o => o && normalize(o, size)))).then(l => l.filter(Boolean));
     for (const t in deco.flora || {}) DECOM.flora[t] = await many(deco.flora[t], .42);
     DECOM.rocks = await many(deco.rocks, .28); DECOM.rovers = await many(deco.rovers, .3);
+    if (deco.site) for (const k in deco.site) { const l = await many([deco.site[k].file], deco.site[k].size); if (l[0]) DECOM.site[k] = l[0]; }
     if (deco.houses) for (const k of ['big', 'small', 'extra']) DECOM.houses[k] = await many(deco.houses[k], k === 'small' ? .16 : .22);
   }
   if (R) { R.sig = null; R.decoFor = null; } // reconstruit la colonie et le décor
@@ -380,17 +381,60 @@ function burst(k, idx) {
 }
 
 // reconstruit la colonie quand elle change
-function sig(p) { return [p.owner, p.type, JSON.stringify(p.b), p.q.map(q => q.k).join(), Math.round(p.rsv.M / p.res0.M * 10), Math.round(p.rsv.C / Math.max(1, p.res0.C) * 10), p.vit < 12, Math.round(p.pop)].join('|'); }
+function sig(p) { return [p.owner, p.type, JSON.stringify(p.b), p.q.map(q => q.k).join(), Math.round(p.rsv.M / p.res0.M * 10), Math.round(p.rsv.C / Math.max(1, p.res0.C) * 10), p.vit < 12, Math.round(p.pop), st.G.fleets.filter(x => x.land && x.tid === p.id).map(x => x.id).join()].join('|'); }
+// filons cliquables (sur toutes les planètes : colonie ou expédition minière)
+function buildDeps(p, accent) {
+  // filons (cliquables) répartis sur tout le globe, avec une colonne de lumière pour les repérer depuis l'orbite
+  depSites(p).forEach((site, idx) => {
+    const k = site.k, left = p.rsv[k] / Math.max(1, p.res0[k]), s0 = (.45 + .55 * Math.sqrt(left)) * (.75 + site.rich * .3), g = new THREE.Group();
+    const ext = model(k === 'M' ? 'depM' : 'depC', accent);
+    if (ext) g.add(ext);
+    else if (k === 'M') for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(new THREE.DodecahedronGeometry(.18 + (i % 3) * .07), i % 2 ? mats().rock : mats().ore); m.position.set((i - 2.5) * .17, .08, ((i * 7) % 3 - 1) * .14); m.rotation.set(i, i * 2, 0); g.add(m); }
+    else for (let i = 0; i < 6; i++) { const m = cyl(0, .08, .35 + (i % 3) * .18, mats().crys, 6); m.position.x = (i - 2.5) * .12; m.position.z = ((i * 5) % 3 - 1) * .1; m.rotation.z = (i - 2.5) * .12; g.add(m); }
+    const col = k === 'M' ? '#ffd36a' : '#7fe7f2';
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({map: R.glow, color: col, transparent: true, opacity: .35, depthWrite: false, blending: THREE.AdditiveBlending})); halo.scale.set(1.6, 1.6, 1); halo.position.y = .3; g.add(halo); g.userData.halo = halo;
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(.05, .14, 3.2, 8, 1, true), new THREE.MeshBasicMaterial({color: col, transparent: true, opacity: .22, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide}));
+    beam.position.y = 1.6; g.add(beam); g.userData.beam = beam;
+    g.scale.setScalar(s0 * .9); const up = placeAt(g, p, site.d);
+    g.userData.hit = {k: 'dep', id: k, s: idx}; g.userData.up = up;
+    R.colony.add(g); R.hits.push(g); R.deps[idx] = g;
+  });
+}
+// flotte minière posée : ses vaisseaux au sol, près du premier filon
+function buildLanded(p) {
+  const fl = st.G.fleets.find(x => x.land && x.tid === p.id); if (!fl) return;
+  const site = depSites(p)[0], col = F(fl.owner).color; if (!site) return; let n = 0;
+  for (const k of SK) for (let i = 0; i < Math.min(fl.ships[k] || 0, 3); i++) {
+    const m = model(k, col) || new THREE.Mesh(shipGeo, new THREE.MeshLambertMaterial({color: col})); const a = n * 2.1;
+    placeAt(m, p, offset(site.d, Math.cos(a) * (.03 + n * .006), Math.sin(a) * (.03 + n * .006)), .02); m.rotateY(a); R.colony.add(m); n++;
+  }
+}
+// chantiers : grue, bulldozer, cônes et barrière autour des bâtiments en travaux ; pylônes depuis la centrale
+function buildSite(p, plan, keys) {
+  const S = DECOM.site, r = rng(p.seed + 77);
+  const put = (m, d, sink = 0, rot = r() * 6.283) => { const o = m.clone(true); placeAt(o, p, d, sink); o.rotateY(rot); R.colony.add(o); return o; };
+  if (S.crane) for (const k of keys) {
+    if (!(!p.b[k] || p.q.some(q => q.k === k))) continue; const d = plan.slots[k].d;
+    put(S.crane, offset(d, .045, -.02)); if (S.dozer) put(S.dozer, offset(d, -.04, .035));
+    if (S.cone) for (let i = 0; i < 4; i++) { const a = i / 4 * 6.283 + .4; put(S.cone, offset(d, Math.cos(a) * .05, Math.sin(a) * .05)); }
+    if (S.sign) put(S.sign, offset(d, 0, -.055), 0, 0);
+  }
+  if (S.pylon && plan.slots.cen && plan.slots.gov && p.b.cen) {
+    const a = V3(plan.slots.cen.d), b = V3(plan.slots.gov.d), ang = a.angleTo(b), n = Math.max(1, Math.floor(ang / .035)), tops = [];
+    for (let i = 1; i < n; i++) { const d = a.clone().lerp(b, i / n).normalize(), side = offset([d.x, d.y, d.z], .012, 0); put(S.pylon, side, 0, 0); tops.push(V3(side).multiplyScalar(surfR(p, side) + .57)); }
+    if (tops.length > 1) { const g = new THREE.BufferGeometry().setFromPoints(tops); R.colony.add(new THREE.Line(g, new THREE.LineBasicMaterial({color: '#2a2f3a'}))); }
+  }
+}
 function buildColony(p) {
   const {colony, orbit} = R, f = p.owner ? F(p.owner) : null, accent = f ? f.color : '#9aa3b5';
   for (const grp of [colony, orbit]) while (grp.children.length) grp.remove(grp.children[0]);
   R.hits = []; R.anim = []; R.blds = []; R.deps = {}; R.rovers = [];
-  if (!p.owner) return;
+  if (!p.owner) { buildDeps(p, accent); buildLanded(p); return; }
   const plan = cityPlan(p), keys = Object.keys(plan.slots).filter(k => (p.b[k] || 0) > 0 || p.q.some(q => q.k === k));
   keys.forEach((k, i) => {
-    const L = p.b[k] || 1, m = buildingMesh(k, L, accent), building = !p.b[k] || p.q.some(q => q.k === k);
+    const L = p.b[k] || 1, building = !p.b[k] || p.q.some(q => q.k === k), m = !p.b[k] && DECOM.site.frame ? Object.assign(DECOM.site.frame.clone(true), {userData: {anim: []}}) : buildingMesh(k, L, accent);
     const s = BS * (1 + Math.min(L, 20) * .03); m.scale.setScalar(s);
-    if (building) { const sc = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.6, 1.2), mats().scaf); sc.position.y = .8; m.add(sc); const bl = new THREE.Mesh(new THREE.SphereGeometry(.06, 6, 4), new THREE.MeshBasicMaterial({color: '#ffb347'})); bl.position.y = 1.65; bl.userData.blink = true; m.add(bl); }
+    if (building && !DECOM.site.crane) { const sc = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.6, 1.2), mats().scaf); sc.position.y = .8; m.add(sc); const bl = new THREE.Mesh(new THREE.SphereGeometry(.06, 6, 4), new THREE.MeshBasicMaterial({color: '#ffb347'})); bl.position.y = 1.65; bl.userData.blink = true; m.add(bl); }
     if (p.vit < 12) m.traverse(o => { if (o.material && o.material.color && !o.userData.win) { o.material = o.material.clone(); o.material.color.multiplyScalar(.45); } });
     const cell = plan.slots[k]; placeAt(m, p, cell.d);
     if (cell.platform) { const pf = new THREE.Mesh(new THREE.CylinderGeometry(1.1, .9, .25, 16), mats().dark); pf.position.y = -.1; m.add(pf); }
@@ -414,21 +458,7 @@ function buildColony(p) {
   // fosses de mine (épuisement), autour de la mine
   const mc = plan.slots.mine || plan.slots.gov, pits = mc ? Math.floor((1 - p.rsv.M / p.res0.M) * 12) : 0;
   for (let i = 0; i < pits; i++) { const d = new THREE.Mesh(new THREE.CircleGeometry(.18 + r() * .3, 18), mats().pit); d.rotation.x = -Math.PI / 2; const g = new THREE.Group(); g.add(d); const a = r() * 6.283, rr = .03 + r() * .05; placeAt(g, p, offset(mc.d, Math.cos(a) * rr, Math.sin(a) * rr), .02); colony.add(g); }
-  // filons (cliquables) répartis sur tout le globe, avec une colonne de lumière pour les repérer depuis l'orbite
-  depSites(p).forEach((site, idx) => {
-    const k = site.k, left = p.rsv[k] / Math.max(1, p.res0[k]), s0 = (.45 + .55 * Math.sqrt(left)) * (.75 + site.rich * .3), g = new THREE.Group();
-    const ext = model(k === 'M' ? 'depM' : 'depC', accent);
-    if (ext) g.add(ext);
-    else if (k === 'M') for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(new THREE.DodecahedronGeometry(.18 + (i % 3) * .07), i % 2 ? mats().rock : mats().ore); m.position.set((i - 2.5) * .17, .08, ((i * 7) % 3 - 1) * .14); m.rotation.set(i, i * 2, 0); g.add(m); }
-    else for (let i = 0; i < 6; i++) { const m = cyl(0, .08, .35 + (i % 3) * .18, mats().crys, 6); m.position.x = (i - 2.5) * .12; m.position.z = ((i * 5) % 3 - 1) * .1; m.rotation.z = (i - 2.5) * .12; g.add(m); }
-    const col = k === 'M' ? '#ffd36a' : '#7fe7f2';
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({map: R.glow, color: col, transparent: true, opacity: .35, depthWrite: false, blending: THREE.AdditiveBlending})); halo.scale.set(1.6, 1.6, 1); halo.position.y = .3; g.add(halo); g.userData.halo = halo;
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(.05, .14, 3.2, 8, 1, true), new THREE.MeshBasicMaterial({color: col, transparent: true, opacity: .22, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide}));
-    beam.position.y = 1.6; g.add(beam); g.userData.beam = beam;
-    g.scale.setScalar(s0 * .9); const up = placeAt(g, p, site.d);
-    g.userData.hit = {k: 'dep', id: k, s: idx}; g.userData.up = up;
-    colony.add(g); R.hits.push(g); R.deps[idx] = g;
-  });
+  buildDeps(p, accent); buildLanded(p); buildSite(p, plan, keys);
   buildRovers(p, plan, colony);
   // station orbitale
   if (p.b.cha) { const s = stationMesh(p.b.cha, accent); s.userData.hit = {k: 'b', id: 'cha'}; orbit.add(s); R.hits.push(s); R.station = s; } else R.station = null;

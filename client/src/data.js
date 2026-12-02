@@ -70,12 +70,12 @@ export const TECH = {
 };
 
 export const SHIP = {
-  son: {n: 'Sonde', d: 'Révèle les forces d’une zone ou d’une planète.', atk: 0, hp: 2, spd: 2.2, cost: {M: 50, E: 50, C: 20}, t: 60, up: 0, cha: 1, req: {pro: 1}},
-  col: {n: 'Vaisseau colonial', d: 'Fonde une colonie sur une planète libre.', atk: 0, hp: 30, spd: .7, cost: {M: 500, E: 500, C: 120}, t: 900, up: 0, cha: 1, req: {pro: 1}},
-  chs: {n: 'Chasseur', d: 'Léger et bon marché.', atk: 4, hp: 10, spd: 1.3, cost: {M: 120, E: 40}, t: 120, up: 1, cha: 1, req: {}},
-  fre: {n: 'Frégate', d: 'Polyvalente.', atk: 12, hp: 40, spd: 1.1, cost: {M: 400, E: 150, C: 60}, t: 300, up: 3, cha: 2, req: {arm: 1}},
-  cro: {n: 'Croiseur', d: 'Lourd, résistant.', atk: 35, hp: 130, spd: .9, cost: {M: 1200, E: 500, C: 250}, t: 800, up: 8, cha: 3, req: {arm: 3, bli: 2}},
-  cui: {n: 'Cuirassé', d: 'Brise les boucliers (dégâts ×3).', atk: 100, hp: 420, spd: .7, cost: {M: 3500, E: 1500, C: 900}, t: 2000, up: 20, cha: 4, req: {arm: 5, bli: 4}}
+  son: {n: 'Sonde', d: 'Révèle les forces d’une zone ou d’une planète.', cargo: 15, atk: 0, hp: 2, spd: 2.2, cost: {M: 50, E: 50, C: 20}, t: 60, up: 0, cha: 1, req: {pro: 1}},
+  col: {n: 'Vaisseau colonial', d: 'Fonde une colonie sur une planète libre.', cargo: 300, atk: 0, hp: 30, spd: .7, cost: {M: 500, E: 500, C: 120}, t: 900, up: 0, cha: 1, req: {pro: 1}},
+  chs: {n: 'Chasseur', d: 'Léger et bon marché.', cargo: 25, atk: 4, hp: 10, spd: 1.3, cost: {M: 120, E: 40}, t: 120, up: 1, cha: 1, req: {}},
+  fre: {n: 'Frégate', d: 'Polyvalente.', cargo: 120, atk: 12, hp: 40, spd: 1.1, cost: {M: 400, E: 150, C: 60}, t: 300, up: 3, cha: 2, req: {arm: 1}},
+  cro: {n: 'Croiseur', d: 'Lourd, résistant.', cargo: 350, atk: 35, hp: 130, spd: .9, cost: {M: 1200, E: 500, C: 250}, t: 800, up: 8, cha: 3, req: {arm: 3, bli: 2}},
+  cui: {n: 'Cuirassé', d: 'Brise les boucliers (dégâts ×3).', cargo: 900, atk: 100, hp: 420, spd: .7, cost: {M: 3500, E: 1500, C: 900}, t: 2000, up: 20, cha: 4, req: {arm: 5, bli: 4}}
 };
 export const SK = Object.keys(SHIP);
 export const MIL = ['chs', 'fre', 'cro', 'cui'];

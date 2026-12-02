@@ -84,7 +84,8 @@ export const vitGrow = p => p.vit >= 50 ? 1 : Math.max(0, p.vit / 50);
 // gisements visibles à la surface : placés selon la géologie (voir terrain.js)
 export function depSites(p) { return depositSites(p, p.res0 ? p.res0.C : 0); }
 export function stamMax(p) { return Math.round(Math.min(120, 30 + 8 * p.pop)); }
-export function stamNow(p) { const now = Date.now(); const m = stamMax(p); if (p.stam == null) { p.stam = m; p.stamAt = now; } return Math.min(m, p.stam + (now - (p.stamAt || now)) / 4000); }
+export function stamNow(p) { const now = Date.now(); const m = stamMax(p); if (p.stam == null) { p.stam = m; p.stamAt = now; } return Math.min(m, p.stam + (now - (p.stamAt || now)) / STAM_MS); }
+export const STAM_MS = 1500; // un coup de pioche récupéré toutes les 1,5 s
 
 export function planetRates(p) {
   const f = F(p.owner), Lv = k => p.b[k] || 0, ty = PT[p.type], star = STARS[SY(p.sys).star];

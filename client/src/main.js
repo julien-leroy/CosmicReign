@@ -135,4 +135,4 @@ async function boot() {
 }
 boot();
 window.__CR = {st, step};
-import("./planet.js").then(m => { window.__CR.openPlanet = m.openPlanet; });
+import("./planet.js").then(m => { window.__CR.openPlanet = m.openPlanet; }); import("./sim.js").then(m => { window.__CR.dispatch = m.dispatch; });

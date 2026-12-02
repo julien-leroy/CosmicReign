@@ -2,7 +2,7 @@
 import {PT, BLD, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, STARS, CAP_MOVE} from './data.js';
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, addShips, setOwner, touchOwnership, planetRates, popMax, qSlots,
   bCost, bTime, bReq, projReq, techCap, techCost, techTime, shipCost, shipReq, canPay, pay, bioOk, range, colonyCap, spdM, atkM, hpM,
-  rnd, ri, pick, clamp, d3, esc, dur, log, bus, startEmpire, art, ecoCap, ecoLoad, vitGrow, stamNow, stamMax, depF, depSites} from './state.js';
+  rnd, ri, pick, clamp, d3, esc, dur, log, bus, startEmpire, art, ecoCap, ecoLoad, vitGrow, stamNow, stamMax, STAM_MS, depF, depSites} from './state.js';
 
 const G = () => st.G;
 export const fn = id => esc(F(id).name);
@@ -109,12 +109,66 @@ export function mineClick(f, p, k, si) {
   const s = stamNow(p); if (s < 1) return 'Vos équipes sont épuisées : elles reprennent des forces.';
   p.stam = s - 1; p.stamAt = now;
   const ty = PT[p.type], L = k === 'M' ? (p.b.mine || 0) : (p.b.raf || 0);
-  const base = k === 'M' ? (5 + 2 * L) * ty.rich.M : (1.5 + L) * ty.rich.C;
+  const base = k === 'M' ? (2 + .8 * L) * ty.rich.M : (.6 + .4 * L) * ty.rich.C; // moins par coup : il faut cliquer davantage
   const y = Math.max(k === 'M' ? 1 : 0, Math.round(base * richS * depF(p, k) * (.8 + Math.random() * .5)));
   if (p.rsv[k] <= 0) return 'Ce gisement est épuisé.';
   p.rsv[k] = Math.max(0, p.rsv[k] - y * 2); f.res[k] += y;
   p.vit = Math.max(0, p.vit - (k === 'M' ? .03 : .05));
   return y;
+}
+// ================= EXPÉDITIONS MINIÈRES =================
+// une flotte posée sur une planète libre remplit sa soute ; ce qu'elle trouve dépend de sa composition
+export const fleetCargo = ships => SK.reduce((a, k) => a + (ships[k] || 0) * (SHIP[k].cargo || 0), 0);
+const cargoUsed = fl => fl.cargo ? fl.cargo.M + fl.cargo.C + fl.cargo.S : 0;
+export const fleetStamMax = fl => Math.round(Math.min(80, 15 + 3 * shipCount(fl.ships)));
+export function fleetStam(fl) { const now = Date.now(), m = fleetStamMax(fl); if (fl.stam == null) { fl.stam = m; fl.stamAt = now; } return Math.min(m, fl.stam + (now - (fl.stamAt || now)) / STAM_MS); }
+// trouvailles : plus il y a de sondes (scanners), plus on repère de veines rares et d'objets anciens
+function rareRoll(fl, f, units, p) {
+  const scan = 1 + (fl.ships.son || 0) * .6, rich = PT[p.type].rich.C + .3;
+  fl.rareAcc = (fl.rareAcc || 0) + units;
+  while (fl.rareAcc >= 100) {
+    fl.rareAcc -= 100;
+    if (Math.random() < .04 * scan * rich) { const x = Math.round(rnd(25, 90) * (1 + (fl.ships.cro || 0) * .1 + (fl.ships.cui || 0) * .25)); fl.cargo.S += x; fl.finds = (fl.finds || 0) + 1; plog(fl.owner, `Veine rare repérée sur ${esc(p.name)} : échantillons pour ${x} points de science.`, 'gold'); }
+    if (Math.random() < .005 * scan) { const free = Object.keys(ARTS).filter(a => !f.arts.includes(a) && !(fl.arts || []).includes(a)); if (free.length) { const a = pick(free); (fl.arts = fl.arts || []).push(a); plog(fl.owner, `Votre flotte a déterré un objet ancien sur ${esc(p.name)} : ${ARTS[a].n}. Ramenez-le pour en profiter !`, 'art'); } }
+  }
+}
+function extract(fl, p, want, k) {
+  const room = fleetCargo(fl.ships) - cargoUsed(fl), y = Math.max(0, Math.min(want, room, p.rsv[k] / 2));
+  if (y <= 0) return 0; p.rsv[k] -= y * 2; fl.cargo[k] += y; return y;
+}
+function mineFleets(dt) {
+  if (!SIMF.ai) return; // le serveur fait foi (tirages aléatoires)
+  for (const fl of [...G().fleets]) {
+    if (!fl.land) continue;
+    const p = P(fl.tid), f = F(fl.owner), cap = fleetCargo(fl.ships), ty = PT[p.type];
+    if (p.owner) { plog(fl.owner, `${esc(p.name)} vient d'être colonisée : votre flotte minière décolle.`, 'war'); fl.land = false; sendHome(fl); continue; }
+    const rate = cap * .12 / H * dt, hasC = p.res0.C > 0;
+    const y = extract(fl, p, rate * (hasC ? .7 : 1) * ty.rich.M, 'M') + (hasC ? extract(fl, p, rate * .3 * ty.rich.C, 'C') : 0);
+    if (y > 0) rareRoll(fl, f, y, p);
+    if (cargoUsed(fl) >= cap - .5 || (p.rsv.M < 2 && p.rsv.C < 2)) { plog(fl.owner, `Soute pleine sur ${esc(p.name)} : la flotte rentre décharger.`, 'good'); fl.land = false; sendHome(fl); }
+  }
+}
+export function fleetMineClick(f, fl, k, si) {
+  if (!fl || fl.owner !== f.id || !fl.land) return 'Aucune flotte posée ici.';
+  const p = P(fl.tid), site = depSites(p)[si | 0]; if (site && site.k !== k) return 'Filon inconnu.';
+  const now = Date.now(); if (fl.lastClick && now - fl.lastClick < 110) return null; fl.lastClick = now;
+  const s = fleetStam(fl); if (s < 1) return 'Vos équipages sont épuisés : ils reprennent des forces.';
+  if (cargoUsed(fl) >= fleetCargo(fl.ships) - .5) return 'La soute est pleine : rentrez décharger.';
+  if (p.rsv[k] <= 0) return 'Ce gisement est épuisé.';
+  fl.stam = s - 1; fl.stamAt = now;
+  const ty = PT[p.type], base = (k === 'M' ? 2 * ty.rich.M : .7 * ty.rich.C) * (1 + Math.sqrt(fleetCargo(fl.ships)) / 25);
+  const y = Math.round(extract(fl, p, base * (site ? site.rich : 1) * (.8 + Math.random() * .5), k));
+  if (y > 0 && SIMF.ai) rareRoll(fl, f, y * 3, p);
+  return y;
+}
+export function recallFleet(f, fl) { if (!fl || fl.owner !== f.id || !fl.land) return 'Aucune flotte posée.'; fl.land = false; sendHome(fl); return null; }
+function unload(fl, f, p) {
+  if (!fl.cargo) return;
+  const c = fl.cargo, parts = [];
+  for (const k of ['M', 'C', 'S']) if (c[k] >= 1) { f.res[k] += Math.floor(c[k]); parts.push(`+${Math.floor(c[k])} ${({M: 'métal', C: 'cristaux', S: 'science'})[k]}`); }
+  for (const a of fl.arts || []) if (!f.arts.includes(a)) { f.arts.push(a); plog(f.id, `Artefact rapporté : ${ARTS[a].n}. ${ARTS[a].d}, pour tout votre empire.`, 'art'); }
+  if (parts.length) plog(f.id, `Cargaison déchargée sur ${esc(p.name)} : ${parts.join(', ')}.`, 'good');
+  fl.cargo = null; fl.arts = [];
 }
 export function capCost(f) { const n = f.capMoves || 0, o = {}; for (const r in CAP_MOVE) o[r] = Math.round(CAP_MOVE[r] * (1 + n * .5)); return o; }
 export const CAP_CD = 12 * H;
@@ -147,6 +201,8 @@ export function launch(f, fromPid, tk, tid, ships, mis) {
   for (const k of SK) if ((ships[k] || 0) > (p.ships[k] || 0)) return 'Vaisseaux insuffisants';
   if (!shipCount(ships)) return 'Flotte vide';
   if (mis !== 'move' && !inRange(f, fromPid, tk, tid)) return 'Hors de portée : améliorez la Propulsion';
+  if (mis === 'mine' && (tk !== 'p' || P(tid).owner)) return 'Une expédition minière se pose sur une planète libre.';
+  if (mis === 'mine' && !fleetCargo(ships)) return 'Aucune soute dans cette flotte.';
   for (const k of SK) p.ships[k] -= ships[k] || 0;
   const a = SY(p.sys), b = tgtPos(tk, tid), T = travelTime(f, fromPid, tk, tid, ships);
   const fl = {id: G().nid++, owner: f.id, ships: Object.assign(zero(), ships), home: fromPid, mis, tk, tid, sx: a.x, sy: a.y, sz: a.z, ex: b.x, ey: b.y, ez: b.z, t: 0, T};
@@ -160,7 +216,7 @@ function sendHome(fl) {
 }
 const removeFleet = fl => { const g = G(), i = g.fleets.indexOf(fl); if (i >= 0) g.fleets.splice(i, 1); };
 export function fleetPos(fl) { const k = clamp(fl.t / fl.T, 0, 1); return {x: fl.sx + (fl.ex - fl.sx) * k, y: fl.sy + (fl.ey - fl.sy) * k, z: fl.sz + (fl.ez - fl.sz) * k, k}; }
-function moveFleets(dt) { for (const fl of [...G().fleets]) { fl.t += dt; if (fl.t >= fl.T) { if (SIMF.ai) arrive(fl); else fl.t = fl.T; } } }
+function moveFleets(dt) { for (const fl of [...G().fleets]) { if (fl.land) continue; fl.t += dt; if (fl.t >= fl.T) { if (SIMF.ai) arrive(fl); else fl.t = fl.T; } } }
 
 // ================= COMBAT =================
 function kill(sh, dmg, hm) {
@@ -196,7 +252,7 @@ function arrive(fl) {
   const f = F(fl.owner), o = fl.owner;
   if (fl.mis === 'ret' || fl.mis === 'move') {
     const p = P(fl.tid);
-    if (p.owner === f.id) { addShips(p.ships, fl.ships); removeFleet(fl); }
+    if (p.owner === f.id) { unload(fl, f, p); addShips(p.ships, fl.ships); removeFleet(fl); }
     else sendHome(fl);
     return;
   }
@@ -213,6 +269,13 @@ function arrive(fl) {
     fl.ships.col--; setOwner(p, f.id); p.pop = .4; p.b = {hab: 1}; p.q = []; p.proj = {}; p.pq = null; p.yard = []; p.born = G().t;
     p.ships = Object.assign(zero(), fl.ships); removeFleet(fl);
     if (hum(o)) { log(`Nouvelle colonie fondée : ${esc(p.name)} !`, 'good', o); bus.emit('colony', p, o); }
+    return;
+  }
+  if (fl.mis === 'mine') {
+    const p = P(fl.tid);
+    if (p.owner) { plog(o, `${esc(p.name)} est occupée : impossible de s'y poser. Retour.`, 'war'); sendHome(fl); return; }
+    fl.land = true; fl.t = fl.T; fl.cargo = fl.cargo || {M: 0, C: 0, S: 0}; fl.stam = null;
+    plog(o, `Flotte posée sur ${esc(p.name)} : l'extraction commence (soute ${fleetCargo(fl.ships)}). Ouvrez la planète pour miner à la main.`, 'good');
     return;
   }
   if (fl.mis === 'pve') { pveFight(fl); return; }
@@ -460,7 +523,7 @@ function aiDiplo(f) {
 export const SIMF = {ai: true};
 export function step(dt) {
   const g = G(); g.t += dt;
-  econ(dt); moveFleets(dt);
+  econ(dt); moveFleets(dt); mineFleets(dt);
   for (const f of majors()) {
     if (!f.ai || !SIMF.ai) continue;
     f.aiT -= dt; if (f.aiT <= 0) { f.aiT = 25; aiThink(f); }
@@ -488,7 +551,7 @@ export function dispatch(fid, type, a = {}) {
   if (['build', 'cancel', 'proj', 'ships', 'mine', 'capmove'].includes(type) && (!pl || pl.owner !== fid)) return 'Cette planète ne vous appartient pas.';
   if ((type === 'build' && !BLD[a.k]) || (type === 'proj' && !PROJ[a.k]) || (type === 'research' && !TECH[a.k]) || (type === 'ships' && !SHIP[a.k])) return 'Élément inconnu';
   if (type === 'launch') {
-    if (!['col', 'atk', 'pve', 'scout', 'move'].includes(a.mis) || !['p', 'z'].includes(a.tk) || !(a.tk === 'z' ? Z(a.tid) : P(a.tid)) || !P(a.from)) return 'Ordre invalide';
+    if (!['col', 'atk', 'pve', 'scout', 'move', 'mine'].includes(a.mis) || !['p', 'z'].includes(a.tk) || !(a.tk === 'z' ? Z(a.tid) : P(a.tid)) || !P(a.from)) return 'Ordre invalide';
     const sh = {}; for (const k of SK) sh[k] = Math.max(0, Math.floor(+((a.ships || {})[k]) || 0)); a.ships = sh;
   }
   switch (type) {
@@ -499,6 +562,8 @@ export function dispatch(fid, type, a = {}) {
     case 'ships': return queueShips(f, pl, a.k, clamp(a.n | 0, 1, 50));
     case 'launch': { const r = launch(f, a.from, a.tk, a.tid, a.ships || {}, a.mis); return typeof r === 'string' ? r : null; }
     case 'mine': { const r = mineClick(f, pl, a.k === 'C' ? 'C' : 'M', a.s | 0); return typeof r === 'number' ? {y: r} : r; }
+    case 'fmine': { const r = fleetMineClick(f, G().fleets.find(x => x.id === +a.fl), a.k === 'C' ? 'C' : 'M', a.s | 0); return typeof r === 'number' ? {y: r} : r; }
+    case 'frecall': return recallFleet(f, G().fleets.find(x => x.id === +a.fl));
     case 'capmove': return moveCapital(f, a.pid);
     case 'dip': return DIPLO[a.v] ? DIPLO[a.v](fid, a.f) : 'Action inconnue';
     case 'offer': return answerOffer(fid, a.id, !!a.ok);

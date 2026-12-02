@@ -9,5 +9,11 @@
 | defense-3 | Gatling Gun Turret (Poly Pizza) | Zsky | à vérifier (CC-BY probable : créditer) |
 | cuirasse | SpaceShip #1 (Poly Pizza) | Danni Bittman | à vérifier (CC-BY probable : créditer) |
 | maisons/* | Fantasy Houses (Poly Pizza), découpé en pièces | burunduk | à vérifier (CC-BY probable : créditer) |
+| chantier/structure | Structure (converti depuis FBX) | Quaternius | CC0 |
+| chantier/grue | Crane (Poly Pizza) | Max Hancock | à vérifier |
+| chantier/bulldozer | Bulldozer (Poly Pizza) | Poly by Google | CC-BY probable : créditer |
+| chantier/cone | Cone (Poly Pizza) | J-Toastie | à vérifier |
+| chantier/barriere | Construction sign (Poly Pizza) | koen caspers | à vérifier |
+| chantier/pylone | Transmission Tower (Poly Pizza) | iPoly3D | à vérifier |
 
 Modèles retouchés : allégés (simplification du maillage), quantifiés, squelettes figés en pose de repos.

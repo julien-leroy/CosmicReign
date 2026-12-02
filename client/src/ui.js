@@ -4,7 +4,7 @@ import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates,
   techCap, techCost, techTime, shipCost, shipReq, canPay, range, colonyCap, bioOk, esc, fmt, dur, d3, clamp, bus, log, save, wipeSave,
   generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites} from './state.js';
 import {startBuild, cancelBuild, startProj, startResearch, queueShips, launch, travelTime, inRange, maxShield, zonePower, defPower, zoneMult,
-  rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, capCost, CAP_CD, dispatch, OFFER, score} from './sim.js';
+  rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, capCost, CAP_CD, dispatch, OFFER, score, fleetCargo, fleetStam, fleetStamMax} from './sim.js';
 import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt} from './galaxy.js';
 import {PV, openPlanet, closePlanet, planetView} from './planet.js';
 
@@ -81,7 +81,9 @@ function sideChoose() {
   }
   return h;
 }
-function missionName(m) { return {col: 'Colonisation', atk: 'Assaut', pve: 'Expédition PvE', scout: 'Reconnaissance', move: 'Transfert'}[m] || m; }
+function missionName(m) { return {col: 'Colonisation', atk: 'Assaut', pve: 'Expédition PvE', scout: 'Reconnaissance', move: 'Transfert', mine: 'Expédition minière'}[m] || m; }
+const landedAt = pid => G().fleets.find(fl => fl.owner === 'me' && fl.land && fl.tid === pid);
+const cargoOf = fl => fl.cargo ? fl.cargo.M + fl.cargo.C + fl.cargo.S : 0;
 function sideSystem(sid, hl) {
   const s = SY(sid), me = F('me'), T = GX.target;
   let h = `<div class="ph"><div><h2>${esc(s.name)}</h2><div class="sub"><span class="chip" style="--c:${STARS[s.star].c}">${STARS[s.star].n}</span>${s.owner ? fspan(s.owner) : '<span class="mut">Système libre</span>'}</div></div><button class="x" data-act="close" aria-label="Fermer">×</button></div>`;
@@ -118,6 +120,7 @@ function targetCheck(T, tk, tid) {
   if (m === 'move') return p.owner === 'me' && p.id !== T.from ? true : '—';
   if (m === 'scout') return p.owner !== 'me' ? true : '—';
   if (m === 'atk') return !p.owner || p.owner === 'me' ? '—' : !atWar('me', p.owner) ? 'Pas en guerre' : true;
+  if (m === 'mine') return p.owner ? 'Planète libre requise' : p.rsv.M + p.rsv.C < 10 ? 'Gisements épuisés' : true;
   return '—';
 }
 
@@ -134,6 +137,14 @@ function renderPlanetPanel() {
     if (p.owner && intel) h += `<div class="row"><span>Population (sonde)</span><b>${p.pop.toFixed(1)} M</b></div><div class="row"><span>Défense estimée</span><b>${Math.round(defPower(p))}</b></div>`;
     else if (p.owner) h += `<div class="hint">Envoyez une Sonde pour connaître sa population et ses défenses.</div>`;
     else h += `<div class="hint">${bioOk(me, p) ? 'Planète libre : un Vaisseau colonial peut s’y établir.' : `Trop hostile pour l’instant : Biologie ${ty.bio} requise.`}</div>`;
+    const fl = landedAt(p.id);
+    if (fl) {
+      const cap = fleetCargo(fl.ships), u = cargoOf(fl), sn = fleetStam(fl), sm = fleetStamMax(fl);
+      h += `<h3>Expédition minière</h3><div class="stats"><div data-tip="cargo"><small>Soute</small><b>${Math.floor(u)} / ${cap}</b>${bar(u / cap, '#ffd36a')}</div><div data-tip="rsv"><small>Gisements restants</small><b><span class="r M">${Math.round(p.rsv.M / p.res0.M * 100)} %</span> <span class="r C">${p.res0.C ? Math.round(p.rsv.C / p.res0.C * 100) + ' %' : '—'}</span></b></div></div>`;
+      h += `<div class="row"><span>Cargaison</span><span><span class="r M">${Math.floor(fl.cargo.M)}</span> <span class="r C">${Math.floor(fl.cargo.C)}</span> <span class="r S">${Math.floor(fl.cargo.S)}</span>${(fl.arts || []).length ? ` · ${fl.arts.length} artefact${fl.arts.length > 1 ? 's' : ''}` : ''}</span></div>`;
+      h += `<div class="row" data-tip="stam"><span>Extraction manuelle</span><b>${Math.floor(sn)} / ${sm} coups</b></div>${bar(sn / sm, '#ffd36a')}`;
+      h += `<div class="hint">Cliquez sur les filons pour remplir la soute plus vite. Les sondes de la flotte repèrent les veines rares et les objets anciens.</div><div class="acts"><button class="btn pri" data-act="frecall" data-v="${fl.id}">Rentrer décharger</button></div>`;
+    }
     setHTML(el, h); return;
   }
   const {r, wk, eff} = planetRates(p), pm = popMax(p);
@@ -190,7 +201,7 @@ function tabYard(p) {
   for (const k of SK) {
     const s = SHIP[k], req = shipReq(me, p, k), c = shipCost(me, p, k), c5 = {}; for (const r in c) c5[r] = c[r] * 5;
     h += `<div class="bld"><div class="fh"><b>${s.n}</b>${req ? `<span class="mut sm">${esc(req)}</span>` : `<span><button class="btn sm" data-act="ship" data-v="${k}" data-n="1" ${canPay(me, c) ? '' : 'disabled'}>+1</button> <button class="btn sm" data-act="ship" data-v="${k}" data-n="5" ${canPay(me, c5) ? '' : 'disabled'}>+5</button></span>`}</div>
-      <small>${s.d}${s.atk ? ` · attaque ${s.atk} · coque ${s.hp}` : ''}${s.up ? ` · entretien ${s.up * 2} E/h` : ''}</small><small>${costHTML(me, c)} · ${rt(s.t)}</small></div>`;
+      <small>${s.d}${s.atk ? ` · attaque ${s.atk} · coque ${s.hp}` : ''}${s.up ? ` · entretien ${s.up * 2} E/h` : ''} · soute ${s.cargo}</small><small>${costHTML(me, c)} · ${rt(s.t)}</small></div>`;
   }
   return h;
 }
@@ -201,8 +212,9 @@ function tabFleet(p) {
   h += SK.filter(k => p.ships[k]).map(k => `<div class="cmp"><span>${SHIP[k].n}</span><button class="btn" data-act="cmp" data-v="${k}" data-d="-1" aria-label="Moins">−</button><b>${c[k]}/${p.ships[k]}</b><button class="btn" data-act="cmp" data-v="${k}" data-d="1" aria-label="Plus">+</button><button class="btn sm" data-act="cmp" data-v="${k}" data-d="all">tout</button></div>`).join('');
   const n = shipCount(c), mil = MIL.some(k => c[k] > 0);
   h += `<div class="row"><span>Puissance de la sélection</span><b>${Math.round(milPow(c) * atkM(me) * hpM(me))}</b></div>`;
+  h += `<div class="row" data-tip="cargo"><span>Soute de la sélection</span><b>${fleetCargo(c)}${c.son ? ` · ${c.son} scanner${c.son > 1 ? 's' : ''}` : ''}</b></div>`;
   h += `<div class="row"><span>Portée</span><b>${me.tech.pro ? Math.round(range(me)) + ' al' : 'Propulsion 1 requise'}</b></div>`;
-  const M = [['col', 'Coloniser', p.ships.col > 0], ['pve', 'Expédition PvE', mil], ['atk', 'Attaquer une planète', mil], ['scout', 'Sonder', p.ships.son > 0], ['move', 'Transférer', n > 0]];
+  const M = [['col', 'Coloniser', p.ships.col > 0], ['pve', 'Expédition PvE', mil], ['atk', 'Attaquer une planète', mil], ['scout', 'Sonder', p.ships.son > 0], ['mine', 'Expédition minière', fleetCargo(c) > 0], ['move', 'Transférer', n > 0]];
   h += `${!mil && !c.col && !c.son ? '<p class="mut sm">Sélectionnez des vaisseaux de combat pour les expéditions et assauts.</p>' : ''}<div class="acts">${M.map(([m, l, ok]) => `<button class="btn ${m === 'col' && ok ? 'pri' : ''}" data-act="mission" data-v="${m}" ${ok && (me.tech.pro || m === 'move') ? '' : 'disabled'}>${l}</button>`).join('')}</div>`;
   if (!me.tech.pro) h += `<div class="hint">Recherchez Propulsion 1 pour quitter cette planète.</div>`;
   return h;
@@ -264,11 +276,14 @@ function drDiplo() {
   return h;
 }
 function drFleets() {
-  const g = G(), mine = g.fleets.filter(f => f.owner === 'me'), threats = g.fleets.filter(f => f.owner !== 'me' && f.mis === 'atk' && f.tk === 'p' && P(f.tid).owner === 'me');
+  let g = G(), mine = g.fleets.filter(f => f.owner === 'me'), threats = g.fleets.filter(f => f.owner !== 'me' && f.mis === 'atk' && f.tk === 'p' && P(f.tid).owner === 'me');
   const tname = fl => fl.tk === 'z' ? Z(fl.tid).name : P(fl.tid).name;
   const row = (fl, c) => `<button data-act="locfl" data-v="${fl.id}"><span>${fl.owner === 'me' ? '' : `<span style="color:${F(fl.owner).color}">${esc(F(fl.owner).name)}</span> → `}${esc(missionName(fl.mis === 'ret' ? 'ret' : fl.mis)).replace('ret', 'Retour')} · ${esc(tname(fl))}<br><small>${SK.filter(k => fl.ships[k]).map(k => fl.ships[k] + ' ' + SHIP[k].n.toLowerCase()).join(', ')}</small></span><span style="text-align:right;color:${c}">${rt(fl.T - fl.t)}</span></button>`;
   let h = '';
   if (threats.length) h += `<h3 style="color:#ff9a9d">Menaces en approche</h3><div class="list">${threats.map(f => row(f, '#ff9a9d')).join('')}</div>`;
+  const landed = mine.filter(fl => fl.land);
+  if (landed.length) h += `<h3>Expéditions minières</h3><div class="list">${landed.map(fl => `<button data-act="open" data-v="${fl.tid}"><span>${esc(P(fl.tid).name)}<br><small>Soute ${Math.floor(cargoOf(fl))} / ${fleetCargo(fl.ships)}${fl.finds ? ` · ${fl.finds} trouvaille${fl.finds > 1 ? 's' : ''}` : ''}</small></span><span>${Math.round(cargoOf(fl) / fleetCargo(fl.ships) * 100)} %</span></button>`).join('')}</div>`;
+  mine = mine.filter(fl => !fl.land);
   h += `<h3>Vos flottes en vol</h3>` + (mine.length ? `<div class="list">${mine.map(f => row(f, 'inherit')).join('')}</div>` : `<div class="hint">Aucune flotte en vol.</div>`);
   h += `<h3>Garnisons</h3><div class="list">` + owned('me').filter(p => shipCount(p.ships)).map(p => `<button data-act="open" data-v="${p.id}"><span>${esc(p.name)}<br><small>${SK.filter(k => p.ships[k]).map(k => p.ships[k] + ' ' + SHIP[k].n.toLowerCase()).join(', ')}</small></span><span>${Math.round(milPow(p.ships))}</span></button>`).join('') + `</div>`;
   return h;
@@ -350,6 +365,7 @@ function aim(tk, tid) {
   const tn = tk === 'z' ? Z(tid).name : P(tid).name;
   let warn = '';
   if (T.mis === 'pve') { const z = Z(tid), mine = milPow(T.ships) * atkM(me) * hpM(me), zp = z.sc.me != null ? zonePower(z) : zonePower({guards: ZT[z.tier - 1].g, tier: z.tier}); warn = `<p>Votre puissance : <b>${Math.round(mine)}</b> · Gardiens ${z.sc.me != null ? '' : '(estimation) '}: <b>${Math.round(zp)}</b>${mine < zp * 1.2 ? ' — <span class="warnc">risqué</span>' : ''}</p>`; }
+  if (T.mis === 'mine') { const p = P(tid); warn = `<p>Soute : <b>${fleetCargo(T.ships)}</b> · sondes (trouvailles rares) : <b>${T.ships.son || 0}</b></p><p class="mut">Sur place, la flotte extrait seule et vous pouvez miner à la main dans la vue planète. Elle rentre décharger quand la soute est pleine.</p><p>Gisements restants : ${Math.round(p.rsv.M / p.res0.M * 100)} % métal${p.res0.C ? ` · ${Math.round(p.rsv.C / p.res0.C * 100)} % cristaux` : ''}</p>`; }
   if (T.mis === 'atk') { const p = P(tid); warn = `<p>Votre puissance : <b>${Math.round(milPow(T.ships) * atkM(me) * hpM(me))}</b>${me.intel[tid] ? ` · Défense observée : <b>${Math.round(defPower(p))}</b>` : ' · défenses inconnues'}</p>`; }
   modal({title: `${missionName(T.mis)} : ${tn}`, html: `<p>Départ de ${esc(P(T.from).name)} · ${SK.filter(k => T.ships[k]).map(k => T.ships[k] + ' ' + SHIP[k].n.toLowerCase()).join(', ')}</p><p>Durée du trajet : <b>${rt(eta)}</b></p>${warn}`,
     choices: [{l: 'Lancer la flotte', p: 1, fn: () => { const r = doAction('launch', {from: T.from, tk, tid, ships: T.ships, mis: T.mis}); if (typeof r === 'string') { toast(r); return; } log(`${missionName(T.mis)} : flotte en route vers ${esc(tn)}, arrivée dans ${rt(eta)}.`); GX.target = null; UI.comp = zero(); GX.sel = null; }}, {l: 'Annuler'}]});
@@ -385,6 +401,7 @@ function act(b) {
     case 'cview': GX.sel = {k: 's', id: P(+v).sys}; focusOn({k: 'p', id: +v}, 150); break;
     case 'settle': settle(+v); break;
     case 'pview': { const m = planetView(v); if (m) toast(m); break; }
+    case 'frecall': { const r = doAction('frecall', {fl: +v}); if (r) toast(r); else toast('La flotte décolle avec sa cargaison.'); break; }
     case 'capmove': { const r = doAction('capmove', {pid: P0.id}); if (r) toast(r); break; }
     case 'wipe': modal({title: 'Recommencer ?', text: 'Votre univers actuel sera définitivement effacé.', choices: [{l: 'Effacer et recommencer', fn: () => { wipeSave(); location.reload(); }}, {l: 'Annuler', p: 1}]}); break;
   }
@@ -430,7 +447,7 @@ bus.on('hover', (o, x, y) => {
 bus.on('phover', (h, x, y) => {
   const tip = $('#tip'); tip.classList.remove('wide'); if (!h || h.k === 'planet') { tip.style.display = 'none'; return; }
   const p = P(PV.pid);
-  if (h.k === 'dep') { const mine = p.owner === 'me', k = h.id, site = depSites(p)[h.s] || {rich: 1}; tip.innerHTML = `<b>${k === 'M' ? 'Filon de métal' : 'Gisement de cristaux'}</b> · richesse ×${site.rich}<br><span class="mut">Réserves de la planète : ${Math.round(p.rsv[k] / p.res0[k] * 100)} %</span><br>${mine ? `Cliquez pour extraire à la main (${Math.floor(stamNow(p))} coups disponibles).<br><span class="mut">Chaque coup vide le gisement et abîme un peu l’écosystème.</span>` : '<span class="mut">Gisement d’une planète qui ne vous appartient pas.</span>'}`; }
+  if (h.k === 'dep') { const mine = p.owner === 'me', k = h.id, site = depSites(p)[h.s] || {rich: 1}; tip.innerHTML = `<b>${k === 'M' ? 'Filon de métal' : 'Gisement de cristaux'}</b> · richesse ×${site.rich}<br><span class="mut">Réserves de la planète : ${Math.round(p.rsv[k] / p.res0[k] * 100)} %</span><br>${mine ? `Cliquez pour extraire à la main (${Math.floor(stamNow(p))} coups disponibles).<br><span class="mut">Chaque coup vide le gisement et abîme un peu l’écosystème.</span>` : landedAt(p.id) ? `Cliquez pour remplir la soute de votre flotte (${Math.floor(fleetStam(landedAt(p.id)))} coups).` : '<span class="mut">Posez une flotte minière ici pour l’exploiter.</span>'}`; }
   else tip.innerHTML = `<b>${BLD[h.id].n}</b> · niveau ${p.b[h.id] || 0}<br><span class="mut">${BLD[h.id].d}</span>${p.owner === 'me' ? '<br>Cliquez pour l’améliorer.' : ''}`;
   tip.style.display = 'block'; tip.style.left = (x + 16) + 'px'; tip.style.top = (y + 14) + 'px';
 });
@@ -438,7 +455,7 @@ bus.on('pclick', h => { if (h.k === 'b' && P(PV.pid).owner === 'me') { UI.ptab =
 bus.on('modal', m => modal(m));
 bus.on('toast', m => toast(m));
 bus.on('mined', () => renderAll());
-PV.onMine = (k, si) => doAction('mine', {pid: PV.pid, k, s: si});
+PV.onMine = (k, si) => { const p = P(PV.pid); if (p.owner === 'me') return doAction('mine', {pid: PV.pid, k, s: si}); const fl = landedAt(p.id); return fl ? doAction('fmine', {fl: fl.id, k, s: si}) : 'Posez une flotte avec une soute (Expédition minière) pour exploiter cette planète.'; };
 bus.on('fx', (x, y, z, c) => fxAt(x, y, z, c));
 bus.on('colony', p => toast(`Nouvelle colonie : ${p.name}`));
 bus.on('emerged', () => renderAll(true));
@@ -571,7 +588,8 @@ function tipHTML(key) {
   if (k === 'eco') { const L = ecoLoad(p), K = ecoCap(p); return `<b>Écosystème : ${Math.round(p.vit)} %</b><div class="tr"><span>Charge des habitants</span><b>${L.pop.toFixed(1)}</b></div><div class="tr"><span>Pollution industrielle</span><b>${L.ind.toFixed(1)}</b></div>${L.scar ? `<div class="tr"><span>Sous-sol éventré</span><b>${L.scar}</b></div>` : ''}<div class="tr"><span>Capacité de la planète</span><b>${K.toFixed(1)}</b></div><p>${L.tot > K ? '<span class="warnc">La charge dépasse la capacité : l’écosystème se dégrade.</span>' : '<span class="okc">La planète se régénère.</span>'}</p><p class="mut">Sous 40 % la production baisse, sous 30 % la population meurt, sous 12 % les bâtiments tombent en ruine. Remèdes : Station écologique, Recyclage industriel, Restauration de la biosphère, Terraformation, moins d’industrie lourde.</p>`; }
   if (k === 'rsv') return `<b>Gisements de ${esc(p.name)}</b><div class="tr"><span>Métal</span><b>${fmt(p.rsv.M)} / ${fmt(p.res0.M)}</b></div><div class="tr"><span>Cristaux</span><b>${fmt(p.rsv.C)} / ${fmt(p.res0.C)}</b></div><p class="mut">Les mines, les raffineries et l’extraction manuelle puisent dans ces réserves, qui ne se renouvellent pas. Sous 30 %, le rendement chute ; sous 10 %, le sous-sol éventré abîme l’écosystème. Il faudra coloniser ailleurs, voire déménager la capitale.</p>`;
   if (k === 'prod') return `<b>Production de ${esc(p.name)}</b><p>Par heure réelle, après main-d’œuvre (${Math.round(planetRates(p).eff * 100)} %), écosystème (${Math.round(vitProd(p) * 100)} %) et épuisement des gisements (métal ${Math.round(depF(p, 'M') * 100)} %, cristaux ${Math.round(depF(p, 'C') * 100)} %).</p>`;
-  if (k === 'stam') return `<b>Extraction manuelle</b><p>Cliquez sur les filons de métal (dorés) ou les gisements de cristaux (cyan) dans la vue de la planète pour mettre vos équipes au travail. Faites tourner le globe : d’autres filons, parfois bien plus riches, sont dispersés à sa surface.</p><p class="mut">${stamMax(p)} coups au maximum (plus avec la population), 1 coup récupéré toutes les 4 secondes. Chaque coup vide le gisement et abîme un peu l’écosystème.</p>`;
+  if (k === 'cargo') return `<b>Soute</b><p>Capacité de chargement de la flotte : Sonde 15, Chasseur 25, Frégate 120, Vaisseau colonial 300, Croiseur 350, Cuirassé 900.</p><p>Une Expédition minière se pose sur une planète libre, extrait seule et vous laisse miner à la main. Les Sondes repèrent les veines rares (science) et les objets anciens ; les gros vaisseaux ramènent de plus beaux échantillons.</p><p class="mut">La cargaison est créditée quand la flotte revient sur une de vos planètes.</p>`;
+  if (k === 'stam') return `<b>Extraction manuelle</b><p>Cliquez sur les filons de métal (dorés) ou les gisements de cristaux (cyan) dans la vue de la planète pour mettre vos équipes au travail. Faites tourner le globe : d’autres filons, parfois bien plus riches, sont dispersés à sa surface.</p><p class="mut">${stamMax(p)} coups au maximum (plus avec la population), 1 coup récupéré toutes les 1,5 seconde. Chaque coup vide le gisement et abîme un peu l’écosystème.</p>`;
   return '';
 }
 let tipEl = null;
