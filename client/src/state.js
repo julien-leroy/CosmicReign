@@ -1,5 +1,5 @@
 // ===== État du monde, formules, génération, sauvegarde =====
-import {PT, STARS, BLD, PROJ, TECH, SHIP, SK, ZT, ARTS, AIS, SYL1, SYL2, ROMAN, LOAD} from './data.js';
+import {PT, STARS, BLD, PROJ, TECH, SHIP, SK, ZT, ARTS, AIS, SYL1, SYL2, ROMAN, LOAD, GSIZES} from './data.js';
 import {depositSites, colonySite} from './terrain.js';
 
 export const st = {G: null};
@@ -155,16 +155,16 @@ export function newFaction(id, name, color, ai, doc) {
 }
 
 // ---------- génération de l'univers ----------
-export function generate(speed) {
-  const N = 260, sys = [], used = new Set();
+export function generate(speed, size = 'large') {
+  const GS = GSIZES[size] || GSIZES.large, K = GS.R / 430, N = GS.sys, sys = [], used = new Set();
   let tries = 0;
   while (sys.length < N && tries < 60000) {
     tries++;
-    const arm = ri(0, 3), r = Math.pow(Math.random(), .7) * 400 + 30;
-    const a = arm * Math.PI / 2 + r * .0105 + rnd(-.5, .5) * (1.35 - r / 520);
+    const arm = ri(0, 3), r = (Math.pow(Math.random(), .7) * 400 + 30) * K;
+    const a = arm * Math.PI / 2 + r / K * .0105 + rnd(-.5, .5) * (1.35 - r / K / 520);
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (sys.some(s => (s.x - x) ** 2 + (s.z - z) ** 2 < 26 * 26)) continue;
-    sys.push({id: sys.length, name: genName(used), x, y: rnd(-1, 1) * (r < 140 ? 34 : 24) * (1 - r / 560), z, r, star: +wpick(Object.fromEntries(STARS.map((s, i) => [i, s]))), planets: [], owner: null});
+    sys.push({id: sys.length, name: genName(used), x, y: rnd(-1, 1) * (r / K < 140 ? 34 : 24) * K * (1 - r / K / 560), z, r: r / K, star: +wpick(Object.fromEntries(STARS.map((s, i) => [i, s]))), planets: [], owner: null});
   }
   const planets = [];
   for (const s of sys) {
@@ -182,26 +182,26 @@ export function generate(speed) {
   // zones PvE : plus on va vers le cœur, plus elles sont dangereuses
   const zones = [];
   tries = 0;
-  while (zones.length < 40 && tries < 20000) {
+  while (zones.length < GS.zones && tries < 20000) {
     tries++;
-    const r = Math.sqrt(Math.random()) * 420 + 20, a = rnd(0, 6.283), x = Math.cos(a) * r, z = Math.sin(a) * r;
-    if (sys.some(s => (s.x - x) ** 2 + (s.z - z) ** 2 < 20 * 20) || zones.some(s => (s.x - x) ** 2 + (s.z - z) ** 2 < 45 * 45)) continue;
+    const r = Math.sqrt(Math.random()) * 420 + 20, a = rnd(0, 6.283), x = Math.cos(a) * r * K, z = Math.sin(a) * r * K;
+    if (sys.some(s => (s.x - x) ** 2 + (s.z - z) ** 2 < 20 * 20) || zones.some(s => (s.x - x) ** 2 + (s.z - z) ** 2 < (45 * K) ** 2)) continue;
     let tier = r > 320 ? (Math.random() < .75 ? 1 : 2) : r > 220 ? (Math.random() < .6 ? 2 : 3) : r > 120 ? (Math.random() < .55 ? 3 : 4) : (Math.random() < .5 ? 4 : 5);
     const zt = ZT[tier - 1];
     zones.push({id: zones.length, tier, name: zt.n, x, y: rnd(-6, 6), z, r, guards: {...zero(), ...zt.g}, cd: 0, sc: {}});
   }
-  const G = {v: 3, speed, t: 0, savedAt: Date.now(), systems: sys, planets, zones, fleets: [], factions: {}, log: [], nid: 1, ov: 0, dirty: true, joinT: 0, tut: 0, started: false};
+  const G = {v: 3, speed, size: GS === GSIZES.small ? 'small' : 'large', R: GS.R, maxH: GS.maxH, t: 0, savedAt: Date.now(), systems: sys, planets, zones, fleets: [], factions: {}, log: [], nid: 1, ov: 0, dirty: true, joinT: 0, tut: 0, started: false};
   st.G = G;
   // IA : capitales éloignées les unes des autres
-  const cand = sys.filter(s => s.r > 170 && s.r < 410);
+  const cand = sys.filter(s => s.r > 170 && s.r < 410), AIL = AIS.slice(0, GS.ais);
   const caps = [pick(cand)];
-  while (caps.length < AIS.length) {
+  while (caps.length < AIL.length) {
     let best = null, bd = -1;
     for (const c of cand) { if (caps.includes(c)) continue; const d = Math.min(...caps.map(k => Math.hypot(k.x - c.x, k.z - c.z))); if (d > bd) { bd = d; best = c; } }
     caps.push(best);
   }
   const docs = ['ind', 'sci', 'mil', 'exp', 'ind', 'mil', 'sci', 'exp'].sort(() => Math.random() - .5);
-  AIS.forEach((a, i) => {
+  AIL.forEach((a, i) => {
     const f = newFaction(a.id, a.name, a.color, true, docs[i]);
     f.st = Math.round(rnd(0, 4) * H); f.home = P(caps[i].planets[0]).id;
     G.factions[a.id] = f;
@@ -225,12 +225,12 @@ export function startEmpire(f, pid) {
 export function startOk(pid) {
   const G = st.G, p = P(pid); if (!p || p.owner || !['jar', 'ter', 'oce'].includes(p.type) || p.size < 3) return false;
   const s = SY(p.sys); if (s.owner || s.r <= 190) return false;
-  return G.systems.every(o => !o.owner || Math.hypot(o.x - s.x, o.z - s.z) > 75);
+  const md = 75 * Math.max(.5, (G.R || 430) / 430); return G.systems.every(o => !o.owner || Math.hypot(o.x - s.x, o.z - s.z) > md);
 }
 export function startCandidates() {
   const G = st.G, taken = G.systems.filter(s => s.owner);
   const ok = G.planets.filter(p => !p.owner && ['jar', 'ter', 'oce'].includes(p.type) && p.size >= 3 && !SY(p.sys).owner && SY(p.sys).r > 190
-    && taken.every(s => Math.hypot(s.x - SY(p.sys).x, s.z - SY(p.sys).z) > 75));
+    && taken.every(s => Math.hypot(s.x - SY(p.sys).x, s.z - SY(p.sys).z) > 75 * Math.max(.5, (G.R || 430) / 430)));
   const out = []; if (!ok.length) return out;
   out.push(pick(ok));
   while (out.length < 6) {

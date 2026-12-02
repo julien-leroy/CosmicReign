@@ -4,7 +4,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '
 const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(1) + ' M' : n >= 1e4 ? Math.round(n / 1e3) + ' k' : String(Math.round(n));
 const age = s => { const h = s / 3600; return h < 48 ? `${Math.max(1, Math.round(h))} h` : `${Math.round(h / 24)} j`; };
 const okColor = c => /^#[0-9a-f]{6}$/i.test(c) ? c : '#8d97b8';
-const SPEED = {1: 'Persistant', 3: 'Soutenu', 10: 'Découverte'};
+const SPEED = {1: 'Persistant', 3: 'Soutenu', 10: 'Découverte', 30: 'Éclair'};
+// petite galaxie : on propose la vitesse Éclair
+addEventListener('change', e => { if (e.target.name === 'size') { const v = e.target.value === 'small' ? '30' : '3'; const r = document.querySelector(`[name=speed][value="${v}"]`); if (r) r.checked = true; } });
 
 // ---------- galaxie animée du hero ----------
 {
@@ -44,7 +46,7 @@ async function loadUniverses() {
     $('#s-civ').textContent = list.reduce((a, u) => a + u.civs, 0);
     if (!list.length) { box.innerHTML = '<div class="empty">Aucun univers public pour l’instant. Créez le premier !</div>'; return; }
     box.innerHTML = list.map(u => `<article class="uni">
-      <div class="chips"><span class="chip" style="--c:#3ad1ff">×${u.speed} ${SPEED[u.speed] || ''}</span><span class="chip" style="--c:#8d97b8">depuis ${age(u.age / u.speed)}</span></div>
+      <div class="chips"><span class="chip" style="--c:#3ad1ff">×${u.speed} ${SPEED[u.speed] || ''}</span><span class="chip" style="--c:${u.size === 'small' ? '#ff9a5a' : '#b48cff'}">${u.size === 'small' ? `Petite galaxie · ${u.humans}/${u.maxH} joueurs` : 'Grande galaxie'}</span><span class="chip" style="--c:#8d97b8">depuis ${age(u.age / u.speed)}</span></div>
       <h3>${esc(u.name)}</h3>
       <div class="meta"><div><b>${u.humans}</b>joueur${u.humans > 1 ? 's' : ''}</div><div><b>${u.civs}</b>civilisations</div><div><b>${age(u.age)}</b>d’histoire</div></div>
       ${u.leader ? `<div class="leader"><span class="dot" style="--c:${okColor(u.leader.color)}"></span>En tête : <b>${esc(u.leader.name)}</b>${u.leader.human ? ` (${esc(u.leader.pseudo)})` : ''}</div>` : ''}
@@ -57,13 +59,13 @@ async function loadUniverses() {
 try { $('#cpseudo').value = localStorage.getItem('cr-pseudo') || ''; } catch (e) {}
 $('#cform').addEventListener('submit', async e => {
   e.preventDefault();
-  const name = $('#cname').value.trim(), speed = +document.querySelector('[name=speed]:checked').value, priv = document.querySelector('[name=vis]:checked').value === 'priv', creator = $('#cpseudo').value.trim();
+  const name = $('#cname').value.trim(), speed = +document.querySelector('[name=speed]:checked').value, size = document.querySelector('[name=size]:checked').value, priv = document.querySelector('[name=vis]:checked').value === 'priv', creator = $('#cpseudo').value.trim();
   $('#cerr').textContent = '';
   if (name.length < 3) { $('#cerr').textContent = 'Donnez un nom d’au moins 3 caractères.'; $('#cname').focus(); return; }
   if (creator) try { localStorage.setItem('cr-pseudo', creator); } catch (e) {}
   $('#cgo').disabled = true; $('#cgo').textContent = 'L’univers s’éveille…';
   try {
-    const r = await fetch('api/universes', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({name, speed, priv, creator})});
+    const r = await fetch('api/universes', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({name, speed, priv, creator, size})});
     const j = await r.json();
     if (!r.ok) throw new Error(j.err || 'Création impossible.');
     const url = new URL(`play.html?u=${encodeURIComponent(j.id)}`, location.href).href;

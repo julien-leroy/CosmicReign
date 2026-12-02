@@ -75,7 +75,7 @@ input[type=text]:focus{outline:2px solid var(--acc);outline-offset:1px}
 .opt b{display:block;font:600 15px "Chakra Petch",sans-serif}.opt small{color:var(--mute);font-size:12.5px;line-height:1.4;display:block}
 .opt input:checked+span{border-color:var(--acc);background:rgba(58,209,255,.1)}
 .opt input:focus-visible+span{outline:2px solid var(--acc)}
-.opts.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.opts.two{grid-template-columns:repeat(2,minmax(0,1fr))}.opts.four{grid-template-columns:repeat(4,minmax(0,1fr))}
 .form-foot{display:flex;gap:12px;align-items:center;margin-top:20px;flex-wrap:wrap}
 .err{color:#ff9a9d;font-size:14px}
 .done{background:rgba(58,209,255,.08);border:1px solid var(--acc);border-radius:14px;padding:18px;margin-top:16px}
@@ -149,11 +149,17 @@ footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
   <h2 style="font-size:32px;margin-bottom:18px">Créer un univers</h2>
   <label class="f" for="cname">Nom de l’univers</label>
   <input type="text" id="cname" maxlength="40" placeholder="Ex. Nébuleuse d’Orion" required>
+  <label class="f">Taille de la galaxie</label>
+  <div class="opts two" id="gsize">
+   <label class="opt"><input type="radio" name="size" value="large" checked><span><b>Grande galaxie</b><small>Monde persistant : 260 systèmes, 8 empires IA, joueurs illimités, sur plusieurs mois.</small></span></label>
+   <label class="opt"><input type="radio" name="size" value="small"><span><b>Petite galaxie</b><small>4 joueurs au maximum, 55 systèmes, 3 IA : on conquiert tout en une soirée.</small></span></label>
+  </div>
   <label class="f">Vitesse</label>
-  <div class="opts">
+  <div class="opts four">
    <label class="opt"><input type="radio" name="speed" value="1"><span><b>×1 Persistant</b><small>Un vrai monde permanent, sur des semaines.</small></span></label>
    <label class="opt"><input type="radio" name="speed" value="3" checked><span><b>×3 Soutenu</b><small>Une progression longue mais vivante.</small></span></label>
    <label class="opt"><input type="radio" name="speed" value="10"><span><b>×10 Découverte</b><small>Pour une partie entre amis sur quelques jours.</small></span></label>
+   <label class="opt"><input type="radio" name="speed" value="30"><span><b>×30 Éclair</b><small>Une soirée : idéal avec une petite galaxie.</small></span></label>
   </div>
   <label class="f">Visibilité</label>
   <div class="opts two">
@@ -171,7 +177,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
  </form>
  <div class="side">
   <h3 style="font-size:22px;margin-bottom:12px">Ce qui vous attend</h3>
-  <p>Chaque univers compte 260 systèmes stellaires, environ 850 planètes et 40 zones PvE. Huit empires IA y vivent déjà depuis quatre heures quand vous arrivez.</p>
+  <p>Une <b>grande galaxie</b> compte 260 systèmes stellaires, environ 850 planètes et 40 zones PvE ; huit empires IA y vivent déjà depuis quatre heures quand vous arrivez. Une <b>petite galaxie</b> (55 systèmes, 3 IA, 4 joueurs au maximum) se joue en une soirée à la vitesse Éclair.</p>
   <ul>
    <li>Vous choisissez votre monde natal parmi des planètes libres et accueillantes.</li>
    <li>Les nouveaux arrivants sont protégés pendant 36 heures d’univers.</li>

@@ -22,10 +22,10 @@ export function loadAll(db) {
   }
   return U.size;
 }
-export function create(db, {name, speed, priv, creator}) {
+export function create(db, {name, speed, priv, creator, size}) {
   const u = {id: id6(), name, speed, priv, creator, created: Date.now(), members: new Map(), last: Date.now()};
   const prev = st.G;
-  u.G = generate(speed); presim(); u.G.started = true; u.G.name = name;
+  u.G = generate(speed, size); presim(); u.G.started = true; u.G.name = name;
   st.G = prev;
   db.insertUniverse({id: u.id, name, speed, priv: priv ? 1 : 0, creator: creator || null, created: u.created, updated: u.created, state: JSON.stringify(u.G)});
   U.set(u.id, u); return u;
@@ -51,6 +51,7 @@ export function join(db, u, token, {pid, name, color, doc, pseudo}) {
     if (f && f.joined) return 'Vous faites déjà partie de cet univers.';
     const p = P(pid); if (!p || p.owner) return 'Ce monde vient d’être pris : choisissez-en un autre.';
     if (!startOk(pid) && !(f && f.exile && !p.owner)) return 'Ce monde n’est pas un point de départ valable (trop proche d’un empire ?).';
+    if (!f && G.maxH && majors().filter(x => x.human && x.joined).length >= G.maxH) return `Cette galaxie est complète (${G.maxH} joueurs au maximum).`;
     if (!f) {
       const fid = 'h_' + id6().toLowerCase();
       f = newFaction(fid, String(name || 'Civilisation').slice(0, 28), /^#[0-9a-f]{6}$/i.test(color) ? color : '#3ad1ff', false, ['ind', 'sci', 'mil', 'exp'].includes(doc) ? doc : 'ind');
@@ -68,7 +69,7 @@ export function act(u, token, type, a) {
 export function info(u) {
   return withG(u, () => {
     const civs = majors().filter(f => f.joined).map(f => ({name: f.name, color: f.color, human: !!f.human, pseudo: f.pseudo || null, score: score(f.id), planets: owned(f.id).length})).sort((a, b) => b.score - a.score);
-    return {id: u.id, name: u.name, speed: u.speed, priv: u.priv, created: u.created, age: Math.round(u.G.t), humans: [...u.members.values()].length, civs: civs.length, leader: civs[0] || null, top: civs.slice(0, 10)};
+    return {id: u.id, name: u.name, speed: u.speed, size: u.G.size || 'large', maxH: u.G.maxH || 0, priv: u.priv, created: u.created, age: Math.round(u.G.t), humans: [...u.members.values()].length, civs: civs.length, leader: civs[0] || null, top: civs.slice(0, 10)};
   });
 }
 export function list() { return [...U.values()].filter(u => !u.priv).map(info).sort((a, b) => b.humans - a.humans || b.created - a.created); }

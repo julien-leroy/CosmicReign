@@ -1,6 +1,6 @@
 import {planetLook, FEATS} from './terrain.js';
 // ===== Interface : barre du haut, panneaux, tiroirs, départ, tutoriel =====
-import {RES, RN, PT, STARS, BLD, BORDER, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, DOCS, SPEEDS, PCOLORS} from './data.js';
+import {RES, RN, PT, STARS, BLD, BORDER, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, DOCS, SPEEDS, PCOLORS, GSIZES} from './data.js';
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates, popMax, workers, habOf, qSlots, bCost, bTime, bReq, projReq,
   techCap, techCost, techTime, shipCost, shipReq, canPay, range, colonyCap, bioOk, esc, fmt, dur, d3, clamp, bus, log, save, wipeSave,
   generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites} from './state.js';
@@ -489,6 +489,7 @@ function renderSetup() {
   const u = UI.setup;
   $('#sw').innerHTML = PCOLORS.map(c => `<button style="--c:${c}" class="${u.color === c ? 'on' : ''}" data-c="${c}" aria-label="Couleur ${c}"></button>`).join('');
   $('#docs').innerHTML = Object.entries(DOCS).map(([k, d]) => `<button class="${u.doc === k ? 'on' : ''}" data-d="${k}"><b>${d.n}</b><span>${d.d}</span></button>`).join('');
+  $('#gsizes').innerHTML = Object.entries(GSIZES).map(([k, s]) => `<button class="${(u.size || 'large') === k ? 'on' : ''}" data-g="${k}"><b>${s.n} galaxie</b><span>${s.d}</span></button>`).join('');
   $('#speeds').innerHTML = SPEEDS.map(s => `<button class="${u.speed === s.v ? 'on' : ''}" data-s="${s.v}"><b>${s.n} · ×${s.v}</b><span>${s.d}</span></button>`).join('');
   document.documentElement.style.setProperty('--me', u.color);
 }
@@ -497,12 +498,13 @@ function bindSetup() {
   $('#sw').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) { UI.setup.color = b.dataset.c; renderSetup(); } });
   $('#docs').addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (b) { UI.setup.doc = b.dataset.d; renderSetup(); } });
   $('#speeds').addEventListener('click', e => { const b = e.target.closest('[data-s]'); if (b) { UI.setup.speed = +b.dataset.s; renderSetup(); } });
+  $('#gsizes').addEventListener('click', e => { const b = e.target.closest('[data-g]'); if (b) { UI.setup.size = b.dataset.g; UI.setup.speed = b.dataset.g === 'small' ? 30 : 3; renderSetup(); } });
 }
 export function initNetStart(meta, onSetup) {
   bindSetup();
-  $('#speeds').closest('.field').hidden = true; $('#pseudoField').hidden = false;
+  $('#speeds').closest('.field').hidden = true; $('#gsizes').closest('.field').hidden = true; $('#pseudoField').hidden = false;
   try { $('#pseudo').value = localStorage.getItem('cr-pseudo') || ''; } catch (e) {}
-  $('.tag').textContent = `Univers « ${meta.name} » · vitesse ×${meta.speed} · ${meta.humans} joueur${meta.humans > 1 ? 's' : ''} humain${meta.humans > 1 ? 's' : ''} · ${meta.priv ? 'privé' : 'public'}`;
+  $('.tag').textContent = `Univers « ${meta.name} » · ${meta.size === 'small' ? `petite galaxie (${meta.humans}/${meta.maxH} joueurs)` : 'grande galaxie'} · vitesse ×${meta.speed} · ${meta.humans} joueur${meta.humans > 1 ? 's' : ''} humain${meta.humans > 1 ? 's' : ''} · ${meta.priv ? 'privé' : 'public'}`;
   $('#go').textContent = 'Entrer dans cet univers';
   $('#go').addEventListener('click', () => {
     const pseudo = $('#pseudo').value.trim().slice(0, 20); if (!pseudo) { $('#pseudo').focus(); toast('Choisissez un pseudo pour le classement.'); return; }
@@ -520,7 +522,7 @@ export function initStart(hasSave, onResume) {
   $('#go').addEventListener('click', () => {
     $('#go').disabled = true; $('#go').textContent = 'L’univers s’éveille…';
     setTimeout(() => {
-      const g = generate(UI.setup.speed);
+      const g = generate(UI.setup.speed, UI.setup.size || 'large');
       g.factions.me = newFaction('me', ($('#fname').value.trim() || 'Union Céleste').slice(0, 28), UI.setup.color, false, UI.setup.doc);
       g.factions.me.joined = false;
       presim();

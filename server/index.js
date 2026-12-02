@@ -32,13 +32,14 @@ app.get('/api/health', (req, res) => res.json({ok: true, universes: Uni.count()}
 // --- univers partagés ---
 app.get('/api/universes', (req, res) => res.json(Uni.list()));
 app.post('/api/universes', json, (req, res) => {
-  const {name, speed, priv, creator} = req.body || {};
+  const {name, speed, priv, creator, size} = req.body || {};
   const n = String(name || '').trim().slice(0, 40);
   if (n.length < 3) return bad(res, 'Donnez un nom d’au moins 3 caractères.');
-  if (![1, 3, 10].includes(Number(speed))) return bad(res, 'Vitesse invalide.');
+  if (![1, 3, 10, 30].includes(Number(speed))) return bad(res, 'Vitesse invalide.');
+  if (size && !['small', 'large'].includes(size)) return bad(res, 'Taille invalide.');
   if (Uni.count() >= MAX_UNIVERSES) return bad(res, 'Ce serveur héberge déjà le nombre maximum d’univers.', 429);
   if (!limit('create:' + req.ip, 3, 3600e3)) return bad(res, 'Trop de créations récentes, réessayez plus tard.', 429);
-  const u = Uni.create(db, {name: n, speed: Number(speed), priv: !!priv, creator: String(creator || '').slice(0, 20) || null});
+  const u = Uni.create(db, {name: n, speed: Number(speed), size: size === 'small' ? 'small' : 'large', priv: !!priv, creator: String(creator || '').slice(0, 20) || null});
   res.json({id: u.id, info: Uni.info(u)});
 });
 app.get('/api/universes/:id', (req, res) => { const u = Uni.get(req.params.id); if (!u) return bad(res, 'Univers introuvable', 404); res.json(Uni.info(u)); });

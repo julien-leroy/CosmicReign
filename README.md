@@ -119,6 +119,16 @@ deploy/             service systemd et configuration nginx
 | POST | `/api/u/:id/act` | action `{token, type, a}` |
 | GET/POST | `/api/save/:code` | sauvegarde d'une partie solo |
 
+## Tailles de galaxie
+
+| | Grande | Petite |
+|---|---|---|
+| Usage | monde persistant, plusieurs mois | une soirée entre amis |
+| Systèmes / zones PvE | 260 / 40 | 55 / 10 |
+| Empires IA | 8 | 3 |
+| Joueurs humains | illimités | 4 au maximum |
+| Vitesse conseillée | ×1 ou ×3 | ×30 Éclair |
+
 ## Planètes procédurales et cohérentes
 
 Rien n'est stocké pour décrire une planète : tout découle de sa graine (`p.seed`) via `client/src/terrain.js`, partagé entre client et serveur.
@@ -127,7 +137,7 @@ Rien n'est stocké pour décrire une planète : tout découle de sa graine (`p.s
 - **Site de la colonie** : choisi sur la terre ferme, plat, de préférence sur le littoral d'un grand continent et sous un climat tempéré. Seule sa direction (`p.site`, 3 nombres) est enregistrée, à la prise de possession.
 - **Ville** : croissance depuis le site par Dijkstra (pente, altitude et éloignement de la côte coûtent cher). Les bâtiments occupent des parcelles et les maisons les cellules suivantes ; jamais en mer, sauf en plateformes offshore sur les mondes océaniques.
 - **Gisements** : placés selon la géologie (métal en montagne et sur les crêtes ; cristaux selon le type : latitudes glacées, bords de lave, bassins, canyons secs) et identiques pour le serveur, qui en calcule la richesse.
-- **Rendu** (`lowpoly.js`) : sphère géodésique lissée (~74 000 faces), couleurs par sommet, relief marqué. Le cœur de la ville est légèrement aplani ; les objets sont posés exactement sur la surface grâce à un index spatial. Seuls les nuages sont peints dans un Web Worker.
+- **Rendu** (`lowpoly.js` + shader de `planet.js`) : sphère géodésique lissée ; l'altitude, les grandes taches de biome et les crêtes sont interpolées puis seuillées dans le shader, ce qui donne des aplats de couleur nets façon *flat design* (nuages compris). Le cœur de la ville est légèrement aplani ; les objets sont posés exactement sur la surface grâce à un index spatial.
 - **Identité de chaque planète** (`planetLook`) : palette tirée de la graine (peu de biomes sur une même planète, des planètes très différentes entre elles, parfois des teintes exotiques) et curiosités : anneaux, aurores, cristaux géants, bioluminescence, lune géante, îles flottantes, pics titanesques. Elles s'affichent dans le panneau de la planète et au survol sur la carte.
 
 Pour changer l'aspect de toutes les planètes, il suffit de modifier `TER` dans `terrain.js` et d'incrémenter `TERRAIN_VERSION`.

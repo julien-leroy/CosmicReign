@@ -7,7 +7,7 @@ const CACHE = new Map();
 const sstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const mix = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 const hash = (x, y, z) => { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s); };
-export const DISP_OF = p => p.type === 'ast' ? 1.9 : p.type === 'gaz' ? 0 : 1.5;
+export const DISP_OF = p => p.type === 'ast' ? .95 : p.type === 'gaz' ? 0 : .8;
 
 // hauteur (au-dessus du rayon) dans une direction, avec le plateau de la ville
 export function reliefFn(p) {
@@ -24,30 +24,15 @@ export function reliefFn(p) {
   };
 }
 
-// couleur d'un point de la surface : [r, g, b] (0-1), liquide (0-1), lueur (0-1)
-function surfaceColor(p, g, L, x, y, z) {
-  const T = g.T, jit = .96 + hash(x, y, z) * .08;
-  if (T.gas) {
-    const turb = g.fbm(g.n1, x, y, z, 3, 1.6) * .5, band = .5 + .5 * Math.sin(y * 7 + turb * 5);
-    let c = mix(L.g1, L.g2, sstep(.2, .8, band)); c = mix(c, L.peak, sstep(.75, .95, .5 + .5 * Math.sin(y * 17 + turb * 9)) * .5);
-    return [c.map(v => v * jit), 0, 0];
-  }
-  const i = g.info(x, y, z), lat = Math.abs(i.lat);
-  if (!i.land) {
-    const k = sstep(-.45, 0, i.h - g.sea), c = mix(L.liqDeep, L.liq, k);
-    return [c, T.liq === 'glace' ? .4 : 1, T.liq === 'lave' ? .6 + k * .4 : 0];
-  }
-  const a = i.alt, variety = g.fbm(g.n3, x * .8 + 4, y * .8, z * .8, 2, 1) * .5 + .5;
-  let c = mix(L.g1, L.g2, sstep(.38, .62, variety)), glow = 0;
-  if (g.sea != null) c = mix(L.sand, c, sstep(.004, .07, a));                         // rivages
-  const ridge = g.n2(x * 3, y * 3, z * 3) * .08;
-  c = mix(c, L.rock, sstep(.28, .5, a + ridge));                                      // roche
-  c = mix(c, L.peak, sstep(.62, .82, a + ridge * .5));                                  // sommets, neige
-  if (['jar', 'ter', 'oce', 'des', 'tox'].includes(p.type)) c = mix(c, L.peak, sstep(1.3, 1.45, lat + variety * .1) * .9); // calottes
-  if (T.liq === 'lave') { const cr = Math.abs(g.n2(x * 6, y * 6, z * 6)); if (a < .35) { const k = 1 - sstep(.012, .035, cr); c = mix(c, L.glow, k); glow = k * .8; } }
-  return [c.map(v => v * jit), 0, glow];
+// champs de la surface (interpolés sur le maillage, puis seuillés dans le shader → aplats nets, style « flat design ») :
+// alt (altitude, négative sous le liquide), var (grandes taches de biome), rid (crêtes), liq (liquide), crack (fissures de lave)
+function surfaceFields(p, g, x, y, z) {
+  const T = g.T;
+  if (T.gas) { const turb = g.fbm(g.n1, x, y, z, 3, 1.6) * .5; return [0, .5 + .5 * Math.sin(y * 7 + turb * 5), .5 + .5 * Math.sin(y * 17 + turb * 9), 0, 0]; }
+  const i = g.info(x, y, z), variety = g.fbm(g.n3, x * .8 + 4, y * .8, z * .8, 2, 1) * .5 + .5, rid = g.n2(x * 3, y * 3, z * 3) * .08;
+  const crack = T.liq === 'lave' && i.land && i.alt < .35 ? 1 - Math.min(1, Math.abs(g.n2(x * 6, y * 6, z * 6)) / .035) : 0;
+  return [i.land ? i.alt : i.h - g.sea, variety, rid, i.land ? 0 : (T.liq === 'glace' ? .4 : 1), crack];
 }
-
 export function planetGeometry(THREE, p, RP) {
   const key = `${p.id}:${p.seed}:${p.type}:${(p.site || []).join()}:${!!p.owner}`;
   if (CACHE.has(key)) return CACHE.get(key);
@@ -58,16 +43,16 @@ export function planetGeometry(THREE, p, RP) {
     const x = src.getX(i), y = src.getY(i), z = src.getZ(i), k = Math.round(x * 4e4) * 1e10 + Math.round(y * 4e4) * 1e5 + Math.round(z * 4e4);
     let j = map.get(k); if (j === undefined) { j = dirs.length / 3; const l = Math.hypot(x, y, z); dirs.push(x / l, y / l, z / l); map.set(k, j); } idx[i] = j;
   }
-  const n = dirs.length / 3, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), liq = new Float32Array(n), glow = new Float32Array(n);
+  const n = dirs.length / 3, pos = new Float32Array(n * 3), fld = new Float32Array(n * 4), liq = new Float32Array(n);
   for (let v = 0; v < n; v++) {
     const x = dirs[v * 3], y = dirs[v * 3 + 1], z = dirs[v * 3 + 2], r = RP + rel(x, y, z);
     pos[v * 3] = x * r; pos[v * 3 + 1] = y * r; pos[v * 3 + 2] = z * r;
-    const [c, lq, gl] = surfaceColor(p, g, L, x, y, z);
-    col[v * 3] = c[0]; col[v * 3 + 1] = c[1]; col[v * 3 + 2] = c[2]; liq[v] = lq; glow[v] = gl;
+    const [al, va, ri, lq, cr] = surfaceFields(p, g, x, y, z);
+    fld[v * 4] = al; fld[v * 4 + 1] = va; fld[v * 4 + 2] = ri; fld[v * 4 + 3] = cr; liq[v] = lq;
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setIndex(new THREE.BufferAttribute(idx, 1));
-  geo.setAttribute('aCol', new THREE.BufferAttribute(col, 3)); geo.setAttribute('aLiq', new THREE.BufferAttribute(liq, 1)); geo.setAttribute('aGlow', new THREE.BufferAttribute(glow, 1));
+  geo.setAttribute('aFld', new THREE.BufferAttribute(fld, 4)); geo.setAttribute('aLiq', new THREE.BufferAttribute(liq, 1));
   geo.computeVertexNormals(); geo.computeBoundingSphere();
   // index spatial des triangles (par direction) pour poser les objets exactement sur la surface
   const GW = 128, GH = 64, grid = Array.from({length: GW * GH}, () => []), nt = idx.length / 3;

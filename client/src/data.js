@@ -7,7 +7,8 @@ export const RN = {M: 'Métal', E: 'Énergie', C: 'Cristaux', S: 'Science'};
 export const SPEEDS = [
   {v: 1, n: 'Persistant', d: 'Rythme d’un vrai monde permanent : on revient plusieurs fois par jour.'},
   {v: 3, n: 'Soutenu', d: 'Trois fois plus rapide, la progression reste longue.'},
-  {v: 10, n: 'Découverte', d: 'Pour découvrir le jeu en une soirée.'}
+  {v: 10, n: 'Découverte', d: 'Pour découvrir le jeu en quelques jours.'},
+  {v: 30, n: 'Éclair', d: 'Une soirée : on conquiert la galaxie et on s’affronte avant minuit.'}
 ];
 
 export const PT = {
@@ -129,3 +130,9 @@ export const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
 // Charge écologique de chaque bâtiment par niveau (pollution, prélèvements)
 export const LOAD = {mine: .6, raf: .6, cen: .45, ars: .3, cha: .3, pro: .2, def: .1, lab: .1, gov: .1, hab: 0, eco: 0};
 export const CAP_MOVE = {M: 1500, E: 1500, C: 600};
+
+// tailles de galaxie : grande = monde persistant pour beaucoup de joueurs (quelques mois) ; petite = 4 joueurs, une soirée
+export const GSIZES = {
+  large: {n: 'Grande', d: 'Monde persistant pour de nombreux joueurs, sur plusieurs mois.', sys: 260, R: 430, zones: 40, ais: 8, maxH: 0},
+  small: {n: 'Petite', d: 'Jusqu’à 4 joueurs, partie accélérée : tout se joue en une soirée.', sys: 55, R: 165, zones: 10, ais: 3, maxH: 4}
+};

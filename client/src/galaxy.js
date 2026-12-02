@@ -83,7 +83,8 @@ export function initGalaxy(canvas) {
       sp.scale.set(rnd(60, 120), rnd(18, 40), 1); sp.material.rotation = rnd(0, 3); scene.add(sp);
     }
   }
-  // --- le disque galactique ---
+  // --- le disque galactique (mis à l'échelle de la galaxie dans buildGalaxy) ---
+  const D = new THREE.Group(); scene.add(D); R.disc = D;
   {
     const pos = [], col = [], size = [], ph = [];
     const warm = new THREE.Color('#ffd7a0'), white = new THREE.Color('#e8eeff'), blue = new THREE.Color('#9ec2ff'), pink = new THREE.Color('#ff86c2'), dim = new THREE.Color('#6a74b8');
@@ -102,7 +103,7 @@ export function initGalaxy(canvas) {
       const r = Math.sqrt(Math.random()) * 540, a = rnd(0, 6.283);
       push(Math.cos(a) * r, gauss() * 12, Math.sin(a) * r, dim.clone().multiplyScalar(rnd(.25, .6)), rnd(2, 4.5));
     }
-    const m = twinkleMat(glow); R.mats.push(m); const pts = new THREE.Points(pointsGeo(pos, col, size, ph), m); pts.renderOrder = 0; scene.add(pts);
+    const m = twinkleMat(glow); R.mats.push(m); const pts = new THREE.Points(pointsGeo(pos, col, size, ph), m); pts.renderOrder = 0; D.add(pts);
   }
   // nébuleuses colorées le long des bras + couloirs de poussière sombres
   {
@@ -111,17 +112,17 @@ export function initGalaxy(canvas) {
       const arm = i % 4, r = rnd(60, 470), a = armAngle(arm, r) + rnd(-.1, .14);
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: R.clouds[i % 3], color: pal[(i * 7 + arm) % pal.length], transparent: true, opacity: rnd(.05, .15), depthWrite: false, blending: THREE.AdditiveBlending}));
       const k = rnd(35, 120); sp.scale.set(k, k * rnd(.55, .9), 1); sp.material.rotation = rnd(0, 6.28);
-      sp.position.set(Math.cos(a) * r, gauss() * 5, Math.sin(a) * r); sp.renderOrder = 1; scene.add(sp);
+      sp.position.set(Math.cos(a) * r, gauss() * 5, Math.sin(a) * r); sp.renderOrder = 1; D.add(sp);
     }
     for (let i = 0; i < 150; i++) {
       const arm = i % 4, r = rnd(70, 440), a = armAngle(arm, r) - rnd(.12, .22);
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: R.clouds[(i + 1) % 3], color: '#000000', transparent: true, opacity: rnd(.35, .6), depthWrite: false}));
       const k = rnd(30, 80); sp.scale.set(k, k * rnd(.4, .7), 1); sp.material.rotation = rnd(0, 6.28);
-      sp.position.set(Math.cos(a) * r, gauss() * 2, Math.sin(a) * r); sp.renderOrder = 2; scene.add(sp);
+      sp.position.set(Math.cos(a) * r, gauss() * 2, Math.sin(a) * r); sp.renderOrder = 2; D.add(sp);
     }
     for (const [s, o, c] of [[420, .32, '#ffb070'], [210, .55, '#ffcf99'], [80, .9, '#fff4e0']]) {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: glow, color: c, transparent: true, opacity: o, depthWrite: false, blending: THREE.AdditiveBlending}));
-      sp.scale.set(s, s, 1); sp.renderOrder = 3; scene.add(sp);
+      sp.scale.set(s, s, 1); sp.renderOrder = 3; D.add(sp);
     }
   }
   R.world = new THREE.Group(); scene.add(R.world);
@@ -157,6 +158,7 @@ const pick2 = a => a[Math.floor(Math.random() * a.length)];
 
 export function buildGalaxy() {
   const G = st.G, W = R.world;
+  R.disc.scale.setScalar((G.R || 430) / 430);
   while (W.children.length) { const c = W.children.pop(); c.geometry && c.geometry.dispose(); }
   // systèmes : cœur brillant + halo coloré
   const pos = [], col = [], size = [], ph = [], hpos = [], hcol = [], hsize = [], hph = [];
@@ -209,9 +211,9 @@ function refreshOwnership() {
 function buildTerritory() {
   const G = st.G, T = R.terr;
   while (T.children.length) { const c = T.children.pop(); c.geometry.dispose(); c.material.dispose(); }
-  const n = G.systems.length, pts = G.systems.map(s => [s.x, s.z]);
-  for (let k = 0; k < 64; k++) { const a = k / 64 * Math.PI * 2; pts.push([Math.cos(a) * 480, Math.sin(a) * 480]); }
-  const del = window.d3.Delaunay.from(pts), vor = del.voronoi([-560, -560, 560, 560]);
+  const n = G.systems.length, pts = G.systems.map(s => [s.x, s.z]), GK = (G.R || 430) / 430;
+  for (let k = 0; k < 64; k++) { const a = k / 64 * Math.PI * 2; pts.push([Math.cos(a) * 480 * GK, Math.sin(a) * 480 * GK]); }
+  const del = window.d3.Delaunay.from(pts), vor = del.voronoi([-560 * GK, -560 * GK, 560 * GK, 560 * GK]);
   const lines = {}, fills = {};
   for (let i = 0; i < n; i++) {
     const s = G.systems[i]; if (!s.owner) continue;

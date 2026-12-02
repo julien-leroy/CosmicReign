@@ -98,7 +98,7 @@ export function colonySite(p) {
     if (g.sea != null && g.T.liq !== 'lave') s += co ? 2.5 : -1;
     if (g.T.liq === 'lave') s += co ? -1.5 : 0;   // on évite le bord de la lave
     s += i.moist * .4;
-    if (g.sea != null) { let L = 0; for (let k = 0; k < 12; k++) { const a = k / 12 * 6.283, r = k % 2 ? .14 : .26; if (g.height(...offset(d, Math.cos(a) * r, Math.sin(a) * r)) > g.sea) L++; } s += L / 12 * 3; }  // préférer les grandes terres
+    if (g.sea != null) { let L = 0; for (let k = 0; k < 12; k++) { const a = k / 12 * 6.283, r = k % 2 ? .25 : .45; if (g.height(...offset(d, Math.cos(a) * r, Math.sin(a) * r)) > g.sea) L++; } s += L / 12 * 3; }  // préférer les grandes terres
     if (s > bs) { bs = s; best = d; }
   }
   return best || dirFromUV(.25, .3);
@@ -111,8 +111,8 @@ export function cityPlan(p) {
   const site = siteOf(p), key = gen(p).key + ':' + site.map(v => v.toFixed(4)).join(',');
   if (CITY.has(key)) return CITY.get(key);
   if (CITY.size > 20) CITY.delete(CITY.keys().next().value);
-  const g = gen(p), step = .018, R = 26, cells = new Map(), out = [];
-  const at = (i, j) => { const k = i + ',' + j; if (cells.has(k)) return cells.get(k); const d = offset(site, i * step, j * step), inf = g.info(...d); const c = {i, j, d, land: inf.land, alt: inf.alt, slope: 0, co: false}; if (c.land) { c.slope = slopeAt(g, d); c.co = coastal(g, d, .035); } cells.set(k, c); return c; };
+  const g = gen(p), step = .036, R = 20, cells = new Map(), out = [];
+  const at = (i, j) => { const k = i + ',' + j; if (cells.has(k)) return cells.get(k); const d = offset(site, i * step, j * step), inf = g.info(...d); const c = {i, j, d, land: inf.land, alt: inf.alt, slope: 0, co: false}; if (c.land) { c.slope = slopeAt(g, d); c.co = coastal(g, d, .07); } cells.set(k, c); return c; };
   // Dijkstra simple : coût = distance + pente + éloignement de la côte
   const open = [{c: at(0, 0), cost: 0}], seen = new Set(['0,0']);
   while (open.length && out.length < 700) {
@@ -151,7 +151,7 @@ export function depositSites(p, res0C) {
   const g = gen(p), T = g.T, cand = [];
   for (const d of fib()) {
     const i = g.info(...d); if (!i.land) continue;
-    const a = angle(d, site); if (a < .3) continue;
+    const a = angle(d, site); if (a < .5) continue;
     const sl = slopeAt(g, d), ri = g.n2(d[0] * 5, d[1] * 5, d[2] * 5);
     const metal = Math.max(0, i.alt) * 1.4 + sl * .5 + ri * .6;                 // reliefs, crêtes
     let crys;
@@ -170,7 +170,7 @@ export function depositSites(p, res0C) {
   // filons de départ près de la ville (pauvres mais accessibles)
   const near = k => {
     let best = null, bs = -1e9;
-    for (let r = .1; r <= .3; r += .05) for (let a = 0; a < 24; a++) {
+    for (let r = .32; r <= .55; r += .05) for (let a = 0; a < 24; a++) {
       const d = offset(site, Math.cos(a / 24 * 6.283) * r, Math.sin(a / 24 * 6.283) * r), i = g.info(...d); if (!i.land) continue;
       const s = (k === 'M' ? Math.max(0, i.alt) + slopeAt(g, d) * .3 : -Math.abs(i.alt - .05)) - r * .5 + (k === 'C' ? .001 * a : 0);
       if (s > bs) { bs = s; best = d; }
@@ -195,10 +195,10 @@ export function decoSites(p) {
   if (!g.T.gas) {
     let s = (p.seed * 2654435761) >>> 0 || 7; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
     const site = siteOf(p), plan = cityPlan(p), deps = depositSites(p, p.res0 ? p.res0.C : 0);
-    let cityR = .05; for (const c of plan.cells) cityR = Math.max(cityR, Math.acos(Math.min(1, dot(c.d, site))));
+    let cityR = .05; for (const c of plan.cells.slice(0, 260)) cityR = Math.max(cityR, Math.acos(Math.min(1, dot(c.d, site))));
     const lush = {jar: 1, ter: .8, oce: .7, tox: .6, vol: .45, gla: .35, des: .12, ast: 0}[p.type] ?? .3;
     for (const d0 of fib()) {
-      const d = offset(d0, (rnd() - .5) * .05, (rnd() - .5) * .05), inf = g.info(...d);
+      const d = offset(d0, (rnd() - .5) * .05, (rnd() - .5) * .05), inf = g.info(...d); if (rnd() > .5) continue;
       if (!inf.land || Math.acos(Math.min(1, dot(d, site))) < cityR + .03) continue;
       if (deps.some(q => dot(q.d, d) > .996)) continue;
       const sl = slopeAt(g, d), x = rnd();
@@ -210,7 +210,7 @@ export function decoSites(p) {
       if (flora.length > 260 && rocks.length > 120) break;
     }
   }
-  r = {flora: flora.slice(0, 260), rocks: rocks.slice(0, 120)};
+  r = {flora: flora.slice(0, 130), rocks: rocks.slice(0, 60)};
   if (DECO.size > 20) DECO.delete(DECO.keys().next().value);
   DECO.set(key, r); return r;
 }

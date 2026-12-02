@@ -138,7 +138,7 @@ p{margin:6px 0}.mut{color:var(--mute)}.sm{font-size:12px}.warnc{color:#ffb36a}.o
 .sw{display:flex;gap:8px;flex-wrap:wrap}
 .sw button{width:36px;height:36px;border-radius:9px;border:2px solid transparent;background:var(--c);cursor:pointer}
 .sw button.on{border-color:#fff;box-shadow:0 0 12px var(--c)}
-.opts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.opts.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.opts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.opts.three{grid-template-columns:repeat(3,minmax(0,1fr))}.opts.two{grid-template-columns:repeat(2,minmax(0,1fr))}
 .opts button{background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:10px;padding:10px;text-align:left;cursor:pointer;min-height:78px}
 .opts button b{display:block;font:600 14px "Chakra Petch",sans-serif;margin-bottom:3px}.opts button span{font-size:12px;color:var(--mute)}
 .opts button.on{border-color:var(--me);background:color-mix(in srgb,var(--me) 14%,transparent)}
@@ -187,7 +187,8 @@ p{margin:6px 0}.mut{color:var(--mute)}.sm{font-size:12px}.warnc{color:#ffb36a}.o
   <div class="field"><label for="fname">Nom de votre civilisation</label><input id="fname" maxlength="28" value="Union Céleste"></div>
   <div class="field"><label>Couleur</label><div class="sw" id="sw"></div></div>
   <div class="field"><label>Doctrine</label><div class="opts" id="docs"></div></div>
-  <div class="field"><label>Vitesse de l’univers</label><div class="opts three" id="speeds"></div></div>
+  <div class="field"><label>Taille de la galaxie</label><div class="opts two" id="gsizes"></div></div>
+  <div class="field"><label>Vitesse de l’univers</label><div class="opts" id="speeds"></div></div>
   <div class="acts" style="margin-top:18px">
    <button class="btn pri" id="go" style="min-height:44px;padding:10px 22px;font-size:15px">Entrer dans l’univers</button>
    <button class="btn" id="resume" style="min-height:44px" hidden>Reprendre mon univers</button>
