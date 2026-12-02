@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Guide du joueur : Cosmic Reign</title>
+<meta name="description" content="Tout pour bien démarrer dans Cosmic Reign : ressources, population et vivres, écologie, bâtiments, recherche, vaisseaux, zones dangereuses, diplomatie.">
+<link rel="canonical" href="https://cosmic-reign.julienfluenceur.online/guide.html">
+<meta name="theme-color" content="#070b1c">
+<meta property="og:type" content="article">
+<meta property="og:locale" content="fr_FR">
+<meta property="og:site_name" content="Cosmic Reign">
+<meta property="og:title" content="Guide du joueur : Cosmic Reign">
+<meta property="og:description" content="Ressources, population, écologie, bâtiments, recherche, vaisseaux, diplomatie : tout le jeu expliqué.">
+<meta property="og:url" content="https://cosmic-reign.julienfluenceur.online/guide.html">
+<meta property="og:image" content="https://cosmic-reign.julienfluenceur.online/assets/site/partage.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/src/site.css">
+</head>
+<body>
+<header class="nav"><div class="wrap">
+ <a class="logo" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="9" fill="#2f86c8"/><path d="M8.6 12.4c3 .6 4.4 3.4 7.4 3.4s3.8-2.6 7.6-2.2a9 9 0 0 1-15 6.8c-1.6-2.4-1.4-5.6 0-8z" fill="#5fae62"/><ellipse cx="16" cy="16" rx="15" ry="4.6" fill="none" stroke="#3ad1ff" stroke-width="1.8" transform="rotate(-18 16 16)"/></svg>Cosmic Reign</a>
+ <nav class="links" aria-label="Sections"><a href="./#mondes">Le jeu</a><a href="./#premiers-pas">Premiers pas</a><a href="./#univers">Univers</a><a href="./#classement">Classement</a><a href="guide.html" aria-current="page">Guide</a></nav>
+ <a class="btn sm pri" href="./#univers">Jouer</a>
+</div></header>
+
+<main>
+<div class="wrap g-head">
+ <h1>Guide du joueur</h1>
+ <p>Tout ce qu’il faut pour faire prospérer votre civilisation : comment elle vit, ce qui la nourrit, ce qui la tue, et comment partir à la conquête des étoiles.</p>
+</div>
+
+<div class="wrap g-body">
+ <nav class="toc" aria-label="Sommaire"><b>Sommaire</b><ol id="toc"></ol></nav>
+ <article>
+
+ <section class="g-sec" id="ecran">
+  <h2>L’écran de jeu</h2>
+  <p>Le jeu a deux vues. La <strong>carte galactique</strong> montre les systèmes, les empires, les flottes et les zones dangereuses ; la <strong>vue planète</strong> montre le globe en 3D, votre ville et ses habitants.</p>
+  <ul>
+   <li><strong>En haut</strong> : vos stocks de métal, d’énergie, de cristaux et de science, leur production par heure, votre population et vos colonies.</li>
+   <li><strong>À droite</strong> : le panneau de la planète ou du système sélectionné, avec ses bâtiments, projets, chantier et flottes.</li>
+   <li><strong>En bas à gauche</strong> : le journal des événements.</li>
+  </ul>
+  <p>Faites tourner les planètes et la galaxie en glissant, zoomez à la molette ou en pinçant. Un clic sur un bâtiment de la liste amène la caméra dessus. Survolez un chiffre pour obtenir son explication détaillée.</p>
+ </section>
+
+ <section class="g-sec" id="ressources">
+  <h2>Les ressources</h2>
+  <div class="cards4">
+   <div class="card"><b><span class="r"><i class="res-M"></i></span>Métal</b><p>La base de tout : bâtiments et coques. Mines, habitants et extraction à la main.</p></div>
+   <div class="card"><b><span class="r"><i class="res-E"></i></span>Énergie</b><p>Alimente les bâtiments et l’entretien des flottes. Centrales et habitants. Son type d’étoile compte.</p></div>
+   <div class="card"><b><span class="r"><i class="res-C"></i></span>Cristaux</b><p>La haute technologie. Raffinerie et filons de cristaux, plus rares.</p></div>
+   <div class="card"><b><span class="r"><i class="res-S"></i></span>Science</b><p>Paye la recherche. Centre de recherche, laboratoires et habitants.</p></div>
+  </div>
+  <p style="margin-top:18px">Chaque type de planète a ses richesses : un monde volcanique regorge de métal, une géante gazeuse d’énergie, un monde toxique de cristaux. Les ressources sont communes à tout votre empire.</p>
+  <div class="tip warn"><p><strong>Pénurie d’énergie.</strong> Si votre stock d’énergie est vide et que la production ne couvre pas l’entretien de vos flottes, les chantiers spatiaux s’arrêtent et les ouvriers se mettent en grève.</p></div>
+ </section>
+
+ <section class="g-sec" id="population">
+  <h2>Population, vivres et grèves</h2>
+  <p>Votre civilisation commence avec quelques familles. La population grandit doucement, tant que trois conditions sont réunies : la planète est <strong>saine</strong>, tout le monde <strong>mange à sa faim</strong> et l’<strong>énergie</strong> ne manque pas.</p>
+  <h3>Les vivres</h3>
+  <p>La biosphère sauvage nourrit l’essentiel de la population tant qu’elle est en bonne santé. Chaque niveau d’<strong>Habitations</strong> (logements et jardins hydroponiques) nourrit 1,1 M d’habitants de plus ; chaque niveau de <strong>Station écologique</strong>, 1,6 M. Le panneau de la planète affiche les vivres disponibles face à la population.</p>
+  <h3>La main-d’œuvre</h3>
+  <p>Chaque bâtiment demande des ouvriers. Si la population ne suffit pas, toute la planète produit moins : le pourcentage de main-d’œuvre l’indique.</p>
+  <h3>Quand ça tourne mal</h3>
+  <ul>
+   <li><strong>Grève</strong> : si les vivres ou l’énergie manquent, la moitié des ouvriers arrêtent le travail et la croissance s’arrête.</li>
+   <li><strong>Famine</strong> : si les vivres restent insuffisants, des habitants meurent jusqu’à ce que la population redescende au niveau des vivres.</li>
+   <li><strong>Dépérissement</strong> : sous 30 % d’écosystème, la population décline quoi qu’il arrive.</li>
+  </ul>
+  <figure><img src="assets/site/fondation.webp" alt="Les premiers habitants autour du feu de camp" width="1200" height="675" loading="lazy"><figcaption>La fondation : quelques familles autour d’un feu de camp. Les maisons poussent une à une à mesure que la population augmente.</figcaption></figure>
+ </section>
+
+ <section class="g-sec" id="ecologie">
+  <h2>Écologie et gisements</h2>
+  <p>Votre planète a une <strong>capacité écologique</strong>. La population et l’industrie (mines, raffineries, centrales…) exercent une charge sur elle. Tant que la charge reste sous la capacité, l’écosystème se régénère ; au-delà, il se dégrade.</p>
+  <ul>
+   <li>Sous 50 %, la croissance ralentit. Sous 40 %, la production baisse.</li>
+   <li>Sous 30 %, la population dépérit. Sous 12 %, les bâtiments se délabrent et perdent des niveaux.</li>
+   <li>La <strong>Station écologique</strong> augmente la capacité et soigne la biosphère.</li>
+  </ul>
+  <p>Les <strong>gisements</strong> de métal et de cristaux s’épuisent. Une planète au sous-sol vidé pèse encore plus lourd sur sa biosphère. Quand votre capitale est à bout, vous pouvez <strong>déménager le gouvernement</strong> vers une colonie en meilleure santé (onglet Empire), moyennant un coût qui augmente à chaque déménagement.</p>
+ </section>
+
+ <section class="g-sec" id="extraction">
+  <h2>L’extraction à la main</h2>
+  <p>Des filons de richesse variable sont répartis sur le globe. Cliquez dessus pour en extraire directement du métal ou des cristaux : c’est le moyen le plus rapide de lancer votre économie et votre premier vaisseau colonial.</p>
+  <ul>
+   <li>Chaque coup consomme un point d’endurance, qui se recharge toutes les 1,5 secondes.</li>
+   <li>Le niveau de vos Mines et de votre Raffinerie augmente le rendement de chaque coup.</li>
+   <li>Chaque coup abîme un peu l’écosystème : n’en abusez pas.</li>
+  </ul>
+  <div class="tip"><p>Les boutons <strong>Filon suivant</strong> et <strong>Cristaux suivants</strong> font tourner la planète jusqu’au prochain gisement.</p></div>
+ </section>
+
+ <section class="g-sec" id="batiments">
+  <h2>Les bâtiments</h2>
+  <p>Chaque planète a ses emplacements, dessinés par le terrain. Vous ne choisissez pas où bâtir, mais quoi et dans quel ordre. Une seule construction à la fois par planète, sauf avec le Bureau de planification. Le coût indiqué est celui du premier niveau ; il augmente à chaque niveau.</p>
+  <div class="tbl" id="t-bld"></div>
+  <figure><img src="assets/site/ville.webp" alt="Une ville développée avec sa place publique" width="1200" height="675" loading="lazy"><figcaption>Le feu de camp reste au cœur de la ville. Aux niveaux 1, 4 et 7 du Centre administratif, une nouvelle place, plus grande, vient l’agrandir.</figcaption></figure>
+ </section>
+
+ <section class="g-sec" id="projets">
+  <h2>Les grands projets</h2>
+  <p>Des chantiers uniques, un par planète, qui transforment durablement une colonie. Ils se débloquent avec le niveau de certains bâtiments.</p>
+  <div class="tbl" id="t-proj"></div>
+ </section>
+
+ <section class="g-sec" id="recherche">
+  <h2>La recherche</h2>
+  <p>Une seule recherche à la fois, pour tout l’empire. Chaque domaine est plafonné par le niveau du bâtiment qui lui correspond : pour monter la Propulsion au niveau 3, il faut un Laboratoire de propulsion de niveau 3.</p>
+  <div class="tbl" id="t-tech"></div>
+ </section>
+
+ <section class="g-sec" id="vaisseaux">
+  <h2>Les vaisseaux</h2>
+  <p>Ils se construisent au Chantier spatial. Chaque niveau du chantier débloque des coques plus lourdes et accélère la production. Les vaisseaux de guerre coûtent de l’énergie en entretien chaque heure.</p>
+  <div class="tbl" id="t-ship"></div>
+ </section>
+
+ <section class="g-sec" id="flottes">
+  <h2>Flottes et missions</h2>
+  <p>Depuis la carte galactique, sélectionnez une planète de départ, composez la flotte puis choisissez sa cible. La portée dépend de votre Propulsion.</p>
+  <ul>
+   <li><strong>Colonisation</strong> : un vaisseau colonial fonde une colonie sur une planète libre. Votre Biologie détermine quels mondes vous savez habiter, et votre Administration combien de colonies vous pouvez gérer.</li>
+   <li><strong>Reconnaissance</strong> : une sonde révèle les forces d’une zone ou les défenses d’une planète.</li>
+   <li><strong>Expédition minière</strong> : la flotte se pose et extrait seule, et vous pouvez miner à la main à ses côtés. Elle rapporte autant que sa soute peut contenir ; les sondes à bord repèrent les veines rares et les objets anciens.</li>
+   <li><strong>Expédition PvE</strong> : attaquer une zone dangereuse pour son butin.</li>
+   <li><strong>Assaut</strong> : attaquer la planète d’un autre empire, avec qui vous êtes en guerre.</li>
+   <li><strong>Transfert</strong> : déplacer des vaisseaux entre vos planètes.</li>
+  </ul>
+ </section>
+
+ <section class="g-sec" id="zones">
+  <h2>Zones dangereuses et artefacts</h2>
+  <p>La galaxie est plus dangereuse à mesure qu’on approche de son cœur. Chaque zone a ses gardiens et son butin ; les plus profondes peuvent rendre une technologie perdue ou un artefact. Envoyez une sonde avant d’attaquer : le panneau compare alors votre puissance à celle des gardiens.</p>
+  <div class="tbl" id="t-zone"></div>
+  <h3>Les artefacts</h3>
+  <p>Douze reliques, chacune avec un bonus permanent pour tout votre empire.</p>
+  <div class="tbl" id="t-art"></div>
+ </section>
+
+ <section class="g-sec" id="diplomatie">
+  <h2>Diplomatie</h2>
+  <p>Chaque empire, joueur ou IA, a une attitude envers vous, qui évolue avec vos actes.</p>
+  <ul>
+   <li><strong>Paix</strong> : l’état par défaut. Impossible d’attaquer sans déclarer la guerre.</li>
+   <li><strong>Guerre</strong> : les assauts deviennent possibles, dans les deux sens.</li>
+   <li><strong>Alliance</strong> : un pacte entre deux empires, qui se brise si l’un l’abandonne.</li>
+   <li><strong>Vassalité</strong> : un empire soumis verse un tribut sur sa production à son suzerain. Il peut être libéré, ou se rebeller.</li>
+   <li><strong>Cadeaux et exigences</strong> : améliorer une relation, ou réclamer un tribut à plus faible que soi.</li>
+  </ul>
+  <div class="tip"><p>Les nouveaux arrivants sont protégés pendant 36 heures d’univers : personne ne peut leur déclarer la guerre.</p></div>
+ </section>
+
+ <section class="g-sec" id="doctrines">
+  <h2>Doctrines</h2>
+  <p>Choisie à la fondation, la doctrine oriente toute votre civilisation.</p>
+  <div class="cards4" id="t-doc"></div>
+ </section>
+
+ <section class="g-sec" id="planetes">
+  <h2>Les types de planètes</h2>
+  <p>L’habitabilité fixe la population et les vivres qu’une planète peut porter. Les mondes hostiles demandent un niveau de Biologie pour être colonisés.</p>
+  <div class="tbl" id="t-pt"></div>
+ </section>
+
+ <section class="g-sec" id="conseils">
+  <h2>Conseils pour bien démarrer</h2>
+  <ol>
+   <li>Récoltez à la main dès la fondation : vos premiers bâtiments en dépendent.</li>
+   <li>Construisez une Mine et une Centrale, puis des Habitations pour loger et nourrir les nouveaux venus.</li>
+   <li>Gardez un œil sur la ligne Vivres : une famine coûte bien plus cher qu’une Station écologique.</li>
+   <li>Montez le Centre de recherche, puis le Laboratoire de propulsion : la Propulsion 1 ouvre l’espace.</li>
+   <li>Votre premier vaisseau colonial vers une planète proche double votre économie.</li>
+   <li>Envoyez une sonde avant toute attaque, et commencez par les zones les plus proches du bord.</li>
+  </ol>
+  <div class="ctas" style="margin-top:28px"><a class="btn pri" href="./#univers">Choisir un univers</a><a class="btn" href="play.html">Essayer en solo</a></div>
+ </section>
+ </article>
+</div>
+</main>
+
+<footer><div class="wrap"><span>Cosmic Reign, un jeu gratuit de stratégie spatiale.</span><nav aria-label="Pied de page"><a href="./">Accueil</a><a href="play.html">Solo</a><a href="https://github.com/julien-leroy/CosmicReign">Code source</a></nav></div></footer>
+
+<script type="module" src="/src/guide.js"></script>
+</body>
+</html>

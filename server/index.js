@@ -8,7 +8,7 @@ import {openDb} from './db.js';
 import * as Uni from './universes.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PORT = Number(process.env.PORT || 3000);
+const PORT = Number(process.env.PORT || 9500);
 const HOST = process.env.HOST || '0.0.0.0';
 const DB_PATH = process.env.DB_PATH || path.join(root, 'data', 'cosmicreign.sqlite');
 const MAX_UNIVERSES = Number(process.env.MAX_UNIVERSES || 30);
@@ -80,6 +80,7 @@ app.post('/api/save/:code', json, (req, res) => {
 
 app.use(express.static(DIST, {maxAge: '1h'}));
 app.get('/play', (req, res) => res.sendFile(path.join(DIST, 'play.html')));
+app.get('/guide', (req, res) => res.sendFile(path.join(DIST, 'guide.html')));
 app.get('*', (req, res) => res.sendFile(path.join(DIST, 'index.html')));
 
 // simulation continue (1 fois par seconde) et sauvegarde régulière

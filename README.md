@@ -1,5 +1,7 @@
 # Cosmic Reign
 
+**Jouer : https://cosmic-reign.julienfluenceur.online**
+
 Jeu de stratégie spatiale **persistant**, dans le navigateur. On fait émerger une civilisation sur une planète, on l'exploite (sans la tuer), on colonise les étoiles voisines, on affronte des zones PvE de plus en plus dangereuses et on négocie (ou pas) avec les autres empires, humains ou IA.
 
 - **Site** : présentation, univers publics actifs, création d'univers publics ou privés, classement des civilisations et des joueurs.
@@ -30,20 +32,20 @@ git clone https://github.com/julien-leroy/CosmicReign.git
 cd CosmicReign
 npm ci
 npm run build      # compile le site et le jeu dans dist/
-npm start          # http://localhost:3000
+npm start          # http://localhost:9500
 ```
 
 En développement (rechargement à chaud) :
 
 ```bash
-npm run dev        # serveur API sur :3000 + Vite sur http://localhost:5173
+npm run dev        # serveur API sur :9500 + Vite sur http://localhost:5173
 ```
 
 Variables d'environnement du serveur :
 
 | Variable | Défaut | Rôle |
 | --- | --- | --- |
-| `PORT` | `3000` | port HTTP |
+| `PORT` | `9500` | port HTTP |
 | `HOST` | `0.0.0.0` | interface d'écoute (`127.0.0.1` derrière nginx) |
 | `DB_PATH` | `data/cosmicreign.sqlite` | base SQLite (univers, joueurs, sauvegardes solo) |
 | `MAX_UNIVERSES` | `30` | nombre maximum d'univers sur le serveur |
@@ -61,18 +63,29 @@ sudo apt install -y nodejs build-essential python3
 git clone https://github.com/julien-leroy/CosmicReign.git
 cd CosmicReign
 npm ci
-npm run serve        # compile puis lance le serveur sur http://<ip-du-serveur>:3000
+npm run serve        # compile puis lance le serveur sur http://<ip-du-serveur>:9500
 ```
 
 `Ctrl+C` arrête le serveur ; les univers sont sauvegardés dans `data/cosmicreign.sqlite` et reprennent au prochain lancement. Pour qu'il continue de tourner après la fermeture de la session SSH, lancez-le dans `tmux` ou `screen`.
 
-Changer de port : `PORT=8080 npm run serve`.
+Le port par défaut est 9500 ; pour en changer : `PORT=8080 npm run serve`.
 
 Mettre à jour : `git pull && npm ci && npm run serve`.
 
 Sauvegarder la base à chaud : `sqlite3 data/cosmicreign.sqlite ".backup 'cosmicreign-$(date +%F).sqlite'"`.
 
-Un exemple de configuration nginx (facultatif, pour servir le jeu sur un nom de domaine) se trouve dans `deploy/nginx.conf`.
+### Nom de domaine
+
+Le site public est **https://cosmic-reign.julienfluenceur.online**. Pour le servir sur ce domaine, nginx relaie vers le port 9500 :
+
+```bash
+sudo cp deploy/nginx.conf /etc/nginx/sites-available/cosmic-reign
+sudo ln -s /etc/nginx/sites-available/cosmic-reign /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d cosmic-reign.julienfluenceur.online   # certificat HTTPS
+```
+
+Le DNS du domaine (enregistrement A) doit pointer vers l'adresse IP du serveur.
 
 ## Architecture
 

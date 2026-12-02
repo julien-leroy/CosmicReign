@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://cosmic-reign.julienfluenceur.online/sitemap.xml
