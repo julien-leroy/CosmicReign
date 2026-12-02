@@ -125,7 +125,8 @@ export function cityPlan(p) {
     }
   }
   // parcelles des bâtiments : cellules plates, espacées
-  const ORDER = ['gov', 'hab', 'lab', 'cen', 'mine', 'raf', 'eco', 'pro', 'ars', 'def'], slots = {}, used = [];
+  // la place centrale (feu de camp, puis monument) est réservée autour du site : les bâtiments l'entourent
+  const ORDER = ['gov', 'hab', 'lab', 'cen', 'mine', 'raf', 'eco', 'pro', 'ars', 'def'], slots = {}, used = [{i: 0, j: 0}];
   for (const [sep, maxSl] of [[7, 1.2], [6, 2.5], [5, 99]]) for (const c of out) {
     if (Object.keys(slots).length >= ORDER.length) break;
     if (c.slope > maxSl || used.some(u => Math.abs(u.i - c.i) + Math.abs(u.j - c.j) < sep)) continue;
@@ -271,12 +272,12 @@ export function settlementPlan(p) {
   let s = (p.seed * 48271 + 11) >>> 0 || 5; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
   const slots = Object.values(plan.slots).map(c => c.d), placed = [];
   const okAt = (d, minH = .026) => {
-    if (g.T.gas) return false; const i = g.info(...d); if (!i.land || slopeAt(g, d) > 1.6) return false;
+    if (g.T.gas || angle(d, site) < .07) return false; const i = g.info(...d); if (!i.land || slopeAt(g, d) > 1.6) return false;
     if (slots.some(q => angle(q, d) < .075) || deps.some(q => angle(q.d, d) < .07)) return false;
     return !placed.some(q => angle(q, d) < minH);
   };
   // un village : des rues qui serpentent depuis le centre, des maisons de part et d'autre
-  const village = (center, nStreets, maxSteps, extra) => {
+  const village = (center, nStreets, maxSteps, extra, r0 = 0) => {
     const houses = [], streets = []; const {E, N} = tangent(center);
     const grow = (start, dir, steps, depth) => {
       const line = [start]; let cur = start, th = dir;
@@ -296,12 +297,12 @@ export function settlementPlan(p) {
       if (line.length > 1) streets.push(line);
     };
     const a0 = rnd() * 6.283;
-    for (let k = 0; k < nStreets; k++) grow(center, a0 + k / nStreets * 6.283 + (rnd() - .5) * .6, maxSteps, 0);
+    for (let k = 0; k < nStreets; k++) { const th = a0 + k / nStreets * 6.283 + (rnd() - .5) * .6; grow(r0 ? offset(center, Math.cos(th) * r0, Math.sin(th) * r0) : center, th, maxSteps, 0); }
     for (const c of extra || []) for (let k = 0; k < 2; k++) grow(c, rnd() * 6.283, Math.floor(maxSteps / 2), 1);
     houses.sort((a, b) => a.o - b.o);
     return {center, houses, streets};
   };
-  const main = village(site, 6 + Math.floor(rnd() * 2), 14, slots);
+  const main = village(site, 6 + Math.floor(rnd() * 2), 14, slots, .065);
   // hameaux annexes : terrain plat, si possible côtier, reliés au village par une route praticable
   const annexes = [], cands = [];
   for (const d of fib()) {

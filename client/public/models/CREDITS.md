@@ -15,5 +15,8 @@
 | chantier/cone | Cone (Poly Pizza) | J-Toastie | à vérifier |
 | chantier/barriere | Construction sign (Poly Pizza) | koen caspers | à vérifier |
 | chantier/pylone | Transmission Tower (Poly Pizza) | iPoly3D | à vérifier |
+| place/feu-de-camp, place/mineral | Bonfire, Mineral | Quaternius | CC0 |
+| place/flammes | Fire (Poly Pizza) | Jakob Hippe | à vérifier |
+| gisement-cristal | Crystal (Poly Pizza) | iPoly3D | à vérifier |
 
 Modèles retouchés : allégés (simplification du maillage), quantifiés, squelettes figés en pose de repos.

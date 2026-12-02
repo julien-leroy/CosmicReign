@@ -164,7 +164,7 @@ function stationMesh(L, accent) {
 //   "pro": {"parts": [{"file": "pad.glb"}, {"file": "fusee.glb", "on": "top", "scale": .5}]}   assemblage
 //   options : size (taille), rotY (degrés). "deco": {flora: {type: [...]}, rocks: [...], rovers: [...]}
 // Tout modèle absent garde sa forme procédurale.
-const MODELS = {}, DECOM = {flora: {}, rocks: [], rovers: [], houses: {big: [], small: [], extra: []}, site: {}};
+const MODELS = {}, DECOM = {flora: {}, rocks: [], rovers: [], houses: {big: [], small: [], extra: []}, site: {}, camp: {}};
 const MODEL_SIZE = {station: 2.6, depM: 1.1, depC: 1.1, son: .35, col: .75, chs: .4, fre: .55, cro: .75, cui: 1};
 const SHIPK = new Set(['son', 'col', 'chs', 'fre', 'cro', 'cui']);
 function normalize(o, size) {
@@ -212,6 +212,7 @@ export async function loadModels() {
     const many = (arr, size) => Promise.all((arr || []).map(f => loadFile(f).then(o => o && normalize(o, size)))).then(l => l.filter(Boolean));
     for (const t in deco.flora || {}) DECOM.flora[t] = await many(deco.flora[t], .42);
     DECOM.rocks = await many(deco.rocks, .28); DECOM.rovers = await many(deco.rovers, .3);
+    if (deco.camp) for (const k in deco.camp) { const l = await many([deco.camp[k].file], deco.camp[k].size); if (l[0]) DECOM.camp[k] = l[0]; }
     if (deco.site) for (const k in deco.site) { const l = await many([deco.site[k].file], deco.site[k].size); if (l[0]) DECOM.site[k] = l[0]; }
     if (deco.houses) for (const k of ['big', 'small', 'extra']) DECOM.houses[k] = await many(deco.houses[k], k === 'small' ? .16 : .22);
   }
@@ -244,6 +245,31 @@ function model(k, accent, L = 1) {
 // items : [{d, s, r, m?}] — m choisit le modèle (sinon réparti en rotation)
 function yawAlong(o, t) { const X = new THREE.Vector3(1, 0, 0).applyQuaternion(o.quaternion), Z = new THREE.Vector3(0, 0, 1).applyQuaternion(o.quaternion), tv = V3(t); return Math.atan2(-tv.dot(Z), tv.dot(X)); }
 // rues et routes : rubans plats posés sur le relief (un seul maillage, un seul appel de dessin)
+// place centrale : d'abord un feu de camp, puis une place pavée dont le monument grandit avec le Centre administratif
+const unlit = o => { o.traverse(c => { if (c.isMesh) { const m = c.material; c.material = new THREE.MeshBasicMaterial({color: m.color, map: m.map || null, transparent: m.transparent, opacity: m.opacity}); } }); return o; };
+function buildPlaza(p, plan, group, accent) {
+  const C = DECOM.camp, site = plan.site, L = p.b.gov || 0, top = surfR(p, site); R.fire = null; R.plazaRing = null; R.fireGlow = null;
+  const at = (o, lift = 0, d = site) => { placeAt(o, p, d, lift); group.add(o); return o; };
+  const flat = (geo, mat, lift) => { geo.rotateX(-Math.PI / 2); const m = new THREE.Mesh(geo, mat); return at(m, lift); };
+  const L0 = R.look, dirt = L0 ? new THREE.Color(...L0.sand).lerp(new THREE.Color(...L0.rock), .45) : new THREE.Color('#9a8366');
+  const rad = L ? .26 + Math.min(L, 10) * .014 : .16;
+  flat(new THREE.CircleGeometry(rad, 48), new THREE.MeshLambertMaterial({color: L ? '#d3cbb9' : dirt, polygonOffset: true, polygonOffsetFactor: -3}), .014);
+  if (L) flat(new THREE.RingGeometry(rad, rad + .03, 48), new THREE.MeshLambertMaterial({color: '#9c937f', polygonOffset: true, polygonOffsetFactor: -3}), .015);
+  // lueur au sol, en aplat
+  R.fireGlow = flat(new THREE.CircleGeometry(L ? .12 : .1, 32), new THREE.MeshBasicMaterial({color: '#ff9a3c', transparent: true, opacity: .22, depthWrite: false, blending: THREE.AdditiveBlending}), .02);
+  const stone = new THREE.MeshLambertMaterial({color: '#e2dccd'});
+  let fireBase = 0;
+  if (L) { // socle, puis obélisque et anneau flottant aux niveaux supérieurs
+    const ph = .06 + Math.min(L, 10) * .008, ped = new THREE.CylinderGeometry(.07, .095, ph, 8); ped.translate(0, ph / 2, 0); at(new THREE.Mesh(ped, stone)); fireBase = ph;
+    if (L >= 4) { const oh = .22 + Math.min(L, 10) * .03, ob = new THREE.CylinderGeometry(.012, .038, oh, 4); ob.translate(0, ph + oh / 2, 0); at(new THREE.Mesh(ob, stone)); fireBase = ph + oh; }
+    if (L >= 7) { const ring = new THREE.Mesh(new THREE.TorusGeometry(.1, .008, 6, 40), new THREE.MeshBasicMaterial({color: accent})); const g = new THREE.Group(); ring.position.y = fireBase + .06; ring.rotation.x = Math.PI / 2; g.add(ring); at(g); R.plazaRing = ring; }
+    const nl = L >= 7 ? 6 : L >= 4 ? 4 : 0; // lampadaires
+    for (let i = 0; i < nl; i++) { const a = i / nl * 6.283, d = offset(site, Math.cos(a) * rad * .85 / RP, Math.sin(a) * rad * .85 / RP), lg = new THREE.Group(), post = new THREE.CylinderGeometry(.006, .008, .12, 5); post.translate(0, .06, 0); lg.add(new THREE.Mesh(post, new THREE.MeshLambertMaterial({color: '#3a3f4c'}))); const lamp = new THREE.Mesh(new THREE.SphereGeometry(.014, 8, 6), new THREE.MeshBasicMaterial({color: '#ffe3a6'})); lamp.position.y = .125; lg.add(lamp); at(lg, 0, d); }
+  }
+  // le feu : de camp au début, flamme éternelle sur le monument ensuite
+  if (C.fire && (!L || L < 4)) { const f = C.fire.clone(true); if (L) f.scale.multiplyScalar(.55); at(f, fireBase); }
+  if (C.flame) { const fl = unlit(C.flame.clone(true)), g = new THREE.Group(); if (L >= 4) fl.scale.multiplyScalar(.5); else if (L) fl.scale.multiplyScalar(.7); fl.position.y = fireBase + (L >= 4 ? 0 : .01); g.add(fl); at(g); R.fire = fl; fl.userData.s0 = fl.scale.clone(); }
+}
 function buildRoads(p, SV, group) {
   const pos = [], idx = [], L = R.look, col = L ? new THREE.Color(...L.rock).lerp(new THREE.Color(...L.sand), .5) : new THREE.Color('#8a7a62');
   const strip = (line, w) => {
@@ -260,7 +286,8 @@ function buildRoads(p, SV, group) {
 }
 // habitants : de petits bâtons colorés qui vont et viennent, animés entièrement par le GPU (un appel de dessin)
 function buildPeople(p, SV, plan, group) {
-  const pts = SV.houses.map(h => h.d).concat(Object.keys(plan.slots).filter(k => p.b[k]).map(k => plan.slots[k].d)); if (pts.length < 2) return;
+  const ring = Array.from({length: 8}, (_, i) => offset(plan.site, Math.cos(i * .785) * .045, Math.sin(i * .785) * .045)); // autour du feu / de la place
+  const pts = SV.houses.map(h => h.d).concat(Object.keys(plan.slots).filter(k => p.b[k]).map(k => plan.slots[k].d), ring, ring); if (pts.length < 2) return;
   const r = rng(p.seed + 99), N = Math.min(600, Math.round(8 + p.pop * 14)), cols = ['#e8604c', '#f2c14e', '#5fb3e8', '#7ad67a', '#e7e1d6', '#c27fe0', '#f29b4e'].map(c => new THREE.Color(c));
   const box = new THREE.BoxGeometry(.02, .065, .02); box.translate(0, .0325, 0);
   const geo = new THREE.InstancedBufferGeometry(); geo.index = box.index; geo.setAttribute('position', box.attributes.position); geo.instanceCount = N;
@@ -533,7 +560,7 @@ function buildSite(p, plan, keys) {
 function buildColony(p) {
   const {colony, orbit} = R, f = p.owner ? F(p.owner) : null, accent = f ? f.color : '#9aa3b5';
   for (const grp of [colony, orbit]) while (grp.children.length) grp.remove(grp.children[0]);
-  R.hits = []; R.anim = []; R.blds = []; R.deps = {}; R.rovers = [];
+  R.hits = []; R.anim = []; R.blds = []; R.deps = {}; R.rovers = []; R.fire = R.fireGlow = R.plazaRing = null;
   if (!p.owner) { buildDeps(p, accent); buildLanded(p); return; }
   const plan = cityPlan(p), keys = Object.keys(plan.slots).filter(k => (p.b[k] || 0) > 0 || p.q.some(q => q.k === k));
   keys.forEach((k, i) => {
@@ -548,7 +575,7 @@ function buildColony(p) {
   });
   // village organique : maisons le long des rues, hameaux annexes et routes quand la population grandit
   const r = rng(p.seed + 21), HM = DECOM.houses, SV = settlementView(p, p.pop), n = SV.houses.length; R.appear = [];
-  buildRoads(p, SV, colony); buildPeople(p, SV, plan, colony);
+  buildPlaza(p, plan, colony, accent); buildRoads(p, SV, colony); buildPeople(p, SV, plan, colony);
   const items = SV.houses.map((h, i) => ({d: h.d, t: h.t, r: (r() < .5 ? 0 : Math.PI) + (r() - .5) * .25, s: .8 + r() * .35, m: Math.floor(r() * 99), x: r()}));
   if (n && HM.small.length) {
     if (PV.emerge) { // fondation : les premières maisons sortent de terre une à une
@@ -608,10 +635,14 @@ function buildFx(p, L) {
   }
   if (F_.has('crystals') && !L.isGas) {
     const g = gen(p), land = fib().filter((d, i) => i % 3 === 0 && g.info(...d).land), pts = land.filter((d, i) => i % Math.max(1, Math.floor(land.length / 70)) === 0).slice(0, 45);
+    if (DECOM.camp.mineral) { // modèle « Mineral » teinté aux couleurs de la planète
+      const m = DECOM.camp.mineral.clone(true), tint = new THREE.Color(...L.crystal); m.traverse(o => { if (o.isMesh) { o.material = new THREE.MeshBasicMaterial({color: o.material.color.clone().lerp(tint, .7), map: o.material.map || null}); } });
+      instScatter(fx, p, [m], pts.map(d => ({d, r: r() * 6.283, s: 1.2 + r() * 1.8})), -.02);
+    } else {
     const geo = new THREE.OctahedronGeometry(.32, 0); geo.scale(.8, 2.4, .8);
     const im = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({color: new THREE.Color(...L.crystal)}), pts.length), dm = new THREE.Object3D();
     pts.forEach((d, i) => { const k = .4 + r() * .9; placeAt(dm, p, d, .1 * k); dm.rotateY(r() * 3); dm.rotateZ((r() - .5) * .5); dm.scale.setScalar(k); dm.updateMatrix(); im.setMatrixAt(i, dm.matrix); });
-    fx.add(im);
+    fx.add(im); }
     pts.forEach((d, i) => { if (true) return; const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: R.glow, color: new THREE.Color(...L.crystal), transparent: true, opacity: .65, depthWrite: false, blending: THREE.AdditiveBlending})); sp.scale.setScalar(1.6); sp.position.copy(V3(d)).multiplyScalar(surfR(p, d) + .25); fx.add(sp); });
   }
   if (F_.has('moon')) {
@@ -713,6 +744,9 @@ export function renderPlanet(dt) {
   { const now = performance.now() / 1000, es = (performance.now() - PV.t0) / 1000;
     if (R.peopleMat) { R.peopleMat.uniforms.time.value = now; R.peopleMat.uniforms.birth.value = PV.emerge ? PV.t0 / 1000 : -1; R.peopleMat.uniforms.sunDir.value.copy(sunDir); }
     for (const o of R.appear || []) { const k = clamp((es - o.userData.at) / .6, 0, 1), b = k < 1 ? Math.sin(k * Math.PI * .5) * (1 + Math.sin(k * Math.PI) * .25) : 1; o.scale.setScalar(Math.max(.001, b * o.userData.s)); if (k > 0 && !o.userData.puff) { o.userData.puff = 1; floatPuff(o.position); } } }
+  if (R.fire) { const f = R.fire, s0 = f.userData.s0, k = 1 + Math.sin(t * 11) * .07 + Math.sin(t * 17.3) * .05; f.scale.set(s0.x * (2 - k), s0.y * k, s0.z * (2 - k)); f.rotation.y = t * .6; }
+  if (R.fireGlow) R.fireGlow.material.opacity = .18 + Math.sin(t * 7) * .04 + Math.sin(t * 13) * .03;
+  if (R.plazaRing) R.plazaRing.rotation.z = t * .5;
   for (const sp of R.siteProps || []) { const q = p.q.find(x => x.k === sp.k), prog = q ? clamp(1 - q.t / q.T, 0, 1) : 0; sp.o.visible = prog < sp.th; }
   for (const [kind, o, sp] of R.anim) { if (kind === 'spinZ') o.rotation.z = t * sp; else o.rotation.y = t * sp; }
   R.colony.traverse(o => { if (o.userData.blink) o.visible = Math.sin(t * 6) > 0; });

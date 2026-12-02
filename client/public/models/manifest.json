@@ -60,7 +60,7 @@
     "size": 0.55
   },
   "depC": {
-    "file": "gisement-cristaux.glb",
+    "file": "gisement-cristal.glb",
     "size": 0.6
   },
   "son": "sonde.glb",
@@ -182,6 +182,20 @@
       "frame": {
         "file": "chantier/structure.glb",
         "size": 1.0
+      }
+    },
+    "camp": {
+      "fire": {
+        "file": "place/feu-de-camp.glb",
+        "size": 0.26
+      },
+      "flame": {
+        "file": "place/flammes.glb",
+        "size": 0.2
+      },
+      "mineral": {
+        "file": "place/mineral.glb",
+        "size": 0.5
       }
     }
   }
