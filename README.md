@@ -121,13 +121,13 @@ deploy/             service systemd et configuration nginx
 
 ## Tailles de galaxie
 
-| | Grande | Petite |
-|---|---|---|
-| Usage | monde persistant, plusieurs mois | une soirée entre amis |
-| Systèmes / zones PvE | 260 / 40 | 55 / 10 |
-| Empires IA | 8 | 3 |
-| Joueurs humains | illimités | 4 au maximum |
-| Vitesse conseillée | ×1 ou ×3 | ×30 Éclair |
+| | Grande | Moyenne | Petite |
+|---|---|---|---|
+| Usage | monde persistant, plusieurs mois | quelques semaines | partie rapide |
+| Systèmes / zones PvE | 260 / 40 | 50 / 12 | 20 / 5 |
+| Empires IA | 8 | 4 | 2 |
+| Joueurs humains | illimités | 8 au maximum | 4 au maximum |
+| Vitesse conseillée | ×1 ou ×3 | ×3 | ×10 |
 
 ## Planètes procédurales et cohérentes
 

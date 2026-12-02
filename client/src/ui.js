@@ -498,13 +498,13 @@ function bindSetup() {
   $('#sw').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) { UI.setup.color = b.dataset.c; renderSetup(); } });
   $('#docs').addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (b) { UI.setup.doc = b.dataset.d; renderSetup(); } });
   $('#speeds').addEventListener('click', e => { const b = e.target.closest('[data-s]'); if (b) { UI.setup.speed = +b.dataset.s; renderSetup(); } });
-  $('#gsizes').addEventListener('click', e => { const b = e.target.closest('[data-g]'); if (b) { UI.setup.size = b.dataset.g; UI.setup.speed = b.dataset.g === 'small' ? 30 : 3; renderSetup(); } });
+  $('#gsizes').addEventListener('click', e => { const b = e.target.closest('[data-g]'); if (b) { UI.setup.size = b.dataset.g; UI.setup.speed = b.dataset.g === 'small' ? 10 : 3; renderSetup(); } });
 }
 export function initNetStart(meta, onSetup) {
   bindSetup();
   $('#speeds').closest('.field').hidden = true; $('#gsizes').closest('.field').hidden = true; $('#pseudoField').hidden = false;
   try { $('#pseudo').value = localStorage.getItem('cr-pseudo') || ''; } catch (e) {}
-  $('.tag').textContent = `Univers « ${meta.name} » · ${meta.size === 'small' ? `petite galaxie (${meta.humans}/${meta.maxH} joueurs)` : 'grande galaxie'} · vitesse ×${meta.speed} · ${meta.humans} joueur${meta.humans > 1 ? 's' : ''} humain${meta.humans > 1 ? 's' : ''} · ${meta.priv ? 'privé' : 'public'}`;
+  $('.tag').textContent = `Univers « ${meta.name} » · ${meta.maxH ? `${meta.size === 'small' ? 'petite' : 'moyenne'} galaxie (${meta.humans}/${meta.maxH} joueurs)` : 'grande galaxie'} · vitesse ×${meta.speed} · ${meta.humans} joueur${meta.humans > 1 ? 's' : ''} humain${meta.humans > 1 ? 's' : ''} · ${meta.priv ? 'privé' : 'public'}`;
   $('#go').textContent = 'Entrer dans cet univers';
   $('#go').addEventListener('click', () => {
     const pseudo = $('#pseudo').value.trim().slice(0, 20); if (!pseudo) { $('#pseudo').focus(); toast('Choisissez un pseudo pour le classement.'); return; }

@@ -190,7 +190,7 @@ export function generate(speed, size = 'large') {
     const zt = ZT[tier - 1];
     zones.push({id: zones.length, tier, name: zt.n, x, y: rnd(-6, 6), z, r, guards: {...zero(), ...zt.g}, cd: 0, sc: {}});
   }
-  const G = {v: 3, speed, size: GS === GSIZES.small ? 'small' : 'large', R: GS.R, maxH: GS.maxH, t: 0, savedAt: Date.now(), systems: sys, planets, zones, fleets: [], factions: {}, log: [], nid: 1, ov: 0, dirty: true, joinT: 0, tut: 0, started: false};
+  const G = {v: 3, speed, size: GSIZES[size] ? size : 'large', R: GS.R, maxH: GS.maxH, t: 0, savedAt: Date.now(), systems: sys, planets, zones, fleets: [], factions: {}, log: [], nid: 1, ov: 0, dirty: true, joinT: 0, tut: 0, started: false};
   st.G = G;
   // IA : capitales éloignées les unes des autres
   const cand = sys.filter(s => s.r > 170 && s.r < 410), AIL = AIS.slice(0, GS.ais);
@@ -225,12 +225,12 @@ export function startEmpire(f, pid) {
 export function startOk(pid) {
   const G = st.G, p = P(pid); if (!p || p.owner || !['jar', 'ter', 'oce'].includes(p.type) || p.size < 3) return false;
   const s = SY(p.sys); if (s.owner || s.r <= 190) return false;
-  const md = 75 * Math.max(.5, (G.R || 430) / 430); return G.systems.every(o => !o.owner || Math.hypot(o.x - s.x, o.z - s.z) > md);
+  const md = 75 * Math.max(.3, (G.R || 430) / 430); return G.systems.every(o => !o.owner || Math.hypot(o.x - s.x, o.z - s.z) > md);
 }
 export function startCandidates() {
   const G = st.G, taken = G.systems.filter(s => s.owner);
   const ok = G.planets.filter(p => !p.owner && ['jar', 'ter', 'oce'].includes(p.type) && p.size >= 3 && !SY(p.sys).owner && SY(p.sys).r > 190
-    && taken.every(s => Math.hypot(s.x - SY(p.sys).x, s.z - SY(p.sys).z) > 75 * Math.max(.5, (G.R || 430) / 430)));
+    && taken.every(s => Math.hypot(s.x - SY(p.sys).x, s.z - SY(p.sys).z) > 75 * Math.max(.3, (G.R || 430) / 430)));
   const out = []; if (!ok.length) return out;
   out.push(pick(ok));
   while (out.length < 6) {

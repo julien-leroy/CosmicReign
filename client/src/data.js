@@ -7,8 +7,7 @@ export const RN = {M: 'Métal', E: 'Énergie', C: 'Cristaux', S: 'Science'};
 export const SPEEDS = [
   {v: 1, n: 'Persistant', d: 'Rythme d’un vrai monde permanent : on revient plusieurs fois par jour.'},
   {v: 3, n: 'Soutenu', d: 'Trois fois plus rapide, la progression reste longue.'},
-  {v: 10, n: 'Découverte', d: 'Pour découvrir le jeu en quelques jours.'},
-  {v: 30, n: 'Éclair', d: 'Une soirée : on conquiert la galaxie et on s’affronte avant minuit.'}
+  {v: 10, n: 'Découverte', d: 'Pour découvrir le jeu en quelques jours.'}
 ];
 
 export const PT = {
@@ -133,6 +132,7 @@ export const CAP_MOVE = {M: 1500, E: 1500, C: 600};
 
 // tailles de galaxie : grande = monde persistant pour beaucoup de joueurs (quelques mois) ; petite = 4 joueurs, une soirée
 export const GSIZES = {
-  large: {n: 'Grande', d: 'Monde persistant pour de nombreux joueurs, sur plusieurs mois.', sys: 260, R: 430, zones: 40, ais: 8, maxH: 0},
-  small: {n: 'Petite', d: 'Jusqu’à 4 joueurs, partie accélérée : tout se joue en une soirée.', sys: 55, R: 165, zones: 10, ais: 3, maxH: 4}
+  large: {n: 'Grande', d: 'Monde persistant : 260 systèmes, 8 IA, joueurs illimités, sur plusieurs mois.', sys: 260, R: 430, zones: 40, ais: 8, maxH: 0},
+  medium: {n: 'Moyenne', d: 'Une cinquantaine de systèmes, 4 IA, jusqu’à 8 joueurs, sur quelques semaines.', sys: 50, R: 175, zones: 12, ais: 4, maxH: 8},
+  small: {n: 'Petite', d: 'Une vingtaine de systèmes, 2 IA, jusqu’à 4 joueurs : une partie rapide.', sys: 20, R: 110, zones: 5, ais: 2, maxH: 4}
 };
