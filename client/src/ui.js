@@ -23,13 +23,22 @@ const last = {};
 const G = () => st.G;
 const rt = s => dur(s / G().speed);                 // durée réelle
 const ph = v => v * G().speed;                       // production par heure réelle
-function setHTML(el, h) { if (!el) return; if (last[el.id] !== h) { last[el.id] = h; el.innerHTML = h; } }
+function setHTML(el, h) { if (!el) return; if (el.id === 'side' || el.id === 'pside') h = GRAB + h; if (last[el.id] !== h) { last[el.id] = h; el.innerHTML = h; } }
+// poignée des panneaux en « feuille » sur téléphone : un appui agrandit ou réduit le panneau
+const GRAB = '<button class="grab" data-act="sheet" aria-label="Agrandir ou réduire le panneau"><i></i></button>';
 export function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 3500); }
 const costHTML = (f, c) => Object.keys(c).filter(r => c[r]).map(r => `<span class="r ${r}${f && f.res[r] < c[r] ? ' lack' : ''}">${fmt(c[r])}</span>`).join(' ');
 const pips = (n, max, cls = '') => `<span class="pips ${cls}">${Array.from({length: max}, (_, i) => `<i class="${i < n ? 'f' : ''}"></i>`).join('')}</span>`;
 const fspan = id => `<span class="own" style="--c:${F(id).color}">${esc(F(id).name)}</span>`;
 const bar = (k, c) => `<div class="bar" style="--c:${c || 'var(--me)'}"><i style="width:${Math.round(clamp(k, 0, 1) * 100)}%"></i></div>`;
 const ICON = {
+  build: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17h14M5 17V9l5-4 5 4v8M8 17v-4h4v4"/></svg>',
+  tech: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="2"/><ellipse cx="10" cy="10" rx="8" ry="3.2"/><ellipse cx="10" cy="10" rx="8" ry="3.2" transform="rotate(60 10 10)"/><ellipse cx="10" cy="10" rx="8" ry="3.2" transform="rotate(120 10 10)"/></svg>',
+  empire: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15l2-8 3.5 4L10 5l1.5 6L15 7l2 8z"/><path d="M3 17h14"/></svg>',
+  diplo: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10l4-4 4 3 4-3 4 4-6 6z"/><path d="M8 11l2 2"/></svg>',
+  fleets: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2l3 9-3 2-3-2z"/><path d="M7 11l-3 4h4M13 11l3 4h-4M10 13v5"/></svg>',
+  home: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="6"/><circle cx="10" cy="10" r="2"/><path d="M10 2v2M10 16v2M2 10h2M16 10h2"/></svg>',
+  help: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="8"/><path d="M8 8a2 2 0 1 1 2.8 1.8c-.5.3-.8.7-.8 1.2V12M10 14.5v.1"/></svg>',
   map: '<svg viewBox="0 0 20 20" width="16" height="16"><circle cx="10" cy="10" r="2.2" fill="currentColor"/><ellipse cx="10" cy="10" rx="8" ry="3.2" fill="none" stroke="currentColor" stroke-width="1.4" transform="rotate(-25 10 10)"/></svg>',
   back: '<svg viewBox="0 0 20 20" width="16" height="16"><path d="M12 4 6 10l6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg>'
 };
@@ -50,9 +59,9 @@ function renderTop() {
   s += `<span class="chip" style="--c:#b9c6d6" data-tip="speed">Univers ×${g.speed}</span>`;
   setHTML($('#status'), s);
   const threats = g.fleets.filter(f => f.owner !== 'me' && f.mis === 'atk' && f.tk === 'p' && P(f.tid).owner === 'me').length;
-  const btn = (k, l) => `<button class="btn sm ${UI.drawer === k ? 'on' : ''}" data-act="drawer" data-v="${k}">${l}</button>`;
-  setHTML($('#nav'), (UI.view === 'planet' ? `<button class="btn sm" data-act="map">${ICON.map} Carte</button>` : `<button class="btn sm" data-act="home" ${me.capital == null ? 'disabled' : ''}>Capitale</button>`)
-    + btn('tech', 'Recherche') + btn('empire', 'Empire') + btn('diplo', 'Diplomatie') + btn('fleets', 'Flottes' + (threats ? ` <em>${threats}</em>` : '')) + `<button class="btn sm" data-act="help" aria-label="Aide">?</button>`);
+  const btn = (k, l, ic) => `<button class="btn sm ${UI.drawer === k ? 'on' : ''}" data-act="drawer" data-v="${k}">${ic}<span class="nl">${l}</span></button>`;
+  setHTML($('#nav'), (UI.view === 'planet' ? `<button class="btn sm" data-act="map">${ICON.map}<span class="nl">Carte</span></button>` : `<button class="btn sm" data-act="home" ${me.capital == null ? 'disabled' : ''}>${ICON.home}<span class="nl">Capitale</span></button>`)
+    + btn('tech', 'Recherche', ICON.tech) + btn('empire', 'Empire', ICON.empire) + btn('diplo', 'Diplomatie', ICON.diplo) + btn('fleets', 'Flottes', ICON.fleets + (threats ? `<em class="badge">${threats}</em>` : '')) + `<button class="btn sm" data-act="help" aria-label="Aide">${ICON.help}<span class="nl">Aide</span></button>`);
 }
 
 // ================= PANNEAU LATÉRAL (carte) =================
@@ -71,12 +80,12 @@ function renderSide() {
 function sideChoose() {
   let h = `<h2>Choisissez votre monde</h2><p class="mut">Cliquez sur n’importe quelle planète de la carte pour la visiter de près, puis établissez-vous si elle vous plaît. Toute planète de taille 3 ou plus dotée d’une atmosphère, loin des empires, peut accueillir votre civilisation. Les mondes hostiles (désert, glace, volcans, toxiques) sont un défi : peu de vivres, croissance lente.</p>`;
   // système sélectionné sur la carte : toutes ses planètes, visitables
-  if (GX.sel && GX.sel.k === 's') {
-    const s = SY(GX.sel.id);
+  if (GX.sel && (GX.sel.k === 's' || GX.sel.k === 'p')) {
+    const s = SY(GX.sel.k === 's' ? GX.sel.id : P(GX.sel.id).sys), hl = GX.sel.k === 'p' ? GX.sel.id : null;
     h += `<h3>${esc(s.name)}</h3>`;
     for (const pid of s.planets) {
       const p = P(pid), ty = PT[p.type], why = startWhy(pid);
-      h += `<div class="card"><div class="fh"><b>${esc(p.name)}</b><span class="chip" style="--c:${ty.col[1]}">${ty.n}</span></div><div class="fm"><span>Taille ${p.size}/5</span>${p.owner ? `<span>${fspan(p.owner)}</span>` : ''}</div>
+      h += `<div class="card ${hl === pid ? 'on' : ''}" data-pick="${pid}"><div class="fh"><b>${esc(p.name)}</b><span class="chip" style="--c:${ty.col[1]}">${ty.n}</span></div><div class="fm"><span>Taille ${p.size}/5</span>${p.owner ? `<span>${fspan(p.owner)}</span>` : ''}</div>
         ${why ? `<small class="mut">${esc(why)}</small>` : '<small style="color:#4fe39a">Peut devenir votre monde natal.</small>'}
         <div class="acts"><button class="btn sm" data-act="cvisit" data-v="${pid}">Visiter</button>${why ? '' : `<button class="btn sm pri" data-act="settle" data-v="${pid}">S’établir ici</button>`}</div></div>`;
     }
@@ -85,12 +94,12 @@ function sideChoose() {
   for (const pid of UI.cands) {
     const p = P(pid), s = SY(p.sys), ty = PT[p.type];
     const zn = G().zones.slice().sort((a, b) => d3(a, s) - d3(b, s))[0], nb = majors().filter(f => f.joined && f.capital != null).map(f => d3(SY(P(f.capital).sys), s)).sort((a, b) => a - b)[0];
-    const on = GX.sel && GX.sel.k === 's' && GX.sel.id === p.sys;
-    h += `<div class="card ${on ? 'on' : ''}"><div class="fh"><b>${esc(p.name)}</b><span class="chip" style="--c:${ty.col[1]}">${ty.n}</span></div>
+    const on = GX.sel && ((GX.sel.k === 's' && GX.sel.id === p.sys) || (GX.sel.k === 'p' && GX.sel.id === pid));
+    h += `<div class="card ${on ? 'on' : ''}" data-pick="${pid}"><div class="fh"><b>${esc(p.name)}</b><span class="chip" style="--c:${ty.col[1]}">${ty.n}</span></div>
       <div class="fm"><span>Taille ${p.size}/5</span><span>Étoile : ${STARS[s.star].n}</span><span>${s.planets.length} planète${s.planets.length > 1 ? 's' : ''} dans le système</span></div>
       <div class="fm"><span>Métal ×${ty.rich.M}</span><span>Énergie ×${(ty.rich.E * STARS[s.star].e).toFixed(1)}</span><span>Cristaux ×${ty.rich.C}</span></div>
       <div class="fm"><span>Zone PvE la plus proche : ${esc(zn.name)} ${'★'.repeat(zn.tier)}</span><span>Empire voisin à ${Math.round(nb || 999)} al</span></div>
-      <div class="acts"><button class="btn sm" data-act="cview" data-v="${pid}">Sur la carte</button><button class="btn sm" data-act="cvisit" data-v="${pid}">Visiter</button><button class="btn sm pri" data-act="settle" data-v="${pid}">S’établir ici</button></div></div>`;
+      <div class="acts"><button class="btn sm" data-act="cvisit" data-v="${pid}">Visiter</button><button class="btn sm pri" data-act="settle" data-v="${pid}">S’établir ici</button></div></div>`;
   }
   return h;
 }
@@ -100,6 +109,7 @@ const cargoOf = fl => fl.cargo ? fl.cargo.M + fl.cargo.C + fl.cargo.S + (fl.carg
 function sideSystem(sid, hl) {
   const s = SY(sid), me = F('me'), T = GX.target;
   let h = `<div class="ph"><div><h2>${esc(s.name)}</h2><div class="sub"><span class="chip" style="--c:${STARS[s.star].c}">${STARS[s.star].n}</span>${s.owner ? fspan(s.owner) : '<span class="mut">Système libre</span>'}</div></div><button class="x" data-act="close" aria-label="Fermer">×</button></div>`;
+  if (hl != null && !T) h += `<p class="mut sm">${esc(P(hl).name)} est sélectionnée : cliquez de nouveau dessus sur la carte, ou sur son bouton ci-dessous, pour l’ouvrir.</p>`;
   if (T) { const o = SY(P(T.from).sys), d = d3(o, s), R = T.mis === 'move' ? Infinity : range(me); h += `<div class="hint ${d > R ? 'warn' : ''}">${d > R ? `Hors de portée (${Math.round(d)} / ${Math.round(R)} al). Améliorez la Propulsion.` : `À ${Math.round(d)} al de ${esc(P(T.from).name)}.`}</div>`; }
   for (const pid of s.planets) {
     const p = P(pid), ty = PT[p.type], o = p.owner;
@@ -108,7 +118,7 @@ function sideSystem(sid, hl) {
       const ok = targetCheck(T, 'p', pid);
       act = ok === true ? `<button class="btn sm pri" data-act="aim" data-k="p" data-v="${pid}">Choisir</button>` : `<small class="mut">${esc(ok)}</small>`;
     } else act = `<button class="btn sm" data-act="open" data-v="${pid}">${o === 'me' ? 'Gérer' : 'Observer'}</button>`;
-    h += `<div class="pl ${hl === pid ? 'on' : ''}"><span class="dot" style="--c:${ty.col[1]}"></span><div><b>${esc(p.name)}</b><small>${ty.n} · taille ${p.size}${o ? ' · ' + esc(F(o).name) : ''}${o === 'me' || me.intel[pid] ? ` · ${p.pop.toFixed(1)} M hab.` : ''}${!o && !bioOk(me, p) ? ` · Biologie ${ty.bio} requise` : ''}</small></div>${act}</div>`;
+    h += `<div class="pl ${hl === pid ? 'on' : ''}" data-pick="${pid}"><span class="dot" style="--c:${ty.col[1]}"></span><div><b>${esc(p.name)}</b><small>${ty.n} · taille ${p.size}${o ? ' · ' + esc(F(o).name) : ''}${o === 'me' || me.intel[pid] ? ` · ${p.pop.toFixed(1)} M hab.` : ''}${!o && !bioOk(me, p) ? ` · Biologie ${ty.bio} requise` : ''}</small></div>${act}</div>`;
   }
   return h;
 }
@@ -357,14 +367,23 @@ function renderTuto() {
 export function renderAll(force) {
   if (force) for (const k in last) last[k] = null;
   if (!G() || !F('me')) return;
-  watchEvents(); renderTop(); renderSide(); renderPlanetPanel(); renderDrawer(); renderLog(); renderTuto();
+  watchEvents(); renderTop(); renderSide(); renderPlanetPanel(); renderDrawer(); renderLog(); renderTuto(); renderCrumb();
   $('#back').hidden = UI.view !== 'planet'; $('#pviews').hidden = UI.view !== 'planet' || UI.mode === 'choose';
+}
+
+// fil d'Ariane des chantiers (téléphone) : constructions et recherche en cours, sans ouvrir le panneau
+function renderCrumb() {
+  const el = $('#crumb'), me = F('me'); if (!el) return;
+  const items = [];
+  if (UI.view === 'planet' && PV.pid != null) { const p = P(PV.pid); if (p.owner === 'me') { for (const q of p.q) items.push(`<button data-act="crumb" data-v="b"><span>${ICON.build}${BLD[q.k].n} ${q.lvl}</span><b>${rt(q.t)}</b><i style="width:${Math.round((1 - q.t / q.T) * 100)}%"></i></button>`); if (p.pq) items.push(`<button data-act="crumb" data-v="p"><span>${ICON.build}${PROJ[p.pq.k].n}</span><b>${rt(p.pq.t)}</b><i style="width:${Math.round((1 - p.pq.t / p.pq.T) * 100)}%"></i></button>`); for (const y of p.yard.slice(0, 1)) items.push(`<button data-act="crumb" data-v="y"><span>${y.n} ${SHIP[y.k].n.toLowerCase()}</span><b>${rt(y.t + (y.n - 1) * y.T)}</b><i style="width:${Math.round((1 - y.t / y.T) * 100)}%"></i></button>`); } }
+  if (me && me.rq) items.push(`<button data-act="drawer" data-v="tech"><span>${ICON.tech}${TECH[me.rq.k].n} ${me.rq.lvl}</span><b>${rt(me.rq.t)}</b><i style="width:${Math.round((1 - me.rq.t / me.rq.T) * 100)}%"></i></button>`);
+  el.hidden = !items.length || !!UI.drawer; setHTML(el, items.join(''));
 }
 
 // ================= NAVIGATION =================
 export function goPlanet(pid, emerge) {
   if (UI.view === 'map') saveCam();
-  UI.view = 'planet'; UI.comp = zero(); setGalaxyVisible(false); openPlanet(pid, emerge); $('#tip').style.display = 'none';
+  UI.view = 'planet'; UI.comp = zero(); setGalaxyVisible(false); openPlanet(pid, emerge); $('#tip').style.display = 'none'; document.body.classList.remove('sheet-full');
   if (P(pid).owner !== 'me') UI.ptab = 'b';
   renderAll(true);
 }
@@ -404,6 +423,8 @@ function act(b) {
     case 'home': if (me.capital != null) goPlanet(me.capital); break;
     case 'help': showHelp(); break;
     case 'close': GX.sel = null; break;
+    case 'sheet': document.body.classList.toggle('sheet-full'); break;
+    case 'crumb': UI.ptab = v; document.body.classList.add('sheet-full'); break;
     case 'open': UI.drawer = null; goPlanet(+v); break;
     case 'locate': UI.drawer = null; if (UI.view !== 'map') goMap(); GX.sel = {k: 'p', id: +v}; focusOn({k: 'p', id: +v}, 260); break;
     case 'locfl': { const fl = G().fleets.find(f => f.id === +v); if (fl) { UI.drawer = null; if (UI.view !== 'map') goMap(); GX.sel = fl.tk === 'z' ? {k: 'z', id: fl.tid} : {k: 'p', id: fl.tid}; focusOn(GX.sel, 300); } break; }
@@ -430,6 +451,8 @@ function act(b) {
   }
   renderAll();
 }
+// cliquer sur la fiche d'une planète (hors bouton) la sélectionne et centre la carte dessus
+document.addEventListener('pointerdown', e => { if (e.button !== 0 || UI.view !== 'map' || e.target.closest('[data-act]')) return; const r = e.target.closest('[data-pick]'); if (!r) return; GX.sel = {k: 'p', id: +r.dataset.pick}; focusOn(GX.sel, 140); renderAll(); });
 // cliquer sur la fiche d'un bâtiment (hors bouton) ramène la caméra dessus
 document.addEventListener('pointerdown', e => { if (e.button !== 0 || UI.view !== 'planet' || e.target.closest('[data-act]')) return; const r = e.target.closest('[data-b]'); if (r) focusBuilding(r.dataset.b); else if (e.target.closest('.proj, [data-p]')) focusBuilding(null); });
 document.addEventListener('pointerdown', e => { if (e.button !== 0) return; const b = e.target.closest('[data-act]'); if (b && !b.disabled && G()) { e.preventDefault(); act(b); } });
@@ -448,14 +471,16 @@ addEventListener('keydown', e => {
 // ---------- carte : événements ----------
 bus.on('pick', o => {
   if (!o) { if (!GX.target && UI.mode !== 'choose') GX.sel = null; renderAll(); return; }
-  if (UI.mode === 'choose') { if (o.k === 'p') { GX.sel = {k: 's', id: P(o.id).sys}; goPlanet(o.id); return; } GX.sel = o; renderAll(); return; }
+  // un premier clic sélectionne (la caméra se centre dessus), un second clic sur la même planète l'ouvre
+  const again = o.k === 'p' && GX.sel && GX.sel.k === 'p' && GX.sel.id === o.id;
+  if (UI.mode === 'choose') { if (again) { goPlanet(o.id); return; } GX.sel = o; renderAll(); return; }
   if (GX.target) {
     if (o.k === 'z') { aim('z', o.id); GX.sel = o; }
     else if (o.k === 'p') { if (targetCheck(GX.target, 'p', o.id) === true) aim('p', o.id); else GX.sel = o; }
     else GX.sel = o;
     renderAll(); return;
   }
-  if (o.k === 'p') { goPlanet(o.id); return; }
+  if (again) { goPlanet(o.id); return; }
   GX.sel = o; renderAll();
 });
 bus.on('dpick', o => { if (o.k === 's') focusOn(o, 70); else if (o.k === 'z') focusOn(o, 160); });

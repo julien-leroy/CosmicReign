@@ -57,16 +57,12 @@ export function initGalaxy(canvas) {
   const cam = new THREE.PerspectiveCamera(50, 1, .05, 9000); cam.position.set(0, 330, 640);
   const ctl = new THREE.OrbitControls(cam, canvas);
   Object.assign(ctl, {enableDamping: true, dampingFactor: .07, minPolarAngle: .02, maxPolarAngle: Math.PI - .02, minDistance: 1.2, maxDistance: 1500, screenSpacePanning: false, rotateSpeed: .5, zoomSpeed: 1.1, enableZoom: false});
-  // zoom vers le curseur : on plonge dans la galaxie là où l'on regarde (vitesse proportionnelle à la distance)
+  // zoom vers la sélection (ou vers le point visé au centre de l'écran) : la molette rapproche ou éloigne de la cible
   canvas.addEventListener('wheel', e => {
     e.preventDefault(); if (!R) return;
-    const k = Math.exp(Math.sign(e.deltaY) * Math.min(.35, Math.abs(e.deltaY) * .0016 * ctl.zoomSpeed)), off = cam.position.clone().sub(ctl.target);
-    const d = clamp(off.length() * k, ctl.minDistance, ctl.maxDistance); if (Math.abs(d - off.length()) < 1e-4) return;
-    if (k < 1) { // rapprocher la cible du point visé sur le plan galactique (ou du système le plus proche du rayon)
-      const r = canvas.getBoundingClientRect(), m = new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), ray = new THREE.Raycaster(); ray.setFromCamera(m, cam);
-      const hit = new THREE.Vector3(); if (ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -ctl.target.y), hit) && hit.distanceTo(ctl.target) < off.length() * 4) { const t = 1 - d / off.length(); ctl.target.lerp(hit, t); }
-    }
-    R.focus = null; off.setLength(d); cam.position.copy(ctl.target).add(off);
+    const k = Math.exp(Math.sign(e.deltaY) * Math.min(.35, Math.abs(e.deltaY) * .0016 * ctl.zoomSpeed)), off = (R.focus ? R.focus.off : cam.position.clone().sub(ctl.target));
+    const d = clamp(off.length() * k, ctl.minDistance, ctl.maxDistance); off.setLength(d);
+    if (!R.focus) cam.position.copy(ctl.target).add(off);
   }, {passive: false});
   const glow = radialTex([[0, 1], [.15, .7], [.4, .18], [1, 0]]);
   const soft = radialTex([[0, .9], [.3, .35], [1, 0]]);
@@ -149,11 +145,18 @@ export function initGalaxy(canvas) {
   R.paths = new THREE.LineSegments(R.pathGeo, new THREE.LineBasicMaterial({vertexColors: true, transparent: true, opacity: .8})); scene.add(R.paths);
   R.prevGeo = new THREE.BufferGeometry();
   R.preview = new THREE.Line(R.prevGeo, new THREE.LineDashedMaterial({color: 0xffffff, dashSize: 4, gapSize: 3})); R.preview.visible = false; scene.add(R.preview);
-  const resize = () => { const w = innerWidth, h = innerHeight; if (window.CR_QUAL) renderer.setPixelRatio(window.CR_QUAL.dpr); renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); for (const m of R.mats) m.uniforms.scale.value = h * .5 * renderer.getPixelRatio(); };
+  const resize = () => { const w = innerWidth, h = innerHeight; if (window.CR_QUAL) renderer.setPixelRatio(window.CR_QUAL.dpr); renderer.setSize(w, h, false); cam.aspect = w / h; R.vo = null; cam.updateProjectionMatrix(); for (const m of R.mats) m.uniforms.scale.value = h * .5 * renderer.getPixelRatio(); };
   addEventListener('resize', resize); resize(); R.resize = resize;
   // pointeur
   let down = null;
-  canvas.addEventListener('pointerdown', e => { down = {x: e.clientX, y: e.clientY, b: e.button}; });
+  // pincer à deux doigts : zoom vers la cible (les contrôles d'orbite sont suspendus pendant le geste)
+  const pts = new Map(); let pd = null;
+  const pdist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  canvas.addEventListener('pointerdown', e => { pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); if (pts.size === 2) { pd = pdist(); R.ctl.enabled = false; down = null; } });
+  canvas.addEventListener('pointermove', e => { if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); if (pts.size === 2 && pd) { const d = pdist(), off = R.focus ? R.focus.off : R.cam.position.clone().sub(R.ctl.target); off.setLength(clamp(off.length() * pd / Math.max(1, d), R.ctl.minDistance, R.ctl.maxDistance)); if (!R.focus) R.cam.position.copy(R.ctl.target).add(off); pd = d; } });
+  const pup = e => { pts.delete(e.pointerId); if (pts.size < 2) { pd = null; R.ctl.enabled = true; } };
+  canvas.addEventListener('pointerup', pup); canvas.addEventListener('pointercancel', pup);
+  canvas.addEventListener('pointerdown', e => { if (pts.size > 1) return; down = {x: e.clientX, y: e.clientY, b: e.button}; });
   canvas.addEventListener('pointermove', e => { GX.mouse = {x: e.clientX, y: e.clientY}; const h = pickAt(e.clientX, e.clientY); GX.hover = h; canvas.style.cursor = h ? 'pointer' : ''; bus.emit('hover', h, e.clientX, e.clientY); });
   canvas.addEventListener('pointerleave', () => { GX.hover = null; bus.emit('hover', null); });
   canvas.addEventListener('pointerup', e => {
@@ -306,11 +309,27 @@ export function pickAt(x, y) {
 export function objPos(o) { return o.k === 'z' ? Z(o.id) : o.k === 's' ? SY(o.id) : SY(P(o.id).sys); }
 // la vue de la carte est conservée quand on passe sur une planète puis qu'on revient
 export function saveCam() { if (R) R.saved = {p: R.cam.position.clone(), t: R.ctl.target.clone()}; }
-export function restoreCam() { if (R && R.saved) { R.focus = null; R.cam.position.copy(R.saved.p); R.ctl.target.copy(R.saved.t); R.ctl.update(); } }
+export function restoreCam() { if (R && R.saved) { R.focus = null; R.cam.position.copy(R.saved.p); R.ctl.target.copy(R.saved.t); R.ctl.update(); R.selKey = selKey(); } }
+const selKey = () => GX.sel ? GX.sel.k + ':' + GX.sel.id : '';
 export function focusOn(o, dist) {
-  const p = objPos(o); const off = R.cam.position.clone().sub(R.ctl.target);
+  const p = objPos(o); const off = (R.focus ? R.focus.off : R.cam.position.clone().sub(R.ctl.target)).clone();
   const d = dist || off.length(); off.setLength(d);
-  R.focus = {t: new THREE.Vector3(p.x, 0, p.z), off};
+  R.focus = {t: new THREE.Vector3(p.x, p.y || 0, p.z), off}; R.selKey = selKey();
+}
+// la caméra suit la sélection : on tourne et on zoome autour d'elle ; sans sélection, autour du centre de la galaxie
+function followSel() {
+  const k = selKey(); if (k === R.selKey) return; R.selKey = k;
+  if (GX.target) return;
+  const off = R.cam.position.clone().sub(R.ctl.target);
+  if (GX.sel) { const p = objPos(GX.sel); R.focus = {t: new THREE.Vector3(p.x, p.y || 0, p.z), off: off.setLength(Math.min(off.length(), GX.sel.k === 'p' ? 140 : 260))}; }
+  else R.focus = {t: new THREE.Vector3(0, 0, 0), off};
+}
+// la zone de jeu reste centrée dans l'espace laissé libre par les panneaux (à droite sur ordinateur, en bas sur téléphone)
+function viewOffset() {
+  const w = innerWidth, h = innerHeight, side = document.getElementById('side'), open = side && !side.hidden;
+  const tx = w > 900 && open ? 205 : 0, ty = w <= 900 && open ? h * (document.body.classList.contains('sheet-full') ? .26 : .12) : 0;
+  const v = R.vo || (R.vo = {x: tx, y: ty}); v.x += (tx - v.x) * .12; v.y += (ty - v.y) * .12;
+  if (Math.abs(v.x) < .5 && Math.abs(v.y) < .5) R.cam.clearViewOffset(); else R.cam.setViewOffset(w, h, v.x, v.y, w, h);
 }
 export function camDist() { return R ? R.cam.position.distanceTo(R.ctl.target) : 0; }
 
@@ -391,7 +410,7 @@ export function renderGalaxy(dt) {
     if (k >= 1) { R.scene.remove(f.m); f.m.geometry.dispose(); f.m.material.dispose(); R.fx.splice(i, 1); }
   }
   if (R.focus) { const d = R.focus.t.clone().sub(R.ctl.target).multiplyScalar(.1); const o = R.cam.position.clone().sub(R.ctl.target); o.lerp(R.focus.off, .1); R.ctl.target.add(d); R.cam.position.copy(R.ctl.target).add(o); if (d.length() < .05 && o.distanceTo(R.focus.off) < .5) R.focus = null; }
-  R.ctl.update(); R.renderer.render(R.scene, R.cam); labels();
+  followSel(); viewOffset(); R.ctl.update(); R.renderer.render(R.scene, R.cam); labels();
 }
 export function setGalaxyVisible(v) { GX.visible = v; document.getElementById('c').style.display = v ? 'block' : 'none'; document.getElementById('labels').style.display = v ? 'block' : 'none'; }
 export function screenOf(o) { const p = objPos(o); return scr(p.x, p.y, p.z); }

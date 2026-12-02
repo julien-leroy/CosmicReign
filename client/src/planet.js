@@ -474,7 +474,13 @@ const shipGeo = (() => { const g = new THREE.ConeGeometry(.12, .45, 4); g.rotate
 class FreeOrbit {
   constructor(cam, el) {
     Object.assign(this, {cam, el, target: new THREE.Vector3(), minDistance: 1, maxDistance: 100, rotateSpeed: .5, zoomSpeed: .9, vx: 0, vy: 0, drag: null, zoomTo: null});
-    el.addEventListener('pointerdown', e => { if (e.button !== 0 && e.pointerType === 'mouse') return; this.drag = {x: e.clientX, y: e.clientY, id: e.pointerId}; this.vx = this.vy = 0; });
+    // deux doigts : pincer pour zoomer (la rotation est suspendue pendant le geste)
+    this.pts = new Map();
+    const pinch = () => { const [a, b] = [...this.pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+    el.addEventListener('pointerdown', e => { this.pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); if (this.pts.size === 2) { this.drag = null; this.pd = pinch(); return; } if (e.button !== 0 && e.pointerType === 'mouse') return; this.drag = {x: e.clientX, y: e.clientY, id: e.pointerId}; this.vx = this.vy = 0; });
+    addEventListener('pointermove', e => { if (!this.pts.has(e.pointerId)) return; this.pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); if (this.pts.size === 2 && this.pd) { const d = pinch(), len = this.cam.position.distanceTo(this.target); this.zoomTo = clamp((this.zoomTo || len) * this.pd / Math.max(1, d), this.minDistance, this.maxDistance); this.pd = d; } });
+    const up = e => { this.pts.delete(e.pointerId); if (this.pts.size < 2) this.pd = null; };
+    addEventListener('pointerup', up); addEventListener('pointercancel', up);
     addEventListener('pointermove', e => { const d = this.drag; if (!d || d.id !== e.pointerId) return; const k = 2.6 / Math.max(300, el.clientHeight) * this.rotateSpeed / .5; this.vx = -(e.clientX - d.x) * k; this.vy = -(e.clientY - d.y) * k; this.apply(this.vx, this.vy); d.x = e.clientX; d.y = e.clientY; });
     addEventListener('pointerup', e => { if (this.drag && this.drag.id === e.pointerId) this.drag = null; });
     el.addEventListener('wheel', e => { e.preventDefault(); const len = this.cam.position.distanceTo(this.target); this.zoomTo = clamp((this.zoomTo || len) * Math.exp(Math.sign(e.deltaY) * Math.min(.3, Math.abs(e.deltaY) * .0012 * this.zoomSpeed)), this.minDistance, this.maxDistance); }, {passive: false});
@@ -582,7 +588,7 @@ export function initPlanet(canvas) {
   R.lightsTex = new THREE.CanvasTexture(R.lightsCnv); R.lightsTex.generateMipmaps = false; R.lightsTex.minFilter = THREE.LinearFilter; window.__CRP = R;
   loadModels().then(n => { if (n) console.log(`${n} modèle(s) 3D chargé(s)`); });
   const fx = document.createElement('div'); fx.id = 'pfx'; document.body.appendChild(fx); R.fx = fx;
-  const resize = () => { const w = innerWidth, h = innerHeight; if (window.CR_QUAL) renderer.setPixelRatio(window.CR_QUAL.dpr); renderer.setSize(w, h, false); cam.aspect = w / h; const side = w > 900 ? 430 : 0; if (side) cam.setViewOffset(w, h, side / 2, 0, w, h); else cam.clearViewOffset(); cam.updateProjectionMatrix(); };
+  const resize = () => { const w = innerWidth, h = innerHeight; if (window.CR_QUAL) renderer.setPixelRatio(window.CR_QUAL.dpr); renderer.setSize(w, h, false); cam.aspect = w / h; const side = w > 900 ? 430 : 0; if (side) cam.setViewOffset(w, h, side / 2, 0, w, h); else cam.setViewOffset(w, h, 0, h * .15, w, h); /* téléphone : la planète remonte au-dessus du panneau */ cam.updateProjectionMatrix(); };
   addEventListener('resize', resize); resize(); R.resize = resize;
   let down = null;
   canvas.addEventListener('pointerdown', e => { down = {x: e.clientX, y: e.clientY}; if (R) R.fly = null; });
