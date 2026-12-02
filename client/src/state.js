@@ -1,5 +1,5 @@
 // ===== État du monde, formules, génération, sauvegarde =====
-import {PT, STARS, BLD, PROJ, TECH, SHIP, SK, ZT, ARTS, AIS, SYL1, SYL2, ROMAN, LOAD, GSIZES} from './data.js';
+import {PT, STARS, BLD, PROJ, TECH, SHIP, SK, ZT, ARTS, AIS, SYL1, SYL2, ROMAN, LOAD, GSIZES, AI_LEVELS, AI_MAX, DOCS} from './data.js';
 import {depositSites, colonySite} from './terrain.js';
 
 export const st = {G: null};
@@ -55,6 +55,7 @@ export function resMult(f, r) {
   let m = 1;
   if (r === 'S') { m *= 1 + art(f, 'S'); if (f.doc === 'sci') m *= 1.2; }
   else { m *= 1 + .08 * f.tech.ind + art(f, r); if (f.doc === 'ind') m *= 1.15; }
+  if (f.ai && f.lvl) m *= AI_LEVELS[f.lvl].eco; // difficulté de l'IA
   return m;
 }
 export const atkM = f => (1 + .1 * f.tech.arm + art(f, 'atk')) * (f.doc === 'mil' ? 1.1 : 1);
@@ -162,7 +163,17 @@ export function newFaction(id, name, color, ai, doc) {
 }
 
 // ---------- génération de l'univers ----------
-export function generate(speed, size = 'large') {
+// liste d'empires IA demandée à la création d'un univers : nettoyée et bornée (partagé client / serveur)
+export function sanitizeAis(list, size = 'large') {
+  if (!Array.isArray(list)) return null;
+  const max = AI_MAX[size] || AI_MAX.large, used = new Set();
+  return list.slice(0, max).map((a, i) => {
+    const d = AIS[i % AIS.length], o = a && typeof a === 'object' ? a : {};
+    let name = String(o.name || '').replace(/[<>]/g, '').trim().slice(0, 28) || d.name; while (used.has(name)) name += ' II'; used.add(name);
+    return {name, color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : d.color, doc: DOCS[o.doc] ? o.doc : null, lvl: AI_LEVELS[o.lvl] ? o.lvl : 'normal'};
+  });
+}
+export function generate(speed, size = 'large', ais = null) {
   const GS = GSIZES[size] || GSIZES.large, K = GS.R / 430, N = GS.sys, sys = [], used = new Set();
   let tries = 0;
   while (sys.length < N && tries < 60000) {
@@ -200,17 +211,17 @@ export function generate(speed, size = 'large') {
   const G = {v: 3, speed, size: GSIZES[size] ? size : 'large', R: GS.R, maxH: GS.maxH, t: 0, savedAt: Date.now(), systems: sys, planets, zones, fleets: [], factions: {}, log: [], nid: 1, ov: 0, dirty: true, joinT: 0, tut: 0, started: false};
   st.G = G;
   // IA : capitales éloignées les unes des autres
-  const cand = sys.filter(s => s.r > 170 && s.r < 410), AIL = AIS.slice(0, GS.ais);
-  const caps = [pick(cand)];
+  const cand = sys.filter(s => s.r > 170 && s.r < 410), AIL = (sanitizeAis(ais, size) || AIS.slice(0, GS.ais).map(a => ({...a, lvl: 'normal'}))).map((a, i) => ({...a, id: 'a' + (i + 1)}));
+  const caps = AIL.length ? [pick(cand)] : [];
   while (caps.length < AIL.length) {
     let best = null, bd = -1;
     for (const c of cand) { if (caps.includes(c)) continue; const d = Math.min(...caps.map(k => Math.hypot(k.x - c.x, k.z - c.z))); if (d > bd) { bd = d; best = c; } }
-    caps.push(best);
+    if (!best) break; caps.push(best);
   }
   const docs = ['ind', 'sci', 'mil', 'exp', 'ind', 'mil', 'sci', 'exp'].sort(() => Math.random() - .5);
   AIL.forEach((a, i) => {
-    const f = newFaction(a.id, a.name, a.color, true, docs[i]);
-    f.st = Math.round(rnd(0, 4) * H); f.home = P(caps[i].planets[0]).id;
+    const f = newFaction(a.id, a.name, a.color, true, a.doc || docs[i % docs.length]); f.lvl = a.lvl || 'normal';
+    f.st = Math.round(rnd(0, 4) * H); f.home = caps[i] ? P(caps[i].planets[0]).id : null;
     G.factions[a.id] = f;
   });
   G.factions.P = Object.assign(newFaction('P', 'Pirates', '#9aa3b5', false, 'none'), {npc: true, human: false});

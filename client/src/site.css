@@ -157,6 +157,29 @@ input[type=text]:focus{outline:2px solid var(--cyan);outline-offset:1px}
 .aside ul{padding-left:20px;color:#b9c3e6;margin:0;font-size:16px}
 .aside li{margin-bottom:8px}
 
+/* empires IA du formulaire */
+.f-ai{margin-top:20px}
+.ai-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.ai-head .f{font:600 14px var(--display);color:var(--mute)}
+.ai-count{color:var(--mute);font-size:13.5px}
+.ai-help{color:var(--mute);font-size:14px;margin:4px 0 10px}
+.ais{display:flex;flex-direction:column;gap:8px}
+.ai-row{display:grid;grid-template-columns:38px minmax(0,1.35fr) minmax(0,1fr) minmax(0,1fr) 38px;grid-template-areas:'c n d l x';gap:8px;align-items:center;background:var(--void);border:1px solid var(--line);border-radius:10px;padding:6px}
+.ai-row input[type=text]{padding:8px 10px;font-size:15px;border-radius:8px}
+.ai-row input[type=color]{width:38px;height:38px;border:0;padding:0;background:none;cursor:pointer;border-radius:8px}
+.ai-row input[type=color]::-webkit-color-swatch-wrapper{padding:3px}.ai-row input[type=color]::-webkit-color-swatch{border:0;border-radius:6px}
+select{background:var(--void);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 6px;font:15px var(--body);min-height:38px;width:100%}
+select:focus{outline:2px solid var(--cyan);outline-offset:1px}
+.ai-row .lvl-easy{color:#4fe39a}.ai-row .lvl-normal{color:var(--ink)}.ai-row .lvl-hard{color:#ffb36a}.ai-row .lvl-brutal{color:#ff6a6a}
+.ai-del{width:38px;height:38px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--mute);font-size:20px;cursor:pointer;line-height:1}
+.ai-del:hover{color:#ff9a9d;border-color:#ff9a9d}
+.ai-tools{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:10px}
+.ai-all{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:14px}
+.ai-all select{width:auto}
+.ai-empty{border:1px dashed var(--line);border-radius:10px;padding:14px;color:var(--mute);font-size:14.5px;text-align:center}
+.ai-row [data-k=color]{grid-area:c}.ai-row [data-k=name]{grid-area:n}.ai-row [data-k=doc]{grid-area:d}.ai-row [data-k=lvl]{grid-area:l}.ai-row .ai-del{grid-area:x}
+@media (max-width:640px){.ai-row{grid-template-columns:38px minmax(0,1fr) minmax(0,1fr) 38px;grid-template-areas:'c n n x' 'd d l l'}}
+
 /* classement */
 .tabs{display:flex;gap:6px;margin:30px 0 14px}
 .tabs button{background:none;border:1px solid var(--line);color:var(--mute);border-radius:99px;padding:8px 18px;font:600 15px var(--display);cursor:pointer;min-height:42px}

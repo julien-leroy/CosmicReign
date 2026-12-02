@@ -132,7 +132,7 @@ deploy/nginx.conf   exemple de frontal nginx (facultatif)
 | Méthode | Route | Rôle |
 | --- | --- | --- |
 | GET | `/api/universes` | univers publics et leurs statistiques |
-| POST | `/api/universes` | créer un univers `{name, speed: 1/3/10, priv, creator}` |
+| POST | `/api/universes` | créer un univers `{name, speed: 1/3/10, size, priv, creator, ais}` ; `ais` : liste d'empires IA `{name, color, doc, lvl: easy/normal/hard/brutal}` (10 au maximum en grande galaxie, 6 en moyenne, 4 en petite) |
 | GET | `/api/universes/:id` | informations et top 10 d'un univers |
 | GET | `/api/leaderboard` | meilleures civilisations et meilleurs joueurs (univers publics) |
 | GET | `/api/u/:id/state?token=` | instantané de l'univers pour un joueur |

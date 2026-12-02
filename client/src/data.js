@@ -118,8 +118,19 @@ export const AIS = [
   {id: 'a5', name: 'Ligue de Moraq', color: '#ff7f3f'},
   {id: 'a6', name: 'Collectif Nébra', color: '#4fd6d0'},
   {id: 'a7', name: 'Dynastie Aurel', color: '#e8d66a'},
-  {id: 'a8', name: 'Clans de Kharn', color: '#e06aa8'}
+  {id: 'a8', name: 'Clans de Kharn', color: '#e06aa8'},
+  {id: 'a9', name: 'Archontes de Velis', color: '#7ec8ff'},
+  {id: 'a10', name: 'Marée de Qorrh', color: '#b5e655'}
 ];
+// niveaux de difficulté des empires IA
+// eco : production ; think : secondes d'univers entre deux décisions ; aggr : envie de guerre ; war : supériorité militaire exigée avant d'attaquer
+export const AI_LEVELS = {
+  easy: {n: 'Facile', d: 'Se développe lentement et attaque rarement.', eco: .7, think: 45, aggr: .5, war: 2.2},
+  normal: {n: 'Normal', d: 'Un voisin équilibré.', eco: 1, think: 25, aggr: 1, war: 1.5},
+  hard: {n: 'Difficile', d: 'Produit davantage, décide vite et saisit ses chances.', eco: 1.45, think: 15, aggr: 1.4, war: 1.2},
+  brutal: {n: 'Impitoyable', d: 'Une économie écrasante et une guerre quasi permanente.', eco: 2, think: 10, aggr: 1.9, war: 1.05}
+};
+export const AI_MAX = {large: 10, medium: 6, small: 4};
 export const PCOLORS = ['#3ad1ff', '#ff7ad9', '#f2f4ff', '#c6ff4a', '#7aa7ff', '#8af5d0', '#ff9e8a', '#ffd9f0'];
 
 export const SYL1 = ['Ka', 'Vel', 'Or', 'Tha', 'Zen', 'Ix', 'Mor', 'Ae', 'Ryn', 'Sol', 'Qua', 'Dra', 'Ny', 'Ce', 'Lu', 'Bar', 'Es', 'Ul', 'Tor', 'Vey', 'Sa', 'Ki', 'Nor', 'Hel', 'Pyr', 'Gal', 'Xe', 'Ob', 'Ira', 'Mi', 'Ven', 'Ast', 'Cor', 'Del', 'Fen', 'Ith'];

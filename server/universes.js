@@ -22,10 +22,10 @@ export function loadAll(db) {
   }
   return U.size;
 }
-export function create(db, {name, speed, priv, creator, size}) {
+export function create(db, {name, speed, priv, creator, size, ais}) {
   const u = {id: id6(), name, speed, priv, creator, created: Date.now(), members: new Map(), last: Date.now()};
   const prev = st.G;
-  u.G = generate(speed, size); presim(); u.G.started = true; u.G.name = name;
+  u.G = generate(speed, size, ais); presim(); u.G.started = true; u.G.name = name;
   st.G = prev;
   db.insertUniverse({id: u.id, name, speed, priv: priv ? 1 : 0, creator: creator || null, created: u.created, updated: u.created, state: JSON.stringify(u.G)});
   U.set(u.id, u); return u;
@@ -69,7 +69,7 @@ export function act(u, token, type, a) {
 export function info(u) {
   return withG(u, () => {
     const civs = majors().filter(f => f.joined).map(f => ({name: f.name, color: f.color, human: !!f.human, pseudo: f.pseudo || null, score: score(f.id), planets: owned(f.id).length})).sort((a, b) => b.score - a.score);
-    return {id: u.id, name: u.name, speed: u.speed, size: u.G.size || 'large', maxH: u.G.maxH || 0, priv: u.priv, created: u.created, age: Math.round(u.G.t), humans: [...u.members.values()].length, civs: civs.length, leader: civs[0] || null, top: civs.slice(0, 10)};
+    return {id: u.id, name: u.name, speed: u.speed, size: u.G.size || 'large', maxH: u.G.maxH || 0, priv: u.priv, created: u.created, age: Math.round(u.G.t), humans: [...u.members.values()].length, civs: civs.length, leader: civs[0] || null, top: civs.slice(0, 10), ais: Object.values(u.G.factions).filter(f => f.ai).map(f => f.lvl || 'normal')};
   });
 }
 export function list() { return [...U.values()].filter(u => !u.priv).map(info).sort((a, b) => b.humans - a.humans || b.created - a.created); }

@@ -1,5 +1,6 @@
 // ===== Simulation : économie, constructions, recherche, flottes, combats, PvE, IA, diplomatie =====
-import {PT, BLD, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, STARS, CAP_MOVE} from './data.js';
+import {PT, BLD, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, STARS, CAP_MOVE, AI_LEVELS} from './data.js';
+const LV = f => AI_LEVELS[f.lvl] || AI_LEVELS.normal;
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, addShips, setOwner, touchOwnership, planetRates, popMax, qSlots,
   bCost, bTime, bReq, projReq, techCap, techCost, techTime, shipCost, shipReq, canPay, pay, bioOk, range, colonyCap, spdM, atkM, hpM,
   rnd, ri, pick, clamp, d3, esc, dur, log, bus, startEmpire, art, ecoCap, ecoLoad, vitGrow, foodOf, stamNow, stamMax, STAM_MS, depF, depSites} from './state.js';
@@ -495,7 +496,7 @@ function aiThink(f) {
   if (enemies.length && f.tech.pro >= 1) {
     let best = null, bs = Infinity;
     for (const e of enemies) for (const p of owned(e.id)) { if (!inRange(f, base.id, 'p', p.id)) continue; const s = defPower(p) + d3(SY(base.sys), SY(p.sys)); if (s < bs) { bs = s; best = p; } }
-    if (best && pw > defPower(best) * 1.5 + 20 && !g.fleets.some(fl => fl.owner === f.id && fl.mis === 'atk')) {
+    if (best && pw > defPower(best) * LV(f).war + 20 && !g.fleets.some(fl => fl.owner === f.id && fl.mis === 'atk')) {
       const s = {}; for (const k of MIL) s[k] = Math.floor((base.ships[k] || 0) * .8);
       launch(f, base.id, 'p', best.id, s, 'atk');
     }
@@ -503,12 +504,12 @@ function aiThink(f) {
 }
 function aiDiplo(f) {
   const g = G(); if (!f.joined) return;
-  const my = milOf(f.id), aggr = {mil: .45, ind: .15, sci: .1, exp: .25}[f.doc] || .2;
+  const my = milOf(f.id), aggr = ({mil: .45, ind: .15, sci: .1, exp: .25}[f.doc] || .2) * LV(f).aggr;
   const wars = majors().filter(o => o.joined && atWar(f.id, o.id));
   if (!wars.length && !f.vassalOf && Math.random() < aggr) {
     const nb = neighbors(f.id, range(f) + 20).map(F).filter(o => o.joined && rel(f.id, o.id) === 'paix' && g.t - (f.peaceT[o.id] || -1e9) > 6 * H && o.vassalOf !== f.id && !(hum(o.id) && (protectedF(o.id) || o.vassalOf === f.id)));
     const c = nb.sort((a, b) => milOf(a.id) - milOf(b.id))[0];
-    if (c && my > 1.5 * milOf(c.id) + 60 && (f.att[c.id] || 0) < 20) declareWar(f.id, c.id);
+    if (c && my > LV(f).war * milOf(c.id) + 60 && (f.att[c.id] || 0) < 20) declareWar(f.id, c.id);
   }
   for (const e of wars) {
     const d = g.t - (f.warT[e.id] || 0);
@@ -536,7 +537,7 @@ export function step(dt) {
   econ(dt); moveFleets(dt); mineFleets(dt);
   for (const f of majors()) {
     if (!f.ai || !SIMF.ai) continue;
-    f.aiT -= dt; if (f.aiT <= 0) { f.aiT = 25; aiThink(f); }
+    f.aiT -= dt; if (f.aiT <= 0) { f.aiT = LV(f).think; aiThink(f); }
     f.dipT -= dt; if (f.dipT <= 0) { f.dipT = 20 * 60; aiDiplo(f); }
   }
   for (const z of g.zones) if (z.cd && z.cd <= g.t) { z.cd = 0; z.guards = Object.assign(zero(), ZT[z.tier - 1].g); }
