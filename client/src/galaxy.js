@@ -1,3 +1,4 @@
+import {planetLook} from './terrain.js';
 // ===== Carte galactique (Three.js) : disque spiral en relief, nébuleuses, niveaux de détail =====
 import {PT, STARS, ZT} from './data.js';
 import {st, F, P, SY, Z, majors, owned, range, bus, esc, rnd, clamp} from './state.js';
@@ -250,7 +251,7 @@ function detailFor(s) {
     const p = P(pid), r = orbitR(p.orb);
     const pts = []; for (let k = 0; k <= 64; k++) { const a = k / 64 * 6.283; pts.push(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r)); }
     g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color: 0x6a7ab8, transparent: true, opacity: .28})));
-    const m = new THREE.Mesh(new THREE.SphereGeometry(planetR(p), 20, 14), new THREE.MeshLambertMaterial({color: PT[p.type].col[1], emissive: new THREE.Color(PT[p.type].col[0]).multiplyScalar(.25)}));
+    const m = new THREE.Mesh(new THREE.SphereGeometry(planetR(p), 20, 14), (() => { const L = planetLook(p), c = new THREE.Color(...(p.type === 'oce' || p.type === 'jar' || p.type === 'ter' ? L.liq.map((v, i) => v * .5 + L.g1[i] * .5) : L.g1)); return new THREE.MeshLambertMaterial({color: c, emissive: c.clone().multiplyScalar(.25)}); })());
     g.add(m);
     let ring = null;
     if (p.owner) { ring = new THREE.Mesh(new THREE.RingGeometry(planetR(p) + .45, planetR(p) + .75, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({color: F(p.owner).color, side: THREE.DoubleSide, transparent: true})); g.add(ring); }

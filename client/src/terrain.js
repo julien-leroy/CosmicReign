@@ -42,6 +42,7 @@ export function gen(p) {
   const key = `${p.id}:${p.seed}:${p.type}`;
   let g = CACHE.get(key); if (g) return g;
   if (CACHE.size > 40) CACHE.delete(CACHE.keys().next().value);
+  const TIT = planetLook(p).feats.includes('titans') ? 1.8 : 1;
   const T = TER[p.type], n1 = makeNoise(p.seed), n2 = makeNoise(p.seed + 1013), n3 = makeNoise(p.seed + 7919);
   const fbm = (n, x, y, z, oct, f = 1) => { let a = .5, s = 0, t = 0; for (let i = 0; i < oct; i++) { s += a * n(x * f, y * f, z * f); t += a; a *= .5; f *= 2.03; } return s / t; };
   const ridge = (x, y, z, oct, f) => { let a = .5, s = 0, t = 0; for (let i = 0; i < oct; i++) { const v = 1 - Math.abs(n2(x * f, y * f, z * f)); s += a * v * v; t += a; a *= .5; f *= 2.1; } return s / t; };
@@ -50,7 +51,8 @@ export function gen(p) {
     if (T.gas) return 0;
     let c = fbm(n1, x, y, z, 4, .95) * 1.9 * T.cont;
     const m = ridge(x + 3.1, y, z, 3, 1.5);
-    c += Math.max(0, c + .15) * (m - .35) * .9 * T.mnt;
+    c += Math.max(0, c + .15) * (m - .35) * .9 * T.mnt * TIT;
+    if (TIT > 1) c += Math.pow(Math.max(0, m - .55), 2) * 2.2;
     if (T.craters) { const cr = fbm(n3, x, y, z, 2, 3.2); c -= Math.max(0, cr - .25) * 1.6; }
     if (T.dunes) c += fbm(n3, x, y, z, 2, 5) * .05;
     return c;
@@ -212,3 +214,50 @@ export function decoSites(p) {
   if (DECO.size > 20) DECO.delete(DECO.keys().next().value);
   DECO.set(key, r); return r;
 }
+
+// ---------- identité visuelle d'une planète (palette, particularités) — à la No Man's Sky ----------
+// Chaque planète tire sa palette et ses curiosités de sa graine : peu de biomes sur une même planète,
+// mais des planètes très différentes les unes des autres.
+const LOOK = new Map();
+const hsl = (h, s, l) => { h = ((h % 360) + 360) % 360 / 360; const f = n => { const k = (n + h * 12) % 12, a = s * Math.min(l, 1 - l); return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); }; return [f(0), f(8), f(4)]; };
+export const FEATS = {
+  rings: {n: 'Anneaux', d: 'De vastes anneaux de glace et de poussière ceinturent la planète.'},
+  aurora: {n: 'Aurores', d: 'Des aurores ondulent en permanence au-dessus des pôles.'},
+  crystals: {n: 'Cristaux géants', d: 'Des flèches de cristal luminescent percent la surface.'},
+  biolum: {n: 'Bioluminescence', d: 'La nuit, le sol s’illumine de lueurs vivantes.'},
+  moon: {n: 'Lune géante', d: 'Une lune immense occupe une partie du ciel.'},
+  floating: {n: 'Îles flottantes', d: 'Des rochers dérivent dans le ciel, défiant la gravité.'},
+  titans: {n: 'Pics titanesques', d: 'Des montagnes démesurées, parmi les plus hautes de la galaxie.'},
+  exotic: {n: 'Teintes exotiques', d: 'Une végétation et des mers aux couleurs étonnantes.'}
+};
+export function planetLook(p) {
+  const key = p.id + ':' + p.seed + ':' + p.type; let L = LOOK.get(key); if (L) return L;
+  let s = (p.seed * 9301 + 49297) >>> 0 || 3; const r = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  const t = p.type, ex = r() < .22, feats = [];
+  if (ex) feats.push('exotic');
+  let g1, g2, rock, peak, sand, liq, liqDeep, atmo, glow = null, flora;
+  const H = (a, b) => a + r() * (b - a);
+  switch (t) {
+    case 'jar': case 'ter': case 'oce': {
+      const gh = ex ? pickOf(r, [290, 320, 200, 30, 0]) + H(-12, 12) : H(70, 150) + (t === 'jar' ? 0 : H(-25, 10)), sat = H(.35, .6);
+      g1 = hsl(gh, sat, H(.26, .36)); g2 = hsl(gh + H(-25, 25), sat * .9, H(.3, .42)); rock = hsl(H(15, 40), H(.08, .22), H(.32, .42)); peak = hsl(210, .15, .93); sand = hsl(H(35, 50), .35, H(.66, .76));
+      const wh = ex ? pickOf(r, [280, 150, 330, 175]) : H(195, 225); liq = hsl(wh, H(.5, .7), H(.38, .46)); liqDeep = hsl(wh + 8, .7, .14); atmo = hsl(ex ? gh : H(200, 215), .65, .66); flora = hsl(gh, .5, .55); break;
+    }
+    case 'des': { const dh = ex ? pickOf(r, [0, 340, 200]) : H(18, 42); g1 = hsl(dh, H(.45, .65), H(.5, .6)); g2 = hsl(dh + H(-12, 12), .5, H(.4, .5)); rock = hsl(dh - 8, .45, .3); peak = hsl(dh, .25, .78); sand = hsl(dh + 5, .45, .72); atmo = hsl(dh + 10, .6, .68); flora = hsl(dh + 60, .4, .5); break; }
+    case 'gla': { const ih = ex ? pickOf(r, [170, 300, 330]) : H(195, 215); g1 = hsl(ih, H(.15, .35), .88); g2 = hsl(ih + 10, .3, .78); rock = hsl(ih + 20, .12, .45); peak = [1, 1, 1]; sand = hsl(ih, .25, .82); liq = hsl(ih, .45, .7); liqDeep = hsl(ih + 10, .5, .45); atmo = hsl(ih, .55, .8); flora = hsl(ih, .6, .6); break; }
+    case 'vol': { const blue = ex; g1 = hsl(H(0, 20), .15, H(.1, .15)); g2 = hsl(H(10, 25), .2, .18); rock = hsl(15, .12, .22); peak = hsl(20, .1, .35); sand = hsl(15, .2, .2); glow = blue ? hsl(195, .95, .55) : hsl(H(10, 28), 1, .55); liq = glow; liqDeep = blue ? hsl(220, .9, .35) : hsl(5, .95, .4); atmo = blue ? hsl(200, .7, .6) : hsl(H(10, 25), .8, .55); flora = glow; break; }
+    case 'tox': { const th = ex ? pickOf(r, [280, 310]) : H(60, 95); g1 = hsl(th, .5, .35); g2 = hsl(th + 20, .45, .42); rock = hsl(th - 20, .3, .25); peak = hsl(th, .3, .55); sand = hsl(th + 10, .5, .55); liq = hsl(th + 40, .8, .45); liqDeep = hsl(th + 50, .8, .2); atmo = hsl(th, .7, .6); flora = hsl(th + 60, .6, .55); break; }
+    case 'ast': { const ah = ex ? pickOf(r, [200, 280, 0]) : H(20, 40); g1 = hsl(ah, H(.05, .2), H(.33, .45)); g2 = hsl(ah, .1, .26); rock = hsl(ah, .08, .22); peak = hsl(ah, .1, .55); sand = g1; atmo = null; flora = g1; break; }
+    default: { g1 = hsl(H(20, 40), .5, .65); g2 = hsl(H(10, 30), .5, .5); rock = g2; peak = g1; sand = g1; atmo = hsl(35, .6, .7); flora = g1; }
+  }
+  // curiosités : environ une planète sur deux en a au moins une
+  const roll = (k, pr) => { if (r() < pr) feats.push(k); };
+  roll('rings', t === 'gaz' ? .55 : .14); if (t !== 'gaz') { roll('titans', t === 'ast' ? .05 : .16); roll('moon', .16); roll('floating', .08); roll('crystals', t === 'gla' || t === 'des' ? .2 : .1); }
+  if (atmo && t !== 'gaz') roll('aurora', t === 'gla' ? .45 : .14);
+  if (['jar', 'ter', 'oce', 'tox'].includes(t)) roll('biolum', .14);
+  const crystal = hsl(pickOf(r, [190, 280, 320, 150, 45]), .9, .62), aur = hsl(pickOf(r, [130, 160, 290, 320]), .9, .6);
+  L = {g1, g2, rock, peak, sand, liq, liqDeep, atmo, glow, flora, crystal, aur, feats, ringTilt: H(-.5, .5), ringHue: H(0, 360), moonA: H(0, 6.28), seed: Math.floor(r() * 1e9)};
+  if (LOOK.size > 60) LOOK.delete(LOOK.keys().next().value);
+  LOOK.set(key, L); return L;
+}
+function pickOf(r, arr) { return arr[Math.floor(r() * arr.length)]; }

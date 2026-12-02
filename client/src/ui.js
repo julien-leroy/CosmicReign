@@ -1,3 +1,4 @@
+import {planetLook, FEATS} from './terrain.js';
 // ===== Interface : barre du haut, panneaux, tiroirs, départ, tutoriel =====
 import {RES, RN, PT, STARS, BLD, BORDER, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, DOCS, SPEEDS, PCOLORS} from './data.js';
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates, popMax, workers, habOf, qSlots, bCost, bTime, bReq, projReq,
@@ -131,6 +132,7 @@ function renderPlanetPanel() {
   el.hidden = false;
   const p = P(PV.pid), me = F('me'), mine = p.owner === 'me', ty = PT[p.type];
   let h = `<div class="ph"><div><h2>${esc(p.name)}</h2><div class="sub"><span class="chip" style="--c:${ty.col[1]}">${ty.n}</span><span>Taille ${p.size}/5</span><span>Habitabilité ${Math.round(habOf(p) * 100)} %</span>${p.owner ? fspan(p.owner) + (F(p.owner).capital === p.id ? ' · capitale' : '') : '<span class="mut">Libre</span>'}</div></div></div>`;
+  { const fe = planetLook(p).feats; if (fe.length) h += `<div class="feats">${fe.map(k => `<span class="chip feat" title="${esc(FEATS[k].d)}">✦ ${FEATS[k].n}</span>`).join('')}</div>`; }
   if (!mine) {
     const intel = me.intel[p.id];
     h += `<div class="row"><span>Richesse</span><span>Métal ×${ty.rich.M} · Énergie ×${ty.rich.E} · Cristaux ×${ty.rich.C}</span></div>`;
@@ -440,7 +442,7 @@ bus.on('hover', (o, x, y) => {
   let h = '';
   if (o.k === 's') { const s = SY(o.id); h = `<b>${esc(s.name)}</b><br>${STARS[s.star].n} · ${s.planets.length} planète${s.planets.length > 1 ? 's' : ''}${s.owner ? '<br>' + fspan(s.owner) : ''}`; }
   else if (o.k === 'z') { const z = Z(o.id); h = `<b>${esc(z.name)}</b> ${'★'.repeat(z.tier)}<br>${z.cd > G().t ? 'Pillée, revient dans ' + rt(z.cd - G().t) : 'Zone PvE'}`; }
-  else { const p = P(o.id); h = `<b>${esc(p.name)}</b><br>${PT[p.type].n} · taille ${p.size}${p.owner ? '<br>' + fspan(p.owner) : ''}`; }
+  else { const p = P(o.id), fe = planetLook(p).feats; h = `<b>${esc(p.name)}</b><br>${PT[p.type].n} · taille ${p.size}${p.owner ? '<br>' + fspan(p.owner) : ''}${fe.length ? `<br><span style="color:#ffd36a">✦ ${fe.map(k => FEATS[k].n).join(' · ')}</span>` : ''}`; }
   if (GX.target) { const ok = targetCheck(GX.target, o.k === 'z' ? 'z' : 'p', o.k === 's' ? SY(o.id).planets[0] : o.id); if (o.k !== 's') h += `<br><span class="${ok === true ? 'okc' : 'warnc'}">${ok === true ? 'Cible valide · trajet ' + rt(travelTime(F('me'), GX.target.from, o.k === 'z' ? 'z' : 'p', o.id, GX.target.ships)) : esc(ok)}</span>`; }
   tip.innerHTML = h; tip.style.display = 'block'; tip.style.left = (x + 16) + 'px'; tip.style.top = (y + 14) + 'px';
 });
