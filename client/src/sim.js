@@ -2,7 +2,7 @@
 import {PT, BLD, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, STARS, CAP_MOVE} from './data.js';
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, addShips, setOwner, touchOwnership, planetRates, popMax, qSlots,
   bCost, bTime, bReq, projReq, techCap, techCost, techTime, shipCost, shipReq, canPay, pay, bioOk, range, colonyCap, spdM, atkM, hpM,
-  rnd, ri, pick, clamp, d3, esc, dur, log, bus, startEmpire, art, ecoCap, ecoLoad, vitGrow, stamNow, stamMax, depF} from './state.js';
+  rnd, ri, pick, clamp, d3, esc, dur, log, bus, startEmpire, art, ecoCap, ecoLoad, vitGrow, stamNow, stamMax, depF, depSites} from './state.js';
 
 const G = () => st.G;
 export const fn = id => esc(F(id).name);
@@ -101,14 +101,16 @@ function ecology(p, f, hrs) {
     }
   }
 }
-export function mineClick(f, p, k) {
+export function mineClick(f, p, k, si) {
+  const site = depSites(p)[si | 0]; if (site && site.k !== k) return 'Filon inconnu.';
+  const richS = site ? site.rich : 1;
   if (p.owner !== f.id) return null;
   const now = Date.now(); if (p.lastClick && now - p.lastClick < 110) return null; p.lastClick = now;
   const s = stamNow(p); if (s < 1) return 'Vos équipes sont épuisées : elles reprennent des forces.';
   p.stam = s - 1; p.stamAt = now;
   const ty = PT[p.type], L = k === 'M' ? (p.b.mine || 0) : (p.b.raf || 0);
   const base = k === 'M' ? (5 + 2 * L) * ty.rich.M : (1.5 + L) * ty.rich.C;
-  const y = Math.max(k === 'M' ? 1 : 0, Math.round(base * depF(p, k) * (.8 + Math.random() * .5)));
+  const y = Math.max(k === 'M' ? 1 : 0, Math.round(base * richS * depF(p, k) * (.8 + Math.random() * .5)));
   if (p.rsv[k] <= 0) return 'Ce gisement est épuisé.';
   p.rsv[k] = Math.max(0, p.rsv[k] - y * 2); f.res[k] += y;
   p.vit = Math.max(0, p.vit - (k === 'M' ? .03 : .05));
@@ -496,7 +498,7 @@ export function dispatch(fid, type, a = {}) {
     case 'research': return startResearch(f, a.k);
     case 'ships': return queueShips(f, pl, a.k, clamp(a.n | 0, 1, 50));
     case 'launch': { const r = launch(f, a.from, a.tk, a.tid, a.ships || {}, a.mis); return typeof r === 'string' ? r : null; }
-    case 'mine': { const r = mineClick(f, pl, a.k === 'C' ? 'C' : 'M'); return typeof r === 'number' ? {y: r} : r; }
+    case 'mine': { const r = mineClick(f, pl, a.k === 'C' ? 'C' : 'M', a.s | 0); return typeof r === 'number' ? {y: r} : r; }
     case 'capmove': return moveCapital(f, a.pid);
     case 'dip': return DIPLO[a.v] ? DIPLO[a.v](fid, a.f) : 'Action inconnue';
     case 'offer': return answerOffer(fid, a.id, !!a.ok);

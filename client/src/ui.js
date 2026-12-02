@@ -2,7 +2,7 @@
 import {RES, RN, PT, STARS, BLD, BORDER, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, DOCS, SPEEDS, PCOLORS} from './data.js';
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates, popMax, workers, habOf, qSlots, bCost, bTime, bReq, projReq,
   techCap, techCost, techTime, shipCost, shipReq, canPay, range, colonyCap, bioOk, esc, fmt, dur, d3, clamp, bus, log, save, wipeSave,
-  generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art} from './state.js';
+  generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites} from './state.js';
 import {startBuild, cancelBuild, startProj, startResearch, queueShips, launch, travelTime, inRange, maxShield, zonePower, defPower, zoneMult,
   rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, capCost, CAP_CD, dispatch, OFFER, score} from './sim.js';
 import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt} from './galaxy.js';
@@ -301,7 +301,7 @@ function renderLog() {
 const TUTO = [
   {t: 'Une civilisation émerge', x: p => `Votre peuple vient de s’éveiller sur ${esc(p.name)}. Cette vue montre votre planète : chaque bâtiment se dresse à sa surface et grandit avec son niveau. Les lumières sont vos villes.`},
   {t: 'Les ressources', x: () => 'En haut : Métal, Énergie, Cristaux et Science, avec la production par heure. Chaque construction coûte des ressources et du temps, et l’univers continue de tourner quand vous fermez la page.', hl: '#res'},
-  {t: 'À la sueur du front', x: () => 'Au début, vos mines tournent au ralenti. Cliquez sur le filon de métal ou sur les cristaux, devant la ville, pour extraire à la main. Mais chaque coup vide la planète et abîme son écosystème : surveillez la jauge Écosystème (survolez-la pour comprendre).', hl: '#tg-stam'},
+  {t: 'À la sueur du front', x: () => 'Au début, vos mines tournent au ralenti. Cliquez sur les filons de métal (colonnes dorées) ou de cristaux (colonnes cyan) pour extraire à la main. Faites tourner la planète à la souris, ou utilisez « Filon suivant » : certains gisements lointains sont bien plus riches. Mais chaque coup vide la planète et abîme son écosystème.', hl: '#tg-stam'},
   {t: 'La population au travail', x: () => 'Vos habitants font tourner les bâtiments. Si la main-d’œuvre manque, la production baisse : les Habitations augmentent la population maximale.', hl: '#tg-workers'},
   {t: 'Premier chantier', x: () => 'Améliorez la Mine de métal dans l’onglet Bâtiments.', done: p => (p.b.mine || 0) >= 2 || p.q.some(q => q.k === 'mine'), hl: '#bld-mine', tab: 'b'},
   {t: 'La science', x: () => 'Construisez un Centre de recherche (il demande des Cristaux : pensez à la Raffinerie), puis un Laboratoire de propulsion. La recherche Propulsion 1 (bouton Recherche en haut) permet de quitter votre monde.', done: p => p.b.lab || p.q.some(q => q.k === 'lab'), hl: '#bld-lab', tab: 'b'},
@@ -384,7 +384,7 @@ function act(b) {
     case 'tskip': G().tut = -1; break;
     case 'cview': GX.sel = {k: 's', id: P(+v).sys}; focusOn({k: 'p', id: +v}, 150); break;
     case 'settle': settle(+v); break;
-    case 'pview': planetView(v); break;
+    case 'pview': { const m = planetView(v); if (m) toast(m); break; }
     case 'capmove': { const r = doAction('capmove', {pid: P0.id}); if (r) toast(r); break; }
     case 'wipe': modal({title: 'Recommencer ?', text: 'Votre univers actuel sera définitivement effacé.', choices: [{l: 'Effacer et recommencer', fn: () => { wipeSave(); location.reload(); }}, {l: 'Annuler', p: 1}]}); break;
   }
@@ -430,7 +430,7 @@ bus.on('hover', (o, x, y) => {
 bus.on('phover', (h, x, y) => {
   const tip = $('#tip'); tip.classList.remove('wide'); if (!h || h.k === 'planet') { tip.style.display = 'none'; return; }
   const p = P(PV.pid);
-  if (h.k === 'dep') { const mine = p.owner === 'me', k = h.id; tip.innerHTML = `<b>${k === 'M' ? 'Filon de métal' : 'Affleurement de cristaux'}</b> · ${Math.round(p.rsv[k] / p.res0[k] * 100)} % restant<br>${mine ? `Cliquez pour extraire à la main (${Math.floor(stamNow(p))} coups disponibles).<br><span class="mut">Chaque coup vide le gisement et abîme un peu l’écosystème.</span>` : '<span class="mut">Gisement d’une planète qui ne vous appartient pas.</span>'}`; }
+  if (h.k === 'dep') { const mine = p.owner === 'me', k = h.id, site = depSites(p)[h.s] || {rich: 1}; tip.innerHTML = `<b>${k === 'M' ? 'Filon de métal' : 'Gisement de cristaux'}</b> · richesse ×${site.rich}<br><span class="mut">Réserves de la planète : ${Math.round(p.rsv[k] / p.res0[k] * 100)} %</span><br>${mine ? `Cliquez pour extraire à la main (${Math.floor(stamNow(p))} coups disponibles).<br><span class="mut">Chaque coup vide le gisement et abîme un peu l’écosystème.</span>` : '<span class="mut">Gisement d’une planète qui ne vous appartient pas.</span>'}`; }
   else tip.innerHTML = `<b>${BLD[h.id].n}</b> · niveau ${p.b[h.id] || 0}<br><span class="mut">${BLD[h.id].d}</span>${p.owner === 'me' ? '<br>Cliquez pour l’améliorer.' : ''}`;
   tip.style.display = 'block'; tip.style.left = (x + 16) + 'px'; tip.style.top = (y + 14) + 'px';
 });
@@ -438,7 +438,7 @@ bus.on('pclick', h => { if (h.k === 'b' && P(PV.pid).owner === 'me') { UI.ptab =
 bus.on('modal', m => modal(m));
 bus.on('toast', m => toast(m));
 bus.on('mined', () => renderAll());
-PV.onMine = k => doAction('mine', {pid: PV.pid, k});
+PV.onMine = (k, si) => doAction('mine', {pid: PV.pid, k, s: si});
 bus.on('fx', (x, y, z, c) => fxAt(x, y, z, c));
 bus.on('colony', p => toast(`Nouvelle colonie : ${p.name}`));
 bus.on('emerged', () => renderAll(true));
@@ -571,7 +571,7 @@ function tipHTML(key) {
   if (k === 'eco') { const L = ecoLoad(p), K = ecoCap(p); return `<b>Écosystème : ${Math.round(p.vit)} %</b><div class="tr"><span>Charge des habitants</span><b>${L.pop.toFixed(1)}</b></div><div class="tr"><span>Pollution industrielle</span><b>${L.ind.toFixed(1)}</b></div>${L.scar ? `<div class="tr"><span>Sous-sol éventré</span><b>${L.scar}</b></div>` : ''}<div class="tr"><span>Capacité de la planète</span><b>${K.toFixed(1)}</b></div><p>${L.tot > K ? '<span class="warnc">La charge dépasse la capacité : l’écosystème se dégrade.</span>' : '<span class="okc">La planète se régénère.</span>'}</p><p class="mut">Sous 40 % la production baisse, sous 30 % la population meurt, sous 12 % les bâtiments tombent en ruine. Remèdes : Station écologique, Recyclage industriel, Restauration de la biosphère, Terraformation, moins d’industrie lourde.</p>`; }
   if (k === 'rsv') return `<b>Gisements de ${esc(p.name)}</b><div class="tr"><span>Métal</span><b>${fmt(p.rsv.M)} / ${fmt(p.res0.M)}</b></div><div class="tr"><span>Cristaux</span><b>${fmt(p.rsv.C)} / ${fmt(p.res0.C)}</b></div><p class="mut">Les mines, les raffineries et l’extraction manuelle puisent dans ces réserves, qui ne se renouvellent pas. Sous 30 %, le rendement chute ; sous 10 %, le sous-sol éventré abîme l’écosystème. Il faudra coloniser ailleurs, voire déménager la capitale.</p>`;
   if (k === 'prod') return `<b>Production de ${esc(p.name)}</b><p>Par heure réelle, après main-d’œuvre (${Math.round(planetRates(p).eff * 100)} %), écosystème (${Math.round(vitProd(p) * 100)} %) et épuisement des gisements (métal ${Math.round(depF(p, 'M') * 100)} %, cristaux ${Math.round(depF(p, 'C') * 100)} %).</p>`;
-  if (k === 'stam') return `<b>Extraction manuelle</b><p>Cliquez sur le filon de métal ou sur l’affleurement de cristaux dans la vue de la planète pour mettre vos équipes au travail.</p><p class="mut">${stamMax(p)} coups au maximum (plus avec la population), 1 coup récupéré toutes les 4 secondes. Chaque coup vide le gisement et abîme un peu l’écosystème.</p>`;
+  if (k === 'stam') return `<b>Extraction manuelle</b><p>Cliquez sur les filons de métal (dorés) ou les gisements de cristaux (cyan) dans la vue de la planète pour mettre vos équipes au travail. Faites tourner le globe : d’autres filons, parfois bien plus riches, sont dispersés à sa surface.</p><p class="mut">${stamMax(p)} coups au maximum (plus avec la population), 1 coup récupéré toutes les 4 secondes. Chaque coup vide le gisement et abîme un peu l’écosystème.</p>`;
   return '';
 }
 let tipEl = null;

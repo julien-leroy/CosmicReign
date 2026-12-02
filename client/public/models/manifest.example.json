@@ -1,0 +1,21 @@
+{
+  "hab": "habitations.glb",
+  "mine": "mine.glb",
+  "cen": "centrale.glb",
+  "raf": "raffinerie.glb",
+  "eco": "station-ecologique.glb",
+  "lab": "centre-recherche.glb",
+  "pro": "labo-propulsion.glb",
+  "ars": "arsenal.glb",
+  "def": "defense.glb",
+  "gov": "centre-administratif.glb",
+  "station": {"file": "station-orbitale.glb", "size": 2.6},
+  "depM": "filon-metal.glb",
+  "depC": "gisement-cristaux.glb",
+  "son": {"file": "sonde.glb", "rotY": 0},
+  "col": "vaisseau-colonial.glb",
+  "chs": "chasseur.glb",
+  "fre": "fregate.glb",
+  "cro": "croiseur.glb",
+  "cui": "cuirasse.glb"
+}

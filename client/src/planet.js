@@ -2,7 +2,7 @@
 // Le globe ne tourne pas sur lui-même : c'est l'étoile qui tourne autour (cycle jour/nuit de 4 min),
 // pour que la colonie reste face à la caméra. On fait pivoter la vue à la souris.
 import {PT, STARS, SK} from './data.js';
-import {st, F, P, SY, bus, clamp} from './state.js';
+import {st, F, P, SY, bus, clamp, depSites} from './state.js';
 import {maxShield} from './sim.js';
 
 const THREE = window.THREE;
@@ -39,7 +39,7 @@ function noise(seed) {
 }
 function surfaceTex(p) {
   const key = p.id + p.type; if (texCache.has(key)) return texCache.get(key);
-  const W = 1024, H = 512, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  const W = 1536, H = 768, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
   const vn = noise(p.seed), pal = PAL[p.type].map(([t, h]) => [t, hexRGB(h)]), img = g.createImageData(W, H), d = img.data, gas = p.type === 'gaz';
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const u = x / W, v = y / H;
@@ -47,7 +47,7 @@ function surfaceTex(p) {
       : vn(u, v, 4) * .5 + vn(u, v, 8) * .25 + vn(u, v, 16) * .15 + vn(u, v, 32) * .1;
     if (['ter', 'jar', 'oce', 'gla'].includes(p.type) && Math.abs(v - .5) > .41) n = Math.max(n, .92 + (Math.abs(v - .5) - .41) * 2);
     let col = pal[pal.length - 1][1]; for (const [t, cc] of pal) if (n <= t) { col = cc; break; }
-    const k = (y * W + x) * 4, sh = .86 + vn(u, v, 64) * .28;
+    const k = (y * W + x) * 4, sh = .86 + vn(u, v, 64) * .2 + vn(u, v, 128) * .08;
     d[k] = col[0] * sh; d[k + 1] = col[1] * sh; d[k + 2] = col[2] * sh; d[k + 3] = 255;
   }
   g.putImageData(img, 0, 0);
@@ -85,7 +85,6 @@ const C0 = dirOf(COL.u, COL.lat), EAST = new THREE.Vector3(0, 1, 0).cross(C0).no
 // emplacements (est, nord) en unités de surface
 const SLOT = {hab: [0, 0], gov: [0, 1.8], lab: [1.9, 1], pro: [3.4, .2], ars: [2.9, -1.6], def: [1.3, -2.4], mine: [-2.1, -1.4], raf: [-3.4, .15], cen: [-2, 1.7], eco: [-.45, 3.2]};
 for (const k in SLOT) { SLOT[k][0] *= 1; }
-const DEP = {M: [-3.6, -2.9], C: [.2, -3.9]};
 function surfPoint(e, n, lift = 0) {
   const v = C0.clone().addScaledVector(EAST, e / RP).addScaledVector(NORTH, n / RP).normalize();
   return {pos: v.clone().multiplyScalar(RP + lift), up: v};
@@ -108,6 +107,7 @@ function mats() {
 const box = (w, h, d, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.y = h / 2; return o; };
 const cyl = (rt, rb, h, m, seg = 12) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), m); o.position.y = h / 2; return o; };
 function buildingMesh(k, L, accent) {
+  const ext = model(k, accent); if (ext) { ext.userData.anim = []; return ext; }
   const M = mats(), g = new THREE.Group(), acc = new THREE.MeshBasicMaterial({color: accent}), anim = [];
   const add = (o, x = 0, y = 0, z = 0) => { o.position.x += x; o.position.y += y; o.position.z += z; g.add(o); return o; };
   switch (k) {
@@ -171,6 +171,7 @@ function buildingMesh(k, L, accent) {
   g.userData.anim = anim; return g;
 }
 function stationMesh(L, accent) {
+  const ext = model('station', accent); if (ext) { ext.scale.multiplyScalar(1 + L * .1); return ext; }
   const M = mats(), g = new THREE.Group();
   g.add(new THREE.Mesh(new THREE.TorusGeometry(1.1 + L * .12, .09, 8, 40), M.metal));
   g.add(new THREE.Mesh(new THREE.TorusGeometry(1.1 + L * .12, .035, 6, 40), new THREE.MeshBasicMaterial({color: accent})));
@@ -178,6 +179,38 @@ function stationMesh(L, accent) {
   g.add(new THREE.Mesh(new THREE.SphereGeometry(.28, 12, 8), M.wall));
   return g;
 }
+// ---------- modèles 3D externes (glTF / GLB) ----------
+// Déposez des fichiers dans client/public/models/ et déclarez-les dans models/manifest.json :
+// {"hab": "habitations.glb", "station": {"file": "station.glb", "size": 2.6, "rotY": 90}}
+// Tout modèle absent garde sa forme procédurale.
+const MODELS = {};
+const MODEL_SIZE = {station: 2.6, depM: 1.1, depC: 1.1, son: .35, col: .75, chs: .4, fre: .55, cro: .75, cui: 1};
+function normalize(o, size) {
+  const b = new THREE.Box3().setFromObject(o), sz = new THREE.Vector3(); b.getSize(sz);
+  o.scale.multiplyScalar(size / Math.max(sz.x, sz.y, sz.z, 1e-6));
+  const b2 = new THREE.Box3().setFromObject(o), c = new THREE.Vector3(); b2.getCenter(c);
+  o.position.x -= c.x; o.position.z -= c.z; o.position.y -= b2.min.y;
+  const w = new THREE.Group(); w.add(o); return w;
+}
+export async function loadModels() {
+  if (!THREE.GLTFLoader) return 0;
+  let man; try { const r = await fetch('models/manifest.json'); if (!r.ok) return 0; man = await r.json(); } catch (e) { return 0; }
+  const loader = new THREE.GLTFLoader();
+  await Promise.all(Object.entries(man).map(([k, m]) => new Promise(res => {
+    const def = typeof m === 'string' ? {file: m} : m;
+    loader.load('models/' + def.file, g => { const o = g.scene; if (def.rotY) o.rotation.y = def.rotY * Math.PI / 180; MODELS[k] = normalize(o, def.size || MODEL_SIZE[k] || 1.3); res(); }, undefined, e => { console.warn('Modèle introuvable :', def.file, e); res(); });
+  })));
+  if (R) R.sig = null; // reconstruit la colonie avec les modèles
+  return Object.keys(MODELS).length;
+}
+function model(k, accent) {
+  const src = MODELS[k]; if (!src) return null;
+  const o = src.clone(true);
+  // les matériaux nommés « accent » ou « faction » prennent la couleur de l'empire
+  o.traverse(c => { if (c.isMesh && c.material && /accent|faction/i.test(c.material.name || '')) { c.material = c.material.clone(); c.material.color.set(accent); } });
+  return o;
+}
+
 const shipGeo = (() => { const g = new THREE.ConeGeometry(.12, .45, 4); g.rotateX(Math.PI / 2); return g; })();
 
 // ---------- scène ----------
@@ -187,7 +220,7 @@ export function initPlanet(canvas) {
   const scene = new THREE.Scene(); scene.background = new THREE.Color(0x020309);
   const cam = new THREE.PerspectiveCamera(42, 1, .1, 4000);
   const ctl = new THREE.OrbitControls(cam, canvas);
-  Object.assign(ctl, {enableDamping: true, dampingFactor: .08, enablePan: false, minDistance: 3, maxDistance: 70, rotateSpeed: .5, zoomSpeed: .9});
+  Object.assign(ctl, {enableDamping: true, dampingFactor: .08, enablePan: false, minDistance: RP + 1.6, maxDistance: 75, rotateSpeed: .5, zoomSpeed: .9});
   const glow = glowTex();
   // ciel étoilé
   { const n = 3500, p = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const u = Math.random() * 2 - 1, t = Math.random() * 6.283, s = Math.sqrt(1 - u * u); p.set([Math.cos(t) * s * 1500, u * 1500, Math.sin(t) * s * 1500], i * 3); }
@@ -225,20 +258,21 @@ export function initPlanet(canvas) {
   const orbit = new THREE.Group(); scene.add(orbit);
   const sibs = new THREE.Group(); scene.add(sibs);
   R = {renderer, scene, cam, ctl, planet, planetMat, clouds, atmo, atmoMat, shield, shieldMat, sun, amb, sunSprite, colony, orbit, sibs, glow, ray: new THREE.Raycaster(), hits: [], lightsCnv: document.createElement('canvas'), smoke: []};
-  R.lightsTex = new THREE.CanvasTexture(R.lightsCnv);
+  R.lightsTex = new THREE.CanvasTexture(R.lightsCnv); window.__CRP = R;
+  if (window.CR_BACKEND) loadModels().then(n => { if (n) console.log(`${n} modèle(s) 3D chargé(s)`); });
   const fx = document.createElement('div'); fx.id = 'pfx'; document.body.appendChild(fx); R.fx = fx;
   const resize = () => { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); cam.aspect = w / h; const side = w > 900 ? 430 : 0; if (side) cam.setViewOffset(w, h, side / 2, 0, w, h); else cam.clearViewOffset(); cam.updateProjectionMatrix(); };
   addEventListener('resize', resize); resize(); R.resize = resize;
   let down = null;
-  canvas.addEventListener('pointerdown', e => { down = {x: e.clientX, y: e.clientY}; });
+  canvas.addEventListener('pointerdown', e => { down = {x: e.clientX, y: e.clientY}; if (R) R.fly = null; });
   canvas.addEventListener('pointermove', e => { PV.mouse = {x: e.clientX, y: e.clientY}; const h = hitTest(e.clientX, e.clientY); PV.hover = h; bus.emit('phover', h, e.clientX, e.clientY); canvas.style.cursor = h ? (h.k === 'dep' ? 'crosshair' : 'pointer') : 'grab'; });
   canvas.addEventListener('pointerleave', () => { PV.hover = null; bus.emit('phover', null); });
   canvas.addEventListener('pointerup', e => {
     if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) { down = null; return; } down = null;
     const h = hitTest(e.clientX, e.clientY); if (!h) return;
     if (h.k === 'dep') {
-      const r = PV.onMine ? PV.onMine(h.id) : null;
-      if (r && typeof r === 'object') { floatText(e.clientX, e.clientY, `+${r.y}`, h.id === 'M' ? '#e6ebf5' : '#7fe7f2'); burst(h.id); bus.emit('mined'); }
+      const r = PV.onMine ? PV.onMine(h.id, h.s) : null;
+      if (r && typeof r === 'object') { floatText(e.clientX, e.clientY, `+${r.y}`, h.id === 'M' ? '#e6ebf5' : '#7fe7f2'); burst(h.id, h.s); bus.emit('mined'); }
       else if (r) bus.emit('toast', r);
       return;
     }
@@ -251,14 +285,17 @@ function hitTest(x, y) {
   const hit = R.ray.intersectObjects([R.planet, ...R.hits], true)[0];
   if (!hit) return null;
   let o = hit.object; while (o && !o.userData.hit) o = o.parent;
-  return o ? o.userData.hit : null;
+  if (o) return o.userData.hit;
+  // clic sur le sol tout près d'un filon : on le compte comme un clic sur le filon
+  for (const k in (R.deps || {})) if (R.deps[k].position.distanceTo(hit.point) < .9) return R.deps[k].userData.hit;
+  return null;
 }
 function floatText(x, y, txt, col) {
   const d = document.createElement('div'); d.className = 'ftxt'; d.textContent = txt; d.style.left = x + 'px'; d.style.top = y + 'px'; d.style.color = col;
   R.fx.appendChild(d); setTimeout(() => d.remove(), 1100);
 }
-function burst(k) {
-  const d = R.deps && R.deps[k]; if (!d) return;
+function burst(k, idx) {
+  const d = R.deps && R.deps[idx]; if (!d) return;
   for (let i = 0; i < 8; i++) {
     const m = new THREE.Mesh(new THREE.TetrahedronGeometry(.06), k === 'M' ? mats().ore : mats().crys);
     m.position.copy(d.position).addScaledVector(d.userData.up, .3);
@@ -297,16 +334,21 @@ function buildColony(p) {
   // fosses de mine (épuisement)
   const pits = Math.floor((1 - p.rsv.M / p.res0.M) * 10);
   for (let i = 0; i < pits; i++) { const d = new THREE.Mesh(new THREE.CircleGeometry(.25 + r() * .35, 18), mats().pit); d.rotation.x = -Math.PI / 2; const g = new THREE.Group(); g.add(d); place(g, -1.6 - 1.6 * r() - .6, -1.1 - 1.8 * r() + .6, .015); colony.add(g); }
-  // filons (cliquables)
-  for (const k of ['M', 'C']) {
-    if (k === 'C' && p.res0.C <= 0) continue;
-    const left = p.rsv[k] / p.res0[k], s = .45 + .55 * Math.sqrt(left), g = new THREE.Group();
-    if (k === 'M') for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(new THREE.DodecahedronGeometry(.18 + (i % 3) * .07), i % 2 ? mats().rock : mats().ore); m.position.set((i - 2.5) * .17, .08, ((i * 7) % 3 - 1) * .14); m.rotation.set(i, i * 2, 0); g.add(m); }
+  // filons (cliquables) répartis sur tout le globe, avec une colonne de lumière pour les repérer depuis l'orbite
+  depSites(p).forEach((site, idx) => {
+    const k = site.k, left = p.rsv[k] / Math.max(1, p.res0[k]), s0 = (.45 + .55 * Math.sqrt(left)) * (.75 + site.rich * .3), g = new THREE.Group();
+    const ext = model(k === 'M' ? 'depM' : 'depC', accent);
+    if (ext) g.add(ext);
+    else if (k === 'M') for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(new THREE.DodecahedronGeometry(.18 + (i % 3) * .07), i % 2 ? mats().rock : mats().ore); m.position.set((i - 2.5) * .17, .08, ((i * 7) % 3 - 1) * .14); m.rotation.set(i, i * 2, 0); g.add(m); }
     else for (let i = 0; i < 6; i++) { const m = cyl(0, .08, .35 + (i % 3) * .18, mats().crys, 6); m.position.x = (i - 2.5) * .12; m.position.z = ((i * 5) % 3 - 1) * .1; m.rotation.z = (i - 2.5) * .12; g.add(m); }
-    g.scale.setScalar(s * .9); place(g, DEP[k][0], DEP[k][1]); g.userData.hit = {k: 'dep', id: k}; g.userData.up = surfPoint(DEP[k][0], DEP[k][1]).up;
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({map: R.glow, color: k === 'M' ? '#ffd36a' : '#7fe7f2', transparent: true, opacity: .35, depthWrite: false, blending: THREE.AdditiveBlending})); halo.scale.set(1.6, 1.6, 1); halo.position.y = .3; g.add(halo); g.userData.halo = halo;
-    colony.add(g); R.hits.push(g); R.deps[k] = g;
-  }
+    const col = k === 'M' ? '#ffd36a' : '#7fe7f2';
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({map: R.glow, color: col, transparent: true, opacity: .35, depthWrite: false, blending: THREE.AdditiveBlending})); halo.scale.set(1.6, 1.6, 1); halo.position.y = .3; g.add(halo); g.userData.halo = halo;
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(.05, .14, 3.2, 8, 1, true), new THREE.MeshBasicMaterial({color: col, transparent: true, opacity: .22, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide}));
+    beam.position.y = 1.6; g.add(beam); g.userData.beam = beam;
+    const up = dirOf(site.u, site.lat); g.scale.setScalar(s0 * .9); g.position.copy(up).multiplyScalar(RP); g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+    g.userData.hit = {k: 'dep', id: k, s: idx}; g.userData.up = up;
+    colony.add(g); R.hits.push(g); R.deps[idx] = g;
+  });
   // station orbitale
   if (p.b.cha) { const s = stationMesh(p.b.cha, accent); s.userData.hit = {k: 'b', id: 'cha'}; orbit.add(s); R.hits.push(s); R.station = s; } else R.station = null;
 }
@@ -333,13 +375,21 @@ export function openPlanet(pid, emerge) {
   frameColony(emerge ? 2.2 : 1);
   R.resize();
 }
+// caméra : toujours en orbite autour du centre de la planète
 function frameColony(k = 1) {
-  const tg = C0.clone().multiplyScalar(RP + .2);
-  R.ctl.target.copy(tg);
-  R.cam.position.copy(tg).addScaledVector(C0, 6.5 * k).addScaledVector(NORTH, -10.5 * k);
-  R.cam.up.copy(C0); R.ctl.update();
+  R.ctl.target.set(0, 0, 0); R.cam.up.set(0, 1, 0); R.fly = null;
+  R.cam.position.copy(C0).multiplyScalar(26 * k).addScaledVector(NORTH, -5 * k); R.ctl.update();
 }
-export function planetView(mode) { if (!R) return; if (mode === 'orbit') { R.ctl.target.set(0, 0, 0); R.cam.position.copy(C0).multiplyScalar(36).addScaledVector(NORTH, -10); R.cam.up.set(0, 1, 0); } else frameColony(); }
+function flyTo(dir, dist) { R.fly = {dir: dir.clone().normalize(), dist: dist || clamp(R.cam.position.length(), RP + 5, 30)}; }
+export function planetView(mode) {
+  if (!R || !PV.open) return null;
+  if (mode === 'colony') { flyTo(C0.clone().addScaledVector(NORTH, -.15)); return null; }
+  const k = mode === 'nextC' ? 'C' : 'M', list = depSites(P(PV.pid)).map((s, i) => ({...s, i})).filter(s => s.k === k);
+  if (!list.length) return 'Aucun gisement de ce type ici.';
+  R.siteIdx = R.siteIdx || {}; const n = R.siteIdx[k] = ((R.siteIdx[k] ?? -1) + 1) % list.length, s = list[n];
+  flyTo(dirOf(s.u, s.lat), clamp(R.cam.position.length(), RP + 8, RP + 14)); PV.focusSite = s.i;
+  return `${k === 'M' ? 'Filon de métal' : 'Gisement de cristaux'} ${n + 1}/${list.length} · richesse ×${s.rich}`;
+}
 export function closePlanet() { PV.open = false; if (R) R.renderer.domElement.style.display = 'none'; }
 export function planetScreen(k) { // position écran d'un bâtiment (pour le tutoriel)
   const o = R && R.blds && R.blds.find(b => b.userData.k === k); if (!o) return null;
@@ -369,18 +419,25 @@ export function renderPlanet(dt) {
   for (const b of R.blds) { const a = PV.emerge ? clamp(em * 3.2 - b.userData.idx * .4, 0, 1) : 1; b.visible = a > 0; const s0 = BS * (1 + Math.min(p.b[b.userData.k] || 1, 20) * .03); b.scale.set(s0, s0 * Math.max(.02, a), s0); }
   for (const [kind, o, sp] of R.anim) { if (kind === 'spinZ') o.rotation.z = t * sp; else o.rotation.y = t * sp; }
   R.colony.traverse(o => { if (o.userData.blink) o.visible = Math.sin(t * 6) > 0; });
-  for (const k in R.deps) { const h = R.deps[k].userData.halo; h.material.opacity = (PV.hover && PV.hover.k === 'dep' && PV.hover.id === k ? .75 : .3) + .1 * Math.sin(t * 3); }
+  for (const k in R.deps) { const D = R.deps[k], hv = PV.hover && PV.hover.k === 'dep' && PV.hover.s === +k; D.userData.beam.material.opacity = (hv ? .45 : .2) * clamp((R.cam.position.length() - RP - 1) / 8, .15, 1); const h = D.userData.halo; h.material.opacity = (hv ? .75 : .3) + .1 * Math.sin(t * 3); }
   // orbite : station et vaisseaux
   if (R.station) { const a = t * .05; R.station.position.set(Math.sin(a) * 17, 5 + Math.sin(a * .7) * 2, Math.cos(a) * 17); R.station.lookAt(0, 0, 0); R.station.rotateZ(t * .2); }
   const want = SK.reduce((a, k) => a + Math.min(p.ships[k] || 0, 8), 0);
-  while (R.orbit.children.filter(o => o.userData.ship).length < want) { const m = new THREE.Mesh(shipGeo, new THREE.MeshBasicMaterial({color: p.owner ? F(p.owner).color : '#ccc'})); m.userData.ship = R.orbit.children.length; R.orbit.add(m); }
+  const kinds = []; for (const k of SK) for (let n = 0; n < Math.min(p.ships[k] || 0, 8); n++) kinds.push(k);
+  const kSig = kinds.join(); if (R.kSig !== kSig) { R.kSig = kSig; for (const o of R.orbit.children.filter(o => o.userData.ship)) R.orbit.remove(o); }
+  while (R.orbit.children.filter(o => o.userData.ship).length < want) { const kind = kinds[R.orbit.children.filter(o => o.userData.ship).length], col = p.owner ? F(p.owner).color : '#ccc'; const m = model(kind, col) || new THREE.Mesh(shipGeo, new THREE.MeshBasicMaterial({color: col})); m.userData.ship = 1 + R.orbit.children.length; R.orbit.add(m); }
   let si = 0; for (const o of R.orbit.children) { if (!o.userData.ship) continue; if (si >= want) { o.visible = false; continue; } o.visible = true; const a = t * (.12 + (si % 3) * .03) + si * 1.7, rr = 13 + (si % 4) * .8, inc = (si % 5 - 2) * .15; o.position.set(Math.sin(a) * rr, Math.sin(a) * rr * inc + (si % 3 - 1), Math.cos(a) * rr); o.lookAt(Math.sin(a + .1) * rr, Math.sin(a + .1) * rr * inc + (si % 3 - 1), Math.cos(a + .1) * rr); si++; }
   // bouclier
   const ms = maxShield(p); R.shield.visible = ms > 0 && p.shield > 0; if (R.shield.visible) { R.shieldMat.uniforms.k.value = .35 + .5 * p.shield / ms; R.shieldMat.uniforms.t.value = t; }
   // éclats de minage
   for (let i = R.smoke.length - 1; i >= 0; i--) { const m = R.smoke[i]; m.userData.t += dt; m.position.addScaledVector(m.userData.v, dt); m.userData.v.multiplyScalar(.96); m.rotation.x += dt * 5; if (m.userData.t > .9) { R.scene.remove(m); m.geometry.dispose(); R.smoke.splice(i, 1); } }
   R.ctl.update(); R.renderer.render(R.scene, R.cam);
-  if (PV.emerge && em < 1) { const off = R.cam.position.clone().sub(R.ctl.target); if (off.length() > 10.5) R.cam.position.copy(R.ctl.target).addScaledVector(off, 1 - dt * .12); }
+  if (PV.emerge && em < 1) { const d = R.cam.position.length(); if (d > 26) R.cam.position.multiplyScalar(1 - dt * .12); }
+  if (R.fly) { // déplacement doux autour du globe
+    const cur = R.cam.position.clone(), d = cur.length(), nd = d + (R.fly.dist - d) * .08, dir = cur.normalize().lerp(R.fly.dir, .08).normalize();
+    R.cam.position.copy(dir.multiplyScalar(nd)); if (dir.angleTo(R.fly.dir) < .01 && Math.abs(nd - R.fly.dist) < .05) R.fly = null;
+  }
+  R.ctl.rotateSpeed = clamp((R.cam.position.length() - RP) / 26, .06, .5);
   if (PV.emerge && em >= 1) { PV.emerge = false; bus.emit('emerged'); }
   PV.night = night;
   const lbl = document.getElementById('emtxt'); if (lbl) { lbl.style.opacity = PV.emerge ? (1 - em) : 0; lbl.textContent = em < .35 ? 'Les premiers foyers s’allument…' : em < .7 ? 'Une civilisation émerge…' : 'Votre peuple vous attend.'; }

@@ -79,6 +79,23 @@ export function ecoLoad(p) {
 export const depF = (p, k) => p.res0 ? clamp(p.rsv[k] / (p.res0[k] * .3), .05, 1) : 1;
 export const vitProd = p => p.vit >= 40 ? 1 : p.vit >= 10 ? .5 + .5 * (p.vit - 10) / 30 : .5;
 export const vitGrow = p => p.vit >= 50 ? 1 : Math.max(0, p.vit / 50);
+// gisements visibles à la surface : quelques filons près de la colonie, les autres à découvrir autour du globe
+function srng(seed) { let s = seed >>> 0 || 1; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+export const COLONY = {u: .25, lat: 18 * Math.PI / 180};
+export function depSites(p) {
+  if (p._sites && p._sites.seed === p.seed) return p._sites.list;
+  const r = srng(p.seed + 77), ty = PT[p.type], out = [];
+  out.push({k: 'M', u: COLONY.u - .055, lat: COLONY.lat - .25, rich: 1});
+  if (p.res0.C > 0) out.push({k: 'C', u: COLONY.u + .004, lat: COLONY.lat - .39, rich: .8});
+  const nM = 3 + Math.floor(r() * 3) + (ty.rich.M > 1.2 ? 2 : 0), nC = p.res0.C > 0 ? 2 + Math.floor(r() * 2) + (ty.rich.C > 1.2 ? 2 : 0) : 0;
+  for (const [k, n] of [['M', nM], ['C', nC]]) for (let i = 0; i < n; i++) {
+    let u, lat, tries = 0;
+    do { u = r(); lat = (r() * 2 - 1) * 1.15; tries++; } while (tries < 30 && out.some(o => Math.abs(o.u - u) * 6.283 * Math.cos(lat) < .35 && Math.abs(o.lat - lat) < .35) || (tries < 30 && Math.abs(u - COLONY.u) * 6.283 < .6 && Math.abs(lat - COLONY.lat) < .6));
+    out.push({k, u, lat, rich: Math.round((.7 + r() * r() * 1.6) * 10) / 10});
+  }
+  Object.defineProperty(p, '_sites', {value: {seed: p.seed, list: out}, enumerable: false, configurable: true, writable: true});
+  return out;
+}
 export function stamMax(p) { return Math.round(Math.min(120, 30 + 8 * p.pop)); }
 export function stamNow(p) { const now = Date.now(); const m = stamMax(p); if (p.stam == null) { p.stam = m; p.stamAt = now; } return Math.min(m, p.stam + (now - (p.stamAt || now)) / 4000); }
 

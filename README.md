@@ -11,9 +11,9 @@ Jeu de stratégie spatiale **persistant**, dans le navigateur. On fait émerger 
 | Système | Contenu |
 | --- | --- |
 | Galaxie | 260 systèmes, ~850 planètes de 9 types, 4 bras spiraux en relief, niveaux de détail au zoom |
-| Planète | vue 3D de la colonie, 11 bâtiments à niveaux, main-d'œuvre, 11 projets uniques |
+| Planète | globe 3D qu'on fait tourner, colonie modélisée, 11 bâtiments à niveaux, main-d'œuvre, 11 projets uniques |
 | Écologie | gisements de métal et de cristaux qui s'épuisent, écosystème (charge contre capacité), effondrement, ruines, déménagement de la capitale |
-| Extraction manuelle | on clique sur les filons pour accélérer le début de partie, avec une endurance limitée et un coût écologique |
+| Extraction manuelle | filons de richesse variable répartis sur le globe, à repérer et à exploiter au clic, avec une endurance limitée et un coût écologique |
 | Recherche | 6 domaines, chacun plafonné par son bâtiment (propulsion, armement, biologie…) |
 | Flottes | 6 types de vaisseaux, portée et vitesse limitées par la technologie, colonisation, assauts, sondes |
 | PvE | 40 zones sur 5 paliers de danger (du bord vers le cœur), butin, technologies, 12 artefacts |
@@ -118,6 +118,10 @@ deploy/             service systemd et configuration nginx
 | POST | `/api/u/:id/join` | rejoindre `{token, pid, name, color, doc, pseudo}` |
 | POST | `/api/u/:id/act` | action `{token, type, a}` |
 | GET/POST | `/api/save/:code` | sauvegarde d'une partie solo |
+
+## Modèles 3D
+
+La vue planète utilise des formes procédurales. Pour les remplacer, déposez des modèles `.glb` dans `client/public/models/` et déclarez-les dans `client/public/models/manifest.json` (copiez `manifest.example.json`). Les clés reconnues, la normalisation de taille et la couleur de faction sont décrites dans `client/public/models/README.md`. Relancez `npm run build` après l'ajout.
 
 ## Version artifact (solo, sans serveur)
 
