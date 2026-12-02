@@ -3,7 +3,7 @@
 // pour que la colonie reste face à la caméra. On fait pivoter la vue à la souris.
 import {PT, STARS, SK} from './data.js';
 import {st, F, P, SY, bus, clamp, depSites} from './state.js';
-import {gen, cityPlan, siteOf, uvOf, offset, tangent} from './terrain.js';
+import {gen, cityPlan, siteOf, uvOf, offset, tangent, decoSites} from './terrain.js';
 import {paint} from './paint.js';
 import {maxShield} from './sim.js';
 
@@ -87,7 +87,7 @@ function mats() {
 const box = (w, h, d, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.y = h / 2; return o; };
 const cyl = (rt, rb, h, m, seg = 12) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), m); o.position.y = h / 2; return o; };
 function buildingMesh(k, L, accent) {
-  const ext = model(k, accent); if (ext) { ext.userData.anim = []; return ext; }
+  const ext = model(k, accent, L); if (ext) { ext.userData.anim = []; return ext; }
   const M = mats(), g = new THREE.Group(), acc = new THREE.MeshBasicMaterial({color: accent}), anim = [];
   const add = (o, x = 0, y = 0, z = 0) => { o.position.x += x; o.position.y += y; o.position.z += z; g.add(o); return o; };
   switch (k) {
@@ -161,10 +161,14 @@ function stationMesh(L, accent) {
 }
 // ---------- modèles 3D externes (glTF / GLB) ----------
 // Déposez des fichiers dans client/public/models/ et déclarez-les dans models/manifest.json :
-// {"hab": "habitations.glb", "station": {"file": "station.glb", "size": 2.6, "rotY": 90}}
+//   "hab": "habitations.glb"                                   un modèle
+//   "hab": [{"file": "a.glb", "minL": 1}, {"file": "b.glb", "minL": 5}]   un modèle par palier de niveau
+//   "pro": {"parts": [{"file": "pad.glb"}, {"file": "fusee.glb", "on": "top", "scale": .5}]}   assemblage
+//   options : size (taille), rotY (degrés). "deco": {flora: {type: [...]}, rocks: [...], rovers: [...]}
 // Tout modèle absent garde sa forme procédurale.
-const MODELS = {};
+const MODELS = {}, DECOM = {flora: {}, rocks: [], rovers: []};
 const MODEL_SIZE = {station: 2.6, depM: 1.1, depC: 1.1, son: .35, col: .75, chs: .4, fre: .55, cro: .75, cui: 1};
+const SHIPK = new Set(['son', 'col', 'chs', 'fre', 'cro', 'cui']);
 function normalize(o, size) {
   const b = new THREE.Box3().setFromObject(o), sz = new THREE.Vector3(); b.getSize(sz);
   o.scale.multiplyScalar(size / Math.max(sz.x, sz.y, sz.z, 1e-6));
@@ -172,23 +176,108 @@ function normalize(o, size) {
   o.position.x -= c.x; o.position.z -= c.z; o.position.y -= b2.min.y;
   const w = new THREE.Group(); w.add(o); return w;
 }
+let loader = null; const FILES = new Map();
+// matériaux glTF (PBR) → Lambert, comme le reste de la scène : couleurs fidèles sans carte d'environnement
+function toLambert(m) {
+  if (Array.isArray(m)) return m.map(toLambert);
+  const map = m.map || null; if (map) { map.encoding = THREE.LinearEncoding; map.anisotropy = 4; map.needsUpdate = true; }
+  const col = (m.color || new THREE.Color(1, 1, 1)).clone().convertLinearToSRGB();
+  const em = m.emissive ? m.emissive.clone().convertLinearToSRGB() : new THREE.Color(0, 0, 0);
+  const n = new THREE.MeshLambertMaterial({name: m.name, color: col, map, emissive: em, emissiveMap: m.emissiveMap || null, transparent: m.transparent, opacity: m.opacity, side: m.side, alphaTest: m.alphaTest});
+  if (n.emissiveMap) n.emissiveMap.encoding = THREE.LinearEncoding;
+  return n;
+}
+function loadFile(f) {
+  if (!FILES.has(f)) FILES.set(f, new Promise(res => loader.load('models/' + f, g => { const skinned = []; g.scene.traverse(c => { if (c.isMesh && c.material) c.material = toLambert(c.material); if (c.isSkinnedMesh) skinned.push(c); });
+    // les modèles animés (squelette) sont figés dans leur pose de repos : plus léger et clonable
+    for (const c of skinned) { const m = new THREE.Mesh(c.geometry, c.material); m.name = c.name; m.position.copy(c.position); m.quaternion.copy(c.quaternion); m.scale.copy(c.scale); c.parent.add(m); c.parent.remove(c); }
+    res(g.scene); }, undefined, e => { console.warn('Modèle introuvable :', f, e); res(null); })));
+  return FILES.get(f).then(o => o && o.clone(true));
+}
+async function loadDef(k, m) {
+  const def = typeof m === 'string' ? {file: m} : m;
+  let o;
+  if (def.parts) { // assemblage : chaque pièce peut être posée sur la précédente
+    o = new THREE.Group(); let top = 0;
+    for (const pt of def.parts) { const q = await loadFile(pt.file); if (!q) continue; const w = normalize(q, pt.size || 1); if (pt.scale) w.scale.multiplyScalar(pt.scale); if (pt.on === 'top') w.position.y = top; o.add(w); top = new THREE.Box3().setFromObject(o).max.y; }
+  } else { o = await loadFile(def.file); if (!o) return null; }
+  if (def.rotY) o.rotation.y = def.rotY * Math.PI / 180;
+  return {minL: def.minL || 1, obj: normalize(o, def.size || MODEL_SIZE[k] || .8)};
+}
 export async function loadModels() {
   if (!THREE.GLTFLoader) return 0;
   let man; try { const r = await fetch('models/manifest.json'); if (!r.ok) return 0; man = await r.json(); } catch (e) { return 0; }
-  const loader = new THREE.GLTFLoader();
-  await Promise.all(Object.entries(man).map(([k, m]) => new Promise(res => {
-    const def = typeof m === 'string' ? {file: m} : m;
-    loader.load('models/' + def.file, g => { const o = g.scene; if (def.rotY) o.rotation.y = def.rotY * Math.PI / 180; MODELS[k] = normalize(o, def.size || MODEL_SIZE[k] || 1.3); res(); }, undefined, e => { console.warn('Modèle introuvable :', def.file, e); res(); });
-  })));
-  if (R) R.sig = null; // reconstruit la colonie avec les modèles
+  loader = new THREE.GLTFLoader();
+  const {deco, ...keys} = man;
+  await Promise.all(Object.entries(keys).map(async ([k, m]) => { const list = (await Promise.all((Array.isArray(m) ? m : [m]).map(d => loadDef(k, d)))).filter(Boolean); if (list.length) MODELS[k] = list.sort((a, b) => a.minL - b.minL); }));
+  if (deco) {
+    const many = (arr, size) => Promise.all((arr || []).map(f => loadFile(f).then(o => o && normalize(o, size)))).then(l => l.filter(Boolean));
+    for (const t in deco.flora || {}) DECOM.flora[t] = await many(deco.flora[t], .42);
+    DECOM.rocks = await many(deco.rocks, .28); DECOM.rovers = await many(deco.rovers, .3);
+  }
+  if (R) { R.sig = null; R.decoFor = null; } // reconstruit la colonie et le décor
   return Object.keys(MODELS).length;
 }
-function model(k, accent) {
-  const src = MODELS[k]; if (!src) return null;
-  const o = src.clone(true);
+// liseré à la couleur de l'empire pour les modèles sans matériau « accent »
+function trim(o, k, accent) {
+  const b = new THREE.Box3().setFromObject(o), sz = b.getSize(new THREE.Vector3());
+  const mat = new THREE.MeshBasicMaterial({color: accent, transparent: true, opacity: .9, depthWrite: false, blending: THREE.AdditiveBlending});
+  if (SHIPK.has(k)) { // feu moteur à l'arrière (le nez pointe vers +Z)
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: R.glow, color: accent, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending}));
+    sp.scale.setScalar(Math.max(sz.x, sz.y) * 1.1); sp.position.set(0, (b.min.y + b.max.y) / 2, b.min.z); o.add(sp);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(Math.max(sz.x, sz.z) * .55, Math.max(sz.x, sz.z) * .018, 6, 32), mat); ring.rotation.x = Math.PI / 2; ring.position.y = (b.min.y + b.max.y) / 2; o.add(ring);
+  } else { // anneau lumineux au pied du bâtiment
+    const r = Math.max(sz.x, sz.z) * .5, ring = new THREE.Mesh(new THREE.RingGeometry(r, r * 1.06, 40), mat); mat.opacity = .55; ring.rotation.x = -Math.PI / 2; ring.position.y = .02; o.add(ring);
+  }
+}
+function model(k, accent, L = 1) {
+  const list = MODELS[k]; if (!list) return null;
+  let src = list[0].obj; for (const e of list) if (L >= e.minL) src = e.obj;
+  const o = src.clone(true); let tinted = false;
   // les matériaux nommés « accent » ou « faction » prennent la couleur de l'empire
-  o.traverse(c => { if (c.isMesh && c.material && /accent|faction/i.test(c.material.name || '')) { c.material = c.material.clone(); c.material.color.set(accent); } });
+  o.traverse(c => { if (c.isMesh && c.material && /accent|faction/i.test(c.material.name || '')) { c.material = c.material.clone(); c.material.color.set(accent); tinted = true; } });
+  if (!tinted && !k.startsWith('dep')) trim(o, k, accent);
   return o;
+}
+// décor : flore et rochers semés selon le biome ; la flore dépérit avec l'écosystème
+function buildDeco(p) {
+  const {deco} = R; while (deco.children.length) { const c = deco.children[0]; deco.remove(c); if (c.isInstancedMesh) c.dispose && c.dispose(); }
+  R.decoFor = p.id + ':' + Math.round((p.owner ? p.vit : 100) / 10);
+  const fl = DECOM.flora[p.type] || [], rk = DECOM.rocks; if (!fl.length && !rk.length) return;
+  const ds = decoSites(p), keep = p.owner ? clamp(p.vit / 100, .05, 1) : 1, dummy = new THREE.Object3D();
+  // une InstancedMesh par pièce de modèle : quelques appels de dessin pour des centaines de plantes et rochers
+  const scatter = (models, list, sink, filter) => {
+    const by = models.map(() => []);
+    list.forEach((f, i) => { if (filter(f)) by[i % models.length].push(f); });
+    by.forEach((items, mi) => {
+      if (!items.length) return; const tpl = models[mi]; tpl.updateMatrixWorld(true);
+      tpl.traverse(c => {
+        if (!c.isMesh) return; const local = c.matrixWorld.clone(), im = new THREE.InstancedMesh(c.geometry, c.material, items.length);
+        items.forEach((f, k) => { dummy.position.set(0, 0, 0); dummy.quaternion.identity(); dummy.scale.set(1, 1, 1); placeAt(dummy, p, f.d, sink); dummy.rotateY(f.r); dummy.scale.setScalar(f.s); dummy.updateMatrix(); im.setMatrixAt(k, dummy.matrix.clone().multiply(local)); });
+        im.instanceMatrix.needsUpdate = true; im.frustumCulled = false; deco.add(im);
+      });
+    });
+  };
+  if (fl.length) scatter(fl, ds.flora, -.03, f => f.v <= keep);
+  if (rk.length) scatter(rk, ds.rocks, -.06, () => true);
+}
+// rovers qui circulent entre les bâtiments
+function buildRovers(p, plan, group) {
+  R.rovers = []; if (!DECOM.rovers.length || !p.owner || p.pop < 1) return;
+  const ks = Object.keys(plan.slots).filter(k => p.b[k]), n = Math.min(DECOM.rovers.length + 2, Math.floor(1 + p.pop / 4), ks.length - 1);
+  for (let i = 0; i < n; i++) {
+    const a = plan.slots[ks[0]].d, b = plan.slots[ks[1 + i % (ks.length - 1)]].d, m = DECOM.rovers[i % DECOM.rovers.length].clone(true);
+    group.add(m); R.rovers.push({m, a: V3(a), b: V3(b), ph: i * 1.7, sp: .05 + i * .01});
+  }
+}
+function moveRovers(p, t) {
+  for (const rv of R.rovers || []) {
+    const u = (Math.sin(t * rv.sp + rv.ph) + 1) / 2, d = rv.a.clone().lerp(rv.b, u).normalize(), d2 = rv.a.clone().lerp(rv.b, Math.min(1, u + .01)).normalize();
+    const dir = Math.cos(t * rv.sp + rv.ph) >= 0 ? 1 : -1;
+    placeAt(rv.m, p, [d.x, d.y, d.z], .005);
+    const fwd = d2.sub(d).multiplyScalar(dir); const up = d.clone(); fwd.addScaledVector(up, -fwd.dot(up)).normalize();
+    if (fwd.lengthSq() > 0) { const q = new THREE.Matrix4().lookAt(new THREE.Vector3(), fwd, up); rv.m.quaternion.setFromRotationMatrix(q); rv.m.rotateY(Math.PI); }
+  }
 }
 
 const shipGeo = (() => { const g = new THREE.ConeGeometry(.12, .45, 4); g.rotateX(Math.PI / 2); return g; })();
@@ -255,10 +344,11 @@ export function initPlanet(canvas) {
   const shield = new THREE.Mesh(new THREE.SphereGeometry(RP * 1.3, 48, 32), shieldMat); scene.add(shield);
   const colony = new THREE.Group(); scene.add(colony);
   const orbit = new THREE.Group(); scene.add(orbit);
+  const deco = new THREE.Group(); scene.add(deco);
   const sibs = new THREE.Group(); scene.add(sibs);
-  R = {blank, renderer, scene, cam, ctl, planet, planetMat, clouds, atmo, atmoMat, shield, shieldMat, sun, amb, sunSprite, colony, orbit, sibs, glow, ray: new THREE.Raycaster(), hits: [], lightsCnv: document.createElement('canvas'), smoke: []};
+  R = {blank, renderer, scene, cam, ctl, planet, planetMat, clouds, atmo, atmoMat, shield, shieldMat, sun, amb, sunSprite, colony, orbit, deco, rovers: [], sibs, glow, ray: new THREE.Raycaster(), hits: [], lightsCnv: document.createElement('canvas'), smoke: []};
   R.lightsTex = new THREE.CanvasTexture(R.lightsCnv); window.__CRP = R;
-  if (window.CR_BACKEND) loadModels().then(n => { if (n) console.log(`${n} modèle(s) 3D chargé(s)`); });
+  loadModels().then(n => { if (n) console.log(`${n} modèle(s) 3D chargé(s)`); });
   const fx = document.createElement('div'); fx.id = 'pfx'; document.body.appendChild(fx); R.fx = fx;
   const resize = () => { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); cam.aspect = w / h; const side = w > 900 ? 430 : 0; if (side) cam.setViewOffset(w, h, side / 2, 0, w, h); else cam.clearViewOffset(); cam.updateProjectionMatrix(); };
   addEventListener('resize', resize); resize(); R.resize = resize;
@@ -308,7 +398,7 @@ function sig(p) { return [p.owner, p.type, JSON.stringify(p.b), p.q.map(q => q.k
 function buildColony(p) {
   const {colony, orbit} = R, f = p.owner ? F(p.owner) : null, accent = f ? f.color : '#9aa3b5';
   for (const grp of [colony, orbit]) while (grp.children.length) grp.remove(grp.children[0]);
-  R.hits = []; R.anim = []; R.blds = []; R.deps = {};
+  R.hits = []; R.anim = []; R.blds = []; R.deps = {}; R.rovers = [];
   if (!p.owner) return;
   const plan = cityPlan(p), keys = Object.keys(plan.slots).filter(k => (p.b[k] || 0) > 0 || p.q.some(q => q.k === k));
   keys.forEach((k, i) => {
@@ -349,6 +439,7 @@ function buildColony(p) {
     g.userData.hit = {k: 'dep', id: k, s: idx}; g.userData.up = up;
     colony.add(g); R.hits.push(g); R.deps[idx] = g;
   });
+  buildRovers(p, plan, colony);
   // station orbitale
   if (p.b.cha) { const s = stationMesh(p.b.cha, accent); s.userData.hit = {k: 'b', id: 'cha'}; orbit.add(s); R.hits.push(s); R.station = s; } else R.station = null;
 }
@@ -379,7 +470,7 @@ export function openPlanet(pid, emerge) {
   }
   R.atmo.visible = !!ATMO[p.type]; if (ATMO[p.type]) R.atmoMat.uniforms.col.value.set(ATMO[p.type]);
   R.planet.scale.setScalar(p.type === 'gaz' ? 1 : 1); R.sig = null; R.popSig = -1;
-  buildSystem(p); buildColony(p); R.sig = sig(p);
+  buildSystem(p); buildColony(p); R.sig = sig(p); buildDeco(p);
   const starC = STARS[SY(p.sys).star].c; R.sun.color.set(starC); R.sunSprite.material.color.set(starC);
   // caméra face à la colonie
   frameColony(emerge ? 2.2 : 1);
@@ -411,10 +502,12 @@ export function renderPlanet(dt) {
   if (!PV.open || !st.G || !R) return;
   const p = P(PV.pid), t = performance.now() / 1000;
   const sg = sig(p); if (sg !== R.sig) { R.sig = sg; buildColony(p); }
+  if (R.decoFor !== p.id + ':' + Math.round((p.owner ? p.vit : 100) / 10)) buildDeco(p);
+  moveRovers(p, t);
   const ps = Math.round(p.pop * 2) + ':' + p.owner + ':' + (p.site || []).join(); if (ps !== R.popSig) { R.popSig = ps; lightsCanvas(p, R.lightsCnv); R.lightsTex.needsUpdate = true; R.planetMat.uniforms.lights.value = R.lightsTex; }
   // l'étoile tourne autour de la planète : cycle jour/nuit de 4 minutes
   const th = ((Date.now() / 1000) / 240 + (p.seed % 1000) / 1000) * 6.283;
-  const sunDir = new THREE.Vector3(Math.sin(th), .32, Math.cos(th)).normalize();
+  const sunDir = new THREE.Vector3(Math.sin(th), .32, Math.cos(th)).normalize(); if (window.__CR_SUN) sunDir.copy(window.__CR_SUN).normalize();
   R.sun.position.copy(sunDir).multiplyScalar(100); R.sunSprite.position.copy(sunDir).multiplyScalar(900);
   R.planetMat.uniforms.sunDir.value.copy(sunDir); R.atmoMat.uniforms.sunDir.value.copy(sunDir);
   R.planetMat.uniforms.camPos.value.copy(R.cam.position); R.planetMat.uniforms.time.value = t;

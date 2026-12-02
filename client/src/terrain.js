@@ -184,3 +184,31 @@ export function depositSites(p, res0C) {
   if (nC) { let n = 0; for (const s of pickTop('crys', nC * 3, .42)) { if (n >= nC) break; if (out.some(o => angle(o.d, s.d) < .2)) continue; out.push({k: 'C', ...s}); n++; } }
   DEPS.set(key, out); return out;
 }
+
+// ---------- décor : flore et rochers, selon le biome (rien n'est stocké) ----------
+const DECO = new Map(), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+export function decoSites(p) {
+  const key = `${p.id}:${p.seed}:${p.type}`; let r = DECO.get(key); if (r) return r;
+  const g = gen(p), flora = [], rocks = [];
+  if (!g.T.gas) {
+    let s = (p.seed * 2654435761) >>> 0 || 7; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+    const site = siteOf(p), plan = cityPlan(p), deps = depositSites(p, p.res0 ? p.res0.C : 0);
+    let cityR = .05; for (const c of plan.cells) cityR = Math.max(cityR, Math.acos(Math.min(1, dot(c.d, site))));
+    const lush = {jar: 1, ter: .8, oce: .7, tox: .6, vol: .45, gla: .35, des: .12, ast: 0}[p.type] ?? .3;
+    for (const d0 of fib()) {
+      const d = offset(d0, (rnd() - .5) * .05, (rnd() - .5) * .05), inf = g.info(...d);
+      if (!inf.land || Math.acos(Math.min(1, dot(d, site))) < cityR + .03) continue;
+      if (deps.some(q => dot(q.d, d) > .996)) continue;
+      const sl = slopeAt(g, d), x = rnd();
+      // flore : terrains doux, humides, tempérés (ou adaptés au type)
+      const fit = lush * (.45 + inf.moist * .9) * (p.type === 'gla' || p.type === 'vol' ? 1 : Math.max(0, .35 + inf.temp)) * (sl < 1.6 ? 1 : .2);
+      if (x < fit * .6) flora.push({d, s: .7 + rnd() * .7, v: rnd(), r: rnd() * 6.283});
+      // rochers : pentes, hauteurs, déserts et astéroïdes
+      else if (x > 1 - (.01 + Math.min(.05, sl * .012 + Math.max(0, inf.alt) * .04) + (p.type === "des" || p.type === "ast" ? .03 : 0))) rocks.push({d, s: .6 + rnd() * .9, v: rnd(), r: rnd() * 6.283});
+      if (flora.length > 260 && rocks.length > 120) break;
+    }
+  }
+  r = {flora: flora.slice(0, 260), rocks: rocks.slice(0, 120)};
+  if (DECO.size > 20) DECO.delete(DECO.keys().next().value);
+  DECO.set(key, r); return r;
+}

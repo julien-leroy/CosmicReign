@@ -1,0 +1,140 @@
+{
+  "gov": {
+    "file": "centre-administratif.glb",
+    "size": 1.1
+  },
+  "hab": [
+    {
+      "file": "habitations-1.glb",
+      "minL": 1
+    },
+    {
+      "file": "habitations-2.glb",
+      "minL": 5,
+      "size": 0.95
+    },
+    {
+      "file": "habitations-3.glb",
+      "minL": 10,
+      "size": 1.2
+    }
+  ],
+  "mine": "mine.glb",
+  "cen": {
+    "file": "centrale.glb",
+    "size": 0.95
+  },
+  "raf": "raffinerie.glb",
+  "eco": "station-ecologique.glb",
+  "lab": "centre-recherche.glb",
+  "pro": {
+    "parts": [
+      {
+        "file": "pas-de-tir.glb"
+      },
+      {
+        "file": "fusee.glb",
+        "on": "top",
+        "scale": 0.55
+      }
+    ]
+  },
+  "ars": "arsenal.glb",
+  "def": [
+    {
+      "file": "defense-1.glb",
+      "minL": 1
+    },
+    {
+      "file": "defense-2.glb",
+      "minL": 5
+    },
+    {
+      "file": "defense-3.glb",
+      "minL": 10,
+      "size": 1.0
+    }
+  ],
+  "depM": {
+    "file": "filon-metal.glb",
+    "size": 0.75
+  },
+  "depC": {
+    "file": "gisement-cristaux.glb",
+    "size": 0.75
+  },
+  "son": "sonde.glb",
+  "col": {
+    "file": "vaisseau-colonial.glb",
+    "rotY": 180
+  },
+  "chs": {
+    "file": "chasseur.glb",
+    "rotY": 180
+  },
+  "fre": {
+    "file": "fregate.glb",
+    "rotY": 180
+  },
+  "cro": {
+    "file": "croiseur.glb",
+    "rotY": 180
+  },
+  "cui": {
+    "file": "cuirasse.glb",
+    "rotY": 180,
+    "size": 1.25
+  },
+  "deco": {
+    "flora": {
+      "jar": [
+        "deco/tree-blob.glb",
+        "deco/tree-blob-b.glb",
+        "deco/tree-light.glb",
+        "deco/tree-swirl.glb",
+        "deco/plant.glb",
+        "deco/grass.glb"
+      ],
+      "ter": [
+        "deco/tree-blob.glb",
+        "deco/tree-light-b.glb",
+        "deco/plant-b.glb",
+        "deco/grass.glb"
+      ],
+      "oce": [
+        "deco/tree-swirl.glb",
+        "deco/tree-light.glb",
+        "deco/plant.glb"
+      ],
+      "des": [
+        "deco/grass-b.glb",
+        "deco/plant-b.glb"
+      ],
+      "gla": [
+        "deco/tree-floating.glb",
+        "deco/tree-floating-b.glb"
+      ],
+      "vol": [
+        "deco/tree-lava.glb",
+        "deco/tree-lava-b.glb",
+        "deco/tree-spikes.glb"
+      ],
+      "tox": [
+        "deco/tree-spiral.glb",
+        "deco/tree-spiral-b.glb",
+        "deco/plant-b.glb"
+      ]
+    },
+    "rocks": [
+      "deco/rock.glb",
+      "deco/rock-b.glb",
+      "deco/rock-large.glb",
+      "deco/rock-large-b.glb"
+    ],
+    "rovers": [
+      "deco/rover.glb",
+      "deco/round-rover.glb",
+      "deco/camion.glb"
+    ]
+  }
+}

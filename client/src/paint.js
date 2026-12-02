@@ -71,6 +71,10 @@ export function paint(p, W, H, segW, segH) {
           if (T.liq === 'lave') { const crack = Math.abs(g.n2(d0 * 22, d1 * 22, d2 * 22)); if (crack < .035 && i.alt < .35) { c = mixc(c, [255, 110, 30], .9); glow = .8; } }
           hh = clamp(.5 + i.alt * .9, 0, 1);
         }
+        // rivage adouci : mélange terre / liquide sur une fine bande (évite l'effet d'escalier)
+        if (g.sea != null) { const t = (i.h - g.sea) / .012 + .5; if (t > 0 && t < 1) {
+          const lq = LIQ[T.liq](-.001), ld = landColor(p.type, {...i, land: true, alt: Math.max(i.alt, 0)}, fine, 0), lv = T.liq === 'glace' ? .4 : 1, w = t * t * (3 - 2 * t);
+          c = mixc(lq, ld, w); liquid = lv * (1 - w); glow = T.liq === 'lave' ? 1 - w : glow; hh = .5 + Math.max(0, i.alt) * .9 * w; } }
         const sh = .9 + g.n1(d0 * 90, d1 * 90, d2 * 90) * .12;
         c = c.map(v => v * sh);
       }

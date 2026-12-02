@@ -133,6 +133,8 @@ Pour changer l'aspect de toutes les planètes, il suffit de modifier `TER` dans 
 
 ## Modèles 3D
 
+Les modèles livrés (packs Quaternius en CC0 et quelques modèles Poly Pizza) sont listés avec leur licence dans `client/public/models/CREDITS.md`. Le manifeste accepte un modèle par palier de niveau, des assemblages (`parts`) et un décor par biome (`deco`). Les modèles sans matériau « accent » reçoivent un liseré lumineux à la couleur de l'empire.
+
 La vue planète utilise des formes procédurales. Pour les remplacer, déposez des modèles `.glb` dans `client/public/models/` et déclarez-les dans `client/public/models/manifest.json` (copiez `manifest.example.json`). Les clés reconnues, la normalisation de taille et la couleur de faction sont décrites dans `client/public/models/README.md`. Relancez `npm run build` après l'ajout.
 
 ## Version artifact (solo, sans serveur)
