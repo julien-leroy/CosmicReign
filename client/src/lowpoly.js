@@ -30,7 +30,7 @@ function surfaceFields(p, g, x, y, z) {
   const T = g.T;
   if (T.gas) { const turb = g.fbm(g.n1, x, y, z, 3, 1.6) * .5; return [0, .5 + .5 * Math.sin(y * 7 + turb * 5), .5 + .5 * Math.sin(y * 17 + turb * 9), 0, 0]; }
   const i = g.info(x, y, z), variety = g.fbm(g.n3, x * .8 + 4, y * .8, z * .8, 2, 1) * .5 + .5, rid = g.n2(x * 3, y * 3, z * 3) * .08;
-  const crack = T.liq === 'lave' && i.land && i.alt < .35 ? 1 - Math.min(1, Math.abs(g.n2(x * 6, y * 6, z * 6)) / .035) : 0;
+  const crack = T.liq === 'lave' && i.land && i.alt < .35 ? 1 - Math.min(1, Math.abs(g.n2(x * 3.5, y * 3.5, z * 3.5)) / .07) : 0;
   return [i.land ? i.alt : i.h - g.sea, variety, rid, i.land ? 0 : (T.liq === 'glace' ? .4 : 1), crack];
 }
 export function planetGeometry(THREE, p, RP) {

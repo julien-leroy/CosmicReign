@@ -45,16 +45,21 @@ function surfR(p, d) {
   return RP + reliefFn(p)(d[0], d[1], d[2]);
 }
 // lumières de la nuit : là où vit la population, donc le long des côtes
+// lumières de la ville : un champ de densité doux (taches floues), seuillé en aplats dans le shader
 function lightsCanvas(p, cnv) {
-  const W = 2048, H = 1024, c = cnv; c.width = W; c.height = H; const g = c.getContext('2d');
+  const W = 1024, H = 512, c = cnv; c.width = W; c.height = H; const g = c.getContext('2d');
   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
   if (!p.owner) return c;
-  const plan = cityPlan(p), r = rng(p.seed + 5), n = Math.min(plan.cells.length, Math.floor(20 + p.pop * 22));
-  for (let k = 0; k < n; k++) {
-    const {u, v} = uvOf(plan.cells[k].d), x = u * W, y = v * H, dens = 1 - k / n;
-    for (let j = 0; j < 2 + dens * 6; j++) { g.fillStyle = `rgba(255,${190 + r() * 50 | 0},${110 + r() * 60 | 0},${.35 + r() * .6 * (.5 + dens)})`; g.fillRect(((x + (r() - .5) * 7) % W + W) % W, y + (r() - .5) * 7, 1, 1); }
-  }
-  for (const k in plan.slots) { const {u, v} = uvOf(plan.slots[k].d); g.fillStyle = 'rgba(255,230,170,.9)'; g.fillRect(u * W - 1, v * H - 1, 3, 3); }
+  const plan = cityPlan(p), n = Math.min(plan.cells.length, Math.floor(14 + p.pop * 12));
+  const blob = (d, rad, a) => {
+    const {u, v} = uvOf(d), y = v * H, sx = 1 / Math.max(.2, Math.cos((.5 - v) * Math.PI));
+    for (const ox of [0, -W, W]) { const x = u * W + ox; g.save(); g.translate(x, y); g.scale(sx, 1); const gr = g.createRadialGradient(0, 0, 0, 0, 0, rad); gr.addColorStop(0, `rgba(255,255,255,${a})`); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.beginPath(); g.arc(0, 0, rad, 0, 6.283); g.fill(); g.restore(); }
+  };
+  g.globalCompositeOperation = 'lighter';
+  const r = rng(p.seed + 5);
+  for (let k = 0; k < n; k++) { const c = plan.cells[k].d; for (let j = 0; j < 2; j++) blob(offset(c, (r() - .5) * .035, (r() - .5) * .035), 2.4 + r() * 1.2, .65); }
+  for (const k in plan.slots) if (p.b[k]) blob(plan.slots[k].d, 4.5, .9);
+  g.globalCompositeOperation = 'source-over';
   return c;
 }
 function glowTex() { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.2, 'rgba(255,255,255,.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); }
@@ -332,8 +337,9 @@ export function initPlanet(canvas) {
         vec3 V=normalize(camPos-vPos); vec3 H=normalize(sunDir+V); col+=pow(max(dot(N,H),0.0),60.0)*.3*lit*(1.0-land)*vec3(1.0,.95,.85);
         float night=smoothstep(.12,-.22,dot(vDir,sunDir));
         vec2 uv=vec2(atan(vDir.z,-vDir.x)/6.2831853, .5+asin(clamp(vDir.y,-1.0,1.0))/3.1415927); if(uv.x<0.0) uv.x+=1.0;
-        col+=texture2D(lights,uv).rgb*night*lightK;
-        if(bioK>0.0){ float b=smoothstep(.6,.78,vnoise(vDir*38.0))*vnoise(vDir*9.0+vec3(time*.05)); col+=bioCol*b*land*night*bioK; }
+        float ld=texture2D(lights,uv).r; vec3 lc=vec3(1.0,.7,.36)*edge(ld,.32)*.3+vec3(1.0,.88,.62)*edge(ld,.66)*.3;
+        col+=lc*night*lightK*land;
+        if(bioK>0.0){ float bn=vnoise(vDir*11.0)*.65+vnoise(vDir*23.0)*.35; float b=edge(bn,.62)*.55+edge(bn,.72)*.45; col+=bioCol*b*land*night*bioK*(.75+.25*sin(time*.8)); }
         col+=glowCol*cr*.8*(.5+.5*night); col+=c*(1.0-land)*lavaSea*(.55+.25*sin(time*1.5+vPos.x*2.0));
         gl_FragColor=vec4(col,1.0); }`
   });
@@ -424,7 +430,7 @@ function buildDeps(p, accent) {
     else if (k === 'M') for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(new THREE.DodecahedronGeometry(.18 + (i % 3) * .07), i % 2 ? mats().rock : mats().ore); m.position.set((i - 2.5) * .17, .08, ((i * 7) % 3 - 1) * .14); m.rotation.set(i, i * 2, 0); g.add(m); }
     else for (let i = 0; i < 6; i++) { const m = cyl(0, .08, .35 + (i % 3) * .18, mats().crys, 6); m.position.x = (i - 2.5) * .12; m.position.z = ((i * 5) % 3 - 1) * .1; m.rotation.z = (i - 2.5) * .12; g.add(m); }
     const col = k === 'M' ? '#ffd36a' : '#7fe7f2';
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({map: R.glow, color: col, transparent: true, opacity: .35, depthWrite: false, blending: THREE.AdditiveBlending})); halo.scale.set(1, 1, 1); halo.position.y = .2; g.add(halo); g.userData.halo = halo;
+    const halo = new THREE.Mesh(new THREE.RingGeometry(.44, .5, 40), new THREE.MeshBasicMaterial({color: col, transparent: true, opacity: .35, depthWrite: false, side: THREE.DoubleSide})); halo.rotation.x = -Math.PI / 2; halo.position.y = .04; g.add(halo); g.userData.halo = halo;
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(.03, .09, 1.6, 8, 1, true), new THREE.MeshBasicMaterial({color: col, transparent: true, opacity: .22, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide}));
     beam.position.y = .8; g.add(beam); g.userData.beam = beam;
     g.scale.setScalar(s0 * .9); const up = placeAt(g, p, site.d);
@@ -521,13 +527,13 @@ function buildFx(p, L) {
     m.rotation.x = Math.PI / 2 + L.ringTilt; m.rotation.y = L.ringTilt * .6; fx.add(m);
   }
   if (F_.has('aurora') && L.atmo) {
-    const mat = new THREE.ShaderMaterial({transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    const mat = new THREE.ShaderMaterial({transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, extensions: {derivatives: true},
       uniforms: {t: {value: 0}, col: {value: new THREE.Color(...L.aur)}},
       vertexShader: 'varying vec3 vP; void main(){ vP=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
       fragmentShader: `uniform float t; uniform vec3 col; varying vec3 vP;
         void main(){ float lat=abs(vP.y); float band=smoothstep(.72,.8,lat)*(1.0-smoothstep(.86,.95,lat)); float lon=atan(vP.z,vP.x);
           float w=.5+.5*sin(lon*9.0+t*.6+sin(lon*3.0-t*.4)*2.0); float w2=.5+.5*sin(lon*23.0-t*1.1);
-          gl_FragColor=vec4(col*(.6+.4*w2), band*w*.55); }`});
+          float e=fwidth(w)*.8+1e-4; float r1=smoothstep(.55-e,.55+e,w), r2=smoothstep(.8-e,.8+e,w); float eb=fwidth(band)*.8+1e-4; float bb=smoothstep(.5-eb,.5+eb,band); gl_FragColor=vec4(col*(.75+.25*r2), bb*(r1*.32+r2*.25)); }`});
     const m = new THREE.Mesh(new THREE.SphereGeometry(RP * 1.17, 96, 48), mat); fx.add(m); R.fxAnim.push(t => { mat.uniforms.t.value = t; });
   }
   if (F_.has('crystals') && !L.isGas) {
@@ -536,7 +542,7 @@ function buildFx(p, L) {
     const im = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({color: new THREE.Color(...L.crystal)}), pts.length), dm = new THREE.Object3D();
     pts.forEach((d, i) => { const k = .4 + r() * .9; placeAt(dm, p, d, .1 * k); dm.rotateY(r() * 3); dm.rotateZ((r() - .5) * .5); dm.scale.setScalar(k); dm.updateMatrix(); im.setMatrixAt(i, dm.matrix); });
     fx.add(im);
-    pts.forEach((d, i) => { if (i % 2) return; const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: R.glow, color: new THREE.Color(...L.crystal), transparent: true, opacity: .65, depthWrite: false, blending: THREE.AdditiveBlending})); sp.scale.setScalar(1.6); sp.position.copy(V3(d)).multiplyScalar(surfR(p, d) + .25); fx.add(sp); });
+    pts.forEach((d, i) => { if (true) return; const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: R.glow, color: new THREE.Color(...L.crystal), transparent: true, opacity: .65, depthWrite: false, blending: THREE.AdditiveBlending})); sp.scale.setScalar(1.6); sp.position.copy(V3(d)).multiplyScalar(surfR(p, d) + .25); fx.add(sp); });
   }
   if (F_.has('moon')) {
     const m = new THREE.Mesh(new THREE.SphereGeometry(RP * .55, 48, 32), new THREE.MeshLambertMaterial({color: new THREE.Color(...L.rock).lerp(new THREE.Color('#c8c8d0'), .5)}));
