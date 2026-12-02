@@ -1,9 +1,9 @@
 // ===== Simulation : économie, constructions, recherche, flottes, combats, PvE, IA, diplomatie =====
-import {PT, BLD, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, STARS, CAP_MOVE, AI_LEVELS, TUR, MINE_UP} from './data.js';
+import {PT, BLD, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, STARS, CAP_MOVE, AI_LEVELS, TUR, MINE_UP, ATK_CD, APROJ} from './data.js';
 const LV = f => AI_LEVELS[f.lvl] || AI_LEVELS.normal;
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, addShips, setOwner, touchOwnership, planetRates, popMax, qSlots,
   bCost, bTime, bReq, projReq, techCap, techCost, techTime, shipCost, shipReq, canPay, pay, bioOk, range, colonyCap, spdM, atkM, hpM,
-  rnd, ri, pick, clamp, d3, esc, dur, log, bus, startEmpire, art, ecoCap, ecoLoad, vitGrow, foodOf, stamNow, stamMax, STAM_MS, depF, depSites, newFaction, worldOpen, startOk, waitCap, aiPseudo, spawnMenaces, stamMs, mineYieldK} from './state.js';
+  rnd, ri, pick, clamp, d3, esc, dur, log, bus, startEmpire, art, ecoCap, ecoLoad, vitGrow, foodOf, stamNow, stamMax, STAM_MS, depF, depSites, newFaction, worldOpen, startOk, waitCap, aiPseudo, spawnMenaces, stamMs, mineYieldK, allyKey, allyProj, allyActive} from './state.js';
 
 const G = () => st.G;
 export const fn = id => esc(F(id).name);
@@ -217,6 +217,48 @@ export function mineUpgrade(f, k) {
   f.mu = f.mu || {cd: 0, yld: 0, cap: 0}; const L = f.mu[k] || 0; if (L >= U.max) return 'Niveau maximum atteint.';
   const c = U.cost(L); if (!canPay(f, c)) return 'Ressources insuffisantes'; pay(f, c); f.mu[k] = L + 1; return null;
 }
+// projets d'alliance : chacun verse ce qu'il veut ; le projet s'achève quand tout est payé
+export function allyContrib(f, oid, k, give) {
+  const X = F(oid), P_ = APROJ[k]; if (!X || !P_) return 'Projet inconnu';
+  if (rel(f.id, oid) !== 'alliance') return 'Il faut être allié pour bâtir un projet commun.';
+  const g = G(); g.apj = g.apj || {}; const key = allyKey(f.id, oid), pr = (g.apj[key] = g.apj[key] || {}), j = (pr[k] = pr[k] || {paid: {M: 0, E: 0, C: 0}, by: {}, done: false});
+  if (j.done) return 'Projet déjà achevé.';
+  const c = {}; let any = false;
+  for (const r in P_.cost) { const v = Math.max(0, Math.min(Math.floor(+(give || {})[r] || 0), P_.cost[r] - j.paid[r], Math.floor(f.res[r]))); if (v > 0) { c[r] = v; any = true; } }
+  if (!any) return 'Rien à verser (ressources insuffisantes ou poste déjà financé).';
+  pay(f, c); for (const r in c) j.paid[r] += c[r]; j.by[f.id] = (j.by[f.id] || 0) + Object.values(c).reduce((a, b) => a + b, 0);
+  if (Object.keys(P_.cost).every(r => j.paid[r] >= P_.cost[r])) { j.done = true; j.t = g.t; const m = `${P_.n} achevé entre ${fn(f.id)} et ${fn(oid)} !`; log(m, 'good'); }
+  else plog(oid, `${fn(f.id)} finance votre projet commun « ${P_.n} » (${Object.entries(c).map(([r, v]) => v + ' ' + ({M: 'métal', E: 'énergie', C: 'cristaux'})[r]).join(', ')}).`, 'good');
+  X.att[f.id] = Math.min(100, (X.att[f.id] || 0) + 3);
+  return null;
+}
+// ================= MESSAGES =================
+// canal général (to = null), alliance (to = 'ally', destinataires figés à l'envoi), privé (to = empire)
+const AI_REPLY = {
+  ally: ['Salut l’allié ! On tient bon de notre côté.', 'Bien reçu. Si tu lances un raid, compte sur moi.', 'Ok ça marche 👍', 'On avance sur nos colonies, je te tiens au courant.', 'Merci pour le message, bon jeu !'],
+  peace: ['Salut ! Pas d’embrouille de mon côté.', 'Hello, on reste en paix ?', 'Je découvre encore la carte, tu es où toi ?', 'Bien vu. On verra pour une alliance plus tard peut-être.', 'Yo, je joue pas beaucoup en ce moment mais je passe.'],
+  war: ['Tu l’as cherché.', 'On en reparlera quand tes flottes seront en miettes.', 'Propose la paix si tu veux que ça s’arrête.', 'Pas de négociation pour l’instant.', 'gg mais c’est pas fini'],
+  gen: ['Salut tout le monde !', 'Quelqu’un pour un raid sur le Dévoreur ?', 'Bonne chance à tous', 'Les pirates du centre sont costauds…', 'Hello !']
+};
+export function sendMsg(f, to, text) {
+  const g = G(), m = String(text || '').replace(/[<>]/g, '').trim().slice(0, 300); if (!m) return 'Message vide.';
+  const now = Date.now(); if (f.msgAt && now - f.msgAt < 800) return 'Doucement : un message à la fois.'; f.msgAt = now;
+  const e = {id: g.nid++, t: g.t, at: now, from: f.id, m};
+  if (to === 'ally') { e.to = 'ally'; e.tos = majors().filter(o => o.id !== f.id && rel(o.id, f.id) === 'alliance').map(o => o.id); if (!e.tos.length) return 'Vous n’avez aucun allié.'; }
+  else if (to) { if (!F(to) || F(to).npc || to === f.id) return 'Destinataire inconnu.'; e.to = to; }
+  g.msgs = g.msgs || []; g.msgs.push(e); if (g.msgs.length > 400) g.msgs.splice(0, g.msgs.length - 400);
+  // les IA (qui se font passer pour des joueurs) répondent à leur prochaine session
+  const ais = e.to === 'ally' ? e.tos.map(F).filter(o => o.ai) : e.to ? [F(e.to)].filter(o => o.ai) : (Math.random() < .25 ? [pick(majors().filter(o => o.ai && o.joined) || [])].filter(Boolean) : []);
+  for (const A of ais) if (Math.random() < (e.to ? .85 : 1)) (A.inbox = A.inbox || []).push({from: f.id, ch: e.to === 'ally' ? 'ally' : e.to ? 'dm' : 'gen'});
+  return null;
+}
+function aiAnswer(f) {
+  if (!f.inbox || !f.inbox.length) return; const q = f.inbox.shift(), r = rel(f.id, q.from);
+  const pool = q.ch === 'gen' ? AI_REPLY.gen : r === 'alliance' ? AI_REPLY.ally : r === 'guerre' ? AI_REPLY.war : AI_REPLY.peace;
+  const g = G(), e = {id: g.nid++, t: g.t, at: Date.now(), from: f.id, m: pick(pool)};
+  if (q.ch === 'dm') e.to = q.from; else if (q.ch === 'ally') { e.to = 'ally'; e.tos = majors().filter(o => o.id !== f.id && rel(o.id, f.id) === 'alliance').map(o => o.id); }
+  (g.msgs = g.msgs || []).push(e);
+}
 export function recallFleet(f, fl) { if (!fl || fl.owner !== f.id || !fl.land) return 'Aucune flotte posée.'; fl.land = false; sendHome(fl); return null; }
 function unload(fl, f, p) {
   if (!fl.cargo) return;
@@ -248,9 +290,14 @@ export function tgtPos(tk, tid) { return tk === 'z' ? Z(tid) : SY(P(tid).sys); }
 export function fleetSpeed(f, ships) { let m = 9; for (const k of SK) if (ships[k] > 0) m = Math.min(m, SHIP[k].spd); if (m === 9) m = 1; return 60 * m * spdM(f); }
 export function travelTime(f, fromPid, tk, tid, ships) {
   const a = SY(P(fromPid).sys), b = tgtPos(tk, tid), d = d3(a, b);
-  return d / fleetSpeed(f, ships) * H / (P(fromPid).proj.gate ? 2 : 1) + 300;
+  return d / fleetSpeed(f, ships) * H / (P(fromPid).proj.gate ? 2 : 1) / (accelTo(f, tk, tid) ? 2.5 : 1) + 300;
 }
-export function inRange(f, fromPid, tk, tid) { const a = SY(P(fromPid).sys), b = tgtPos(tk, tid); return d3(a, b) <= range(f, P(fromPid)) + .01; }
+// accélérateur de particules : trajet d'une de mes planètes vers une planète d'un allié avec qui je l'ai construit (ou l'inverse)
+export const accelTo = (f, tk, tid) => tk === 'p' && P(tid).owner && P(tid).owner !== f.id && allyActive(f.id, P(tid).owner, 'accel');
+export function inRange(f, fromPid, tk, tid) { const a = SY(P(fromPid).sys), b = tgtPos(tk, tid); return d3(a, b) <= range(f, P(fromPid)) * (accelTo(f, tk, tid) ? 1.5 : 1) + .01; }
+// délai entre deux assauts contre le même empire (en temps réel) : on peut en attaquer plusieurs à la fois, pas harceler le même
+export const atkCd = () => { const g = G(); return (ATK_CD[g.speed] || 1800) * (g.speed || 1); };
+export const atkWait = (f, victim) => Math.max(0, ((f.atkT || {})[victim] || -1e12) + atkCd() - G().t);
 export function launch(f, fromPid, tk, tid, ships, mis) {
   const p = P(fromPid);
   if (p.owner !== f.id) return 'Planète d’origine perdue';
@@ -260,10 +307,16 @@ export function launch(f, fromPid, tk, tid, ships, mis) {
   if (mis === 'mine' && (tk !== 'p' || P(tid).owner)) return 'Une expédition minière se pose sur une planète libre.';
   if (mis === 'mine' && !fleetCargo(ships)) return 'Aucune soute dans cette flotte.';
   if (mis === 'pve' && tk === 'z' && ZT[Z(tid).tier - 1].group) return 'Menace commune : lancez ou rejoignez un raid commun.';
+  if (mis === 'atk' && tk === 'p' && P(tid).owner) { const w = atkWait(f, P(tid).owner); if (w > 0) return `Vous avez déjà attaqué ${F(P(tid).owner).name} récemment : prochain assaut possible dans ${dur(w / (G().speed || 1))}.`; }
   for (const k of SK) p.ships[k] -= ships[k] || 0;
   const a = SY(p.sys), b = tgtPos(tk, tid), T = travelTime(f, fromPid, tk, tid, ships);
   const fl = {id: G().nid++, owner: f.id, ships: Object.assign(zero(), ships), home: fromPid, mis, tk, tid, sx: a.x, sy: a.y, sz: a.z, ex: b.x, ey: b.y, ez: b.z, t: 0, T};
-  G().fleets.push(fl); return fl;
+  G().fleets.push(fl);
+  if (mis === 'atk' && tk === 'p' && P(tid).owner) { // alerte : le défenseur voit la flotte arriver
+    const V = P(tid).owner; (f.atkT = f.atkT || {})[V] = G().t;
+    plog(V, `Attaque en approche : une flotte de ${fn(f.id)} (puissance ${Math.round(milPow(ships) * atkM(f))}) arrive sur ${esc(P(tid).name)} dans ${dur(T / (G().speed || 1))}.`, 'alert');
+  }
+  return fl;
 }
 function sendHome(fl) {
   const f = F(fl.owner); let home = fl.home;
@@ -281,7 +334,7 @@ function moveFleets(dt) { for (const fl of [...G().fleets]) { if (fl.land || fl.
 export const raidWindow = () => Math.max(4 * H, 7200 * (G().speed || 1));
 export const raidOf = id => (G().raids || []).find(R => R.id === id);
 export const openRaids = () => (G().raids || []).filter(R => !R.done && G().t < R.t0);
-export function canJoinRaid(fid, R) { return R && !R.done && G().t < R.t0 && F(R.by) && (fid === R.by || !atWar(fid, R.by)); }
+export function canJoinRaid(fid, R) { return R && !R.done && G().t < R.t0 && F(R.by) && (fid === R.by || rel(fid, R.by) === 'alliance'); }
 export function callRaid(f, zid) {
   const z = Z(zid), g = G(); if (!z) return 'Zone inconnue';
   if (f.tech.pro < 1) return 'Propulsion 1 requise';
@@ -289,7 +342,8 @@ export function callRaid(f, zid) {
   if ((g.raids || []).some(R => !R.done && R.zid === zid)) return 'Un raid est déjà organisé contre cette zone : rejoignez-le.';
   const R = {id: g.nid++, zid, by: f.id, t0: g.t + raidWindow(), done: false, members: [f.id]};
   (g.raids = g.raids || []).push(R);
-  log(`${fn(f.id)} appelle à un raid commun contre ${esc(z.name)} ${'★'.repeat(z.tier)}. Inscriptions ouvertes pendant ${dur(raidWindow() / (g.speed || 1))}.`, 'raid');
+  const msg = `${fn(f.id)} appelle ses alliés à un raid commun contre ${esc(z.name)} ${ZT[z.tier - 1].group ? '(menace commune)' : '★'.repeat(z.tier)}. Inscriptions ouvertes pendant ${dur(raidWindow() / (g.speed || 1))}.`;
+  plog(f.id, msg, 'raid'); for (const o of majors()) if (o.id !== f.id && rel(o.id, f.id) === 'alliance') plog(o.id, msg, 'raid');
   return null;
 }
 export function joinRaid(f, rid, from, ships) {
@@ -675,6 +729,13 @@ function aiThink(f) {
     if (wantCol) queueShips(f, yards[0], 'col', 1);
     for (const p of mine) if (p.ships.col > 0) { const t = colonTargets(f, p.id)[0]; if (t) launch(f, p.id, 'p', t.id, {col: 1}, 'col'); }
   }
+  aiAnswer(f);
+  // projets d'alliance : l'IA verse une part de ses surplus
+  for (const o of majors()) if (o.id !== f.id && rel(f.id, o.id) === 'alliance' && f.res.M > 4000 && Math.random() < .3) {
+    const k = allyProj(f.id, o.id).route && allyProj(f.id, o.id).route.done ? 'accel' : 'route', give = {};
+    for (const r of ['M', 'E', 'C']) give[r] = Math.floor(Math.max(0, f.res[r] - 2500) * .25);
+    allyContrib(f, o.id, k, give); break;
+  }
   // tourelles : l'IA protège ses mondes peuplés quand elle est en guerre ou qu'elle a de quoi faire
   const atWarAny = majors().some(o => o.id !== f.id && atWar(f.id, o.id));
   for (const p of mine) if (!saving && (atWarAny || f.res.M > 2500) && p.pop > 1 && (p.tur || 0) + (p.tq ? p.tq.n : 0) < TUR.max(p) && Math.random() < .5) {
@@ -739,6 +800,13 @@ function aiDiplo(f) {
   }
   if (f.vassalOf && !hum(f.vassalOf) && milOf(f.id) > milOf(f.vassalOf) * .8 && Math.random() < .3) { const s = f.vassalOf; f.vassalOf = null; setRel(f.id, s, 'guerre'); log(`${fn(f.id)} se rebelle contre ${fn(s)} !`); }
   if (f.vassalOf && hum(f.vassalOf) && milOf(f.id) > milOf(f.vassalOf) * .8 && Math.random() < .3) { const s = f.vassalOf; f.vassalOf = null; setRel(f.id, s, 'guerre'); log(`${fn(f.id)} se rebelle contre ${fn(s)} !`); plog(s, `${fn(f.id)} se rebelle contre votre autorité !`, 'war'); }
+  // alliances : une IA qui apprécie un voisin en paix lui propose de s'allier (joueur : proposition ; IA : accord direct)
+  for (const o of majors()) {
+    if (o.id === f.id || !o.joined || rel(f.id, o.id) !== 'paix' || (f.att[o.id] || 0) < 45 || Math.random() > .08) continue;
+    if (hum(o.id)) { if (g.t - (f.allyAsk || -1e9) > 24 * H) { f.allyAsk = g.t; addOffer(o.id, 'ally', f.id); } }
+    else if ((o.att[f.id] || 0) >= 40 && !majors().some(c => atWar(f.id, c.id) !== atWar(o.id, c.id) && atWar(f.id, c.id))) { setRel(f.id, o.id, 'alliance'); log(`${fn(f.id)} et ${fn(o.id)} concluent une alliance.`); }
+    break;
+  }
   for (const o of majors()) if (o.id !== f.id && o.ai) f.att[o.id] = clamp((f.att[o.id] || 0) * .98 + (majors().some(c => c !== o && c !== f && atWar(f.id, c.id) && atWar(o.id, c.id)) ? 2 : 0), -100, 100);
   for (const o of majors()) if (!o.ai && f.att[o.id] != null) f.att[o.id] = clamp(f.att[o.id] * .995, -100, 100);
 }
@@ -810,6 +878,8 @@ export function dispatch(fid, type, a = {}) {
     case 'turret': return buildTurrets(f, pl, a.n);
     case 'unqueue': return unqueue(f, pl, a.i | 0);
     case 'mineup': return mineUpgrade(f, a.k);
+    case 'acontrib': return allyContrib(f, a.f, a.k, a.give || {});
+    case 'chat': return sendMsg(f, a.to || null, a.m);
     case 'raid': return callRaid(f, +a.zid);
     case 'raidjoin': return joinRaid(f, +a.rid, +a.from, a.ships || {});
     case 'turup': return upgradeTurrets(f, pl);

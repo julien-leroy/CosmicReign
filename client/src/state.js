@@ -53,11 +53,17 @@ export function setOwner(p, fid) {
 
 // ---------- bonus ----------
 export function art(f, k) { let v = 0; for (const a of f.arts) if (ARTS[a].k === k) v += ARTS[a].v; return v; }
+// projets d'alliance : clé de la paire, projets achevés et actifs (l'alliance doit tenir)
+export const allyKey = (a, b) => a < b ? a + '|' + b : b + '|' + a;
+export const allyProj = (a, b) => ((st.G.apj || {})[allyKey(a, b)]) || {};
+export const allyActive = (a, b, k) => { const A = st.G.factions[a]; return !!A && A.rel && A.rel[b] === 'alliance' && !!(allyProj(a, b)[k] || {}).done; };
+export function tradeBonus(f) { if (!f || !f.rel || !st.G.apj) return 0; let n = 0; for (const o in f.rel) if (allyActive(f.id, o, 'route')) n++; return Math.min(.18, .06 * n); }
 export function resMult(f, r) {
   let m = 1;
   if (r === 'S') { m *= 1 + art(f, 'S'); if (f.doc === 'sci') m *= 1.2; }
   else { m *= 1 + .08 * f.tech.ind + art(f, r); if (f.doc === 'ind') m *= 1.15; }
   if (f.ai && f.lvl) m *= AI_LEVELS[f.lvl].eco; // difficulté de l'IA
+  if (r !== 'S') m *= 1 + tradeBonus(f);
   return m;
 }
 export const atkM = f => (1 + .1 * f.tech.arm + art(f, 'atk')) * (f.doc === 'mil' ? 1.1 : 1);

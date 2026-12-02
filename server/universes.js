@@ -4,7 +4,7 @@ import {st, F, P, majors, owned, generate, newFaction, startOk, startWhy, freeWo
 import {step, presim, joinPlayer, dispatch, score} from '../client/src/sim.js';
 
 const U = new Map();
-const AI_KEYS = new Set(['ai', 'lvl', 'aiT', 'dipT', 'tgt', 'st', 'home', 'lastOffer']);
+const AI_KEYS = new Set(['ai', 'lvl', 'aiT', 'dipT', 'tgt', 'st', 'home', 'lastOffer', 'inbox', 'allyAsk', 'msgAt']);
 const id6 = () => crypto.randomBytes(5).toString('base64url').slice(0, 7);
 function withG(u, fn) { const prev = st.G; st.G = u.G; try { return fn(); } finally { st.G = prev; } }
 function advance(u, realSec, maxStep) {
@@ -44,6 +44,8 @@ export function snapshot(u, token) {
   const m = u.members.get(token), fid = m ? m.fid : null;
   // les empires IA se présentent comme des joueurs : rien dans l'instantané ne les distingue
   const txt = JSON.stringify(u.G, function (k, v) {
+    // messages : le joueur ne reçoit que le canal général, ses messages privés et ceux de son alliance
+    if (k === 'msgs' && Array.isArray(v)) return v.filter(m => !m.to || m.from === fid || m.to === fid || (m.tos && m.tos.includes(fid))).slice(-150);
     if (this && this.rel && typeof this.rel === 'object' && 'doc' in this) {
       if ((k === 'log' || k === 'offers') && this.id !== fid) return undefined;
       if (AI_KEYS.has(k)) return undefined;

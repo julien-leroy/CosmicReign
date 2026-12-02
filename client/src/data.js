@@ -82,7 +82,7 @@ export const SHIP = {
   chs: {n: 'Chasseur', d: 'Léger et bon marché.', cargo: 25, atk: 4, hp: 10, spd: 1.3, cost: {M: 120, E: 40}, t: 120, up: 1, cha: 1, req: {}},
   fre: {n: 'Frégate', d: 'Polyvalente.', cargo: 120, atk: 12, hp: 40, spd: 1.1, cost: {M: 400, E: 150, C: 60}, t: 300, up: 3, cha: 2, req: {arm: 1}},
   cro: {n: 'Croiseur', d: 'Lourd, résistant.', cargo: 350, atk: 35, hp: 130, spd: .9, cost: {M: 1200, E: 500, C: 250}, t: 800, up: 8, cha: 3, req: {arm: 3, bli: 2}},
-  cui: {n: 'Cuirassé', d: 'Brise les boucliers (dégâts ×3).', cargo: 900, atk: 100, hp: 420, spd: .7, cost: {M: 3500, E: 1500, C: 900}, t: 2000, up: 20, cha: 4, req: {arm: 5, bli: 4}}
+  cui: {n: 'Cuirassé', d: 'Brise les boucliers (dégâts ×3).', cargo: 900, atk: 100, hp: 420, spd: .8, cost: {M: 3500, E: 1500, C: 900}, t: 2000, up: 20, cha: 4, req: {arm: 5, bli: 4}}
 };
 export const SK = Object.keys(SHIP);
 export const MIL = ['chs', 'fre', 'cro', 'cui'];
@@ -143,6 +143,13 @@ export const AI_LEVELS = {
   brutal: {n: 'Impitoyable', d: 'Presque toujours connectée, une guerre quasi permanente.', eco: 1.35, think: 90, aggr: 1.9, war: 1.05, sessions: 10}
 };
 export const AI_MAX = {large: 10, medium: 6, small: 4};
+// délai réel avant de pouvoir lancer un nouvel assaut contre le même empire (en secondes réelles, selon la vitesse de l'univers)
+export const ATK_CD = {1: 3600, 3: 1800, 10: 600};
+// projets d'alliance : financés à deux, actifs tant que l'alliance tient
+export const APROJ = {
+  route: {n: 'Route commerciale', d: 'Un couloir marchand relie vos deux empires : +6 % de métal, d’énergie et de cristaux pour chacun (jusqu’à +18 % avec plusieurs routes).', cost: {M: 24000, E: 18000, C: 9000}},
+  accel: {n: 'Accélérateur de particules', d: 'Un anneau propulse les flottes entre vos deux territoires : vitesse ×2,5 et portée ×1,5 pour tout trajet d’une planète de l’un vers une planète de l’autre.', cost: {M: 40000, E: 45000, C: 20000}}
+};
 // extraction manuelle : trois améliorations d'empire, presque gratuites au début, exponentielles ensuite
 // cadence : un coup de pioche récupéré toutes les 5 s au départ, 1 s au maximum (niveau 10, très cher)
 export const MINE_UP = {

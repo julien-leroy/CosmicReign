@@ -1,12 +1,12 @@
 import {planetLook, FEATS, speciesOf, wealthOf} from './terrain.js';
 import {SET, QUALS, saveSettings} from './settings.js';
 // ===== Interface : barre du haut, panneaux, tiroirs, départ, tutoriel =====
-import {RES, RN, PT, STARS, BLD, BORDER, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, DOCS, SPEEDS, PCOLORS, GSIZES, TUR, MINE_UP} from './data.js';
+import {RES, RN, PT, STARS, BLD, BORDER, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, DOCS, SPEEDS, PCOLORS, GSIZES, TUR, MINE_UP, APROJ} from './data.js';
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates, popMax, workers, habOf, qSlots, waitCap, bCost, bTime, bReq, projReq,
   techCap, techCost, techTime, shipCost, shipReq, canPay, range, colonyCap, bioOk, esc, fmt, dur, d3, clamp, bus, log, save, wipeSave,
-  generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites, foodOf, startWhy, startRisk, worldOpen, freeWorlds, stamMs} from './state.js';
+  generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites, foodOf, startWhy, startRisk, worldOpen, freeWorlds, stamMs, allyProj} from './state.js';
 import {startBuild, cancelBuild, startProj, startResearch, queueShips, launch, travelTime, inRange, maxShield, zonePower, defPower, zoneMult,
-  rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, capCost, CAP_CD, dispatch, OFFER, score, fleetCargo, fleetStam, fleetStamMax, turretStats, GOALS, openRaids, canJoinRaid, raidWindow} from './sim.js';
+  rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, capCost, CAP_CD, dispatch, OFFER, score, fleetCargo, fleetStam, fleetStamMax, turretStats, GOALS, openRaids, canJoinRaid, raidWindow, atkWait} from './sim.js';
 import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt, saveCam, restoreCam} from './galaxy.js';
 import {PV, openPlanet, closePlanet, planetView, focusBuilding} from './planet.js';
 
@@ -18,7 +18,7 @@ export function doAction(type, a) {
   if (NET.on) NET.send(type, a).then(err => { if (err && (r == null || typeof r === 'object')) toast(err); });
   return r;
 }
-export const UI = {view: 'map', mode: 'play', ptab: 'b', drawer: null, comp: zero(), modalOpen: false, setup: {color: PCOLORS[0], doc: 'ind', speed: 3}, cands: []};
+export const UI = {msgOpen: SET.msgOpen ?? !(typeof matchMedia !== 'undefined' && matchMedia('(max-width: 900px)').matches), mch: 'ev', mdm: null, view: 'map', mode: 'play', ptab: 'b', drawer: null, comp: zero(), modalOpen: false, setup: {color: PCOLORS[0], doc: 'ind', speed: 3}, cands: []};
 const modalQ = [];
 const last = {};
 const G = () => st.G;
@@ -33,6 +33,7 @@ const pips = (n, max, cls = '') => `<span class="pips ${cls}">${Array.from({leng
 const fspan = id => `<span class="own" style="--c:${F(id).color}">${esc(F(id).name)}</span>`;
 const bar = (k, c) => `<div class="bar" style="--c:${c || 'var(--me)'}"><i style="width:${Math.round(clamp(k, 0, 1) * 100)}%"></i></div>`;
 const ICON = {
+  msg: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 4.5h13v9h-7l-4 3v-3h-2z"/><path d="M7 8h6M7 10.6h4"/></svg>',
   trophy: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8v4a4 4 0 0 1-8 0V3zM6 5H3.5a2.5 2.5 0 0 0 3 3M14 5h2.5a2.5 2.5 0 0 1-3 3M10 11v3M7 17h6M8 14h4v3H8z"/></svg>',
   gear: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="2.6"/><path d="M10 1.8v2.4M10 15.8v2.4M1.8 10h2.4M15.8 10h2.4M4.2 4.2l1.7 1.7M14.1 14.1l1.7 1.7M4.2 15.8l1.7-1.7M14.1 5.9l1.7-1.7"/><circle cx="10" cy="10" r="5.4"/></svg>',
   build: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17h14M5 17V9l5-4 5 4v8M8 17v-4h4v4"/></svg>',
@@ -64,7 +65,7 @@ function renderTop() {
   const threats = g.fleets.filter(f => f.owner !== 'me' && f.mis === 'atk' && f.tk === 'p' && P(f.tid).owner === 'me').length;
   const btn = (k, l, ic) => `<button class="btn sm ${UI.drawer === k ? 'on' : ''}" data-act="drawer" data-v="${k}" title="${l}">${ic}<span class="nl">${l}</span></button>`;
   setHTML($('#nav'), (UI.view === 'planet' ? `<button class="btn sm" data-act="map" title="Carte galactique">${ICON.map}<span class="nl">Carte</span></button>` : `<button class="btn sm" data-act="home" title="Capitale" ${me.capital == null ? 'disabled' : ''}>${ICON.home}<span class="nl">Capitale</span></button>`)
-    + btn('tech', 'Recherche', ICON.tech) + btn('empire', 'Empire', ICON.empire) + btn('diplo', 'Diplomatie', ICON.diplo) + btn('fleets', 'Flottes', ICON.fleets + (threats ? `<em class="badge">${threats}</em>` : '')) + btn('goals', 'Objectifs', ICON.trophy + ((n => n ? `<em class="badge gold">${n}</em>` : '')(openRaids().filter(R => !R.members.includes('me') && canJoinRaid('me', R)).length))) + `<button class="btn sm" data-act="help" aria-label="Aide">${ICON.help}<span class="nl">Aide</span></button>` + btn('settings', 'Réglages', ICON.gear));
+    + btn('tech', 'Recherche', ICON.tech) + btn('empire', 'Empire', ICON.empire) + btn('diplo', 'Diplomatie', ICON.diplo) + btn('fleets', 'Flottes', ICON.fleets + (threats ? `<em class="badge">${threats}</em>` : '')) + `<button class="btn sm ${UI.msgOpen ? 'on' : ''}" data-act="msgs" title="Messages et événements">${ICON.msg}${(n => n ? `<em class="badge">${n}</em>` : '')(msgBadge())}<span class="nl">Messages</span></button>` + btn('goals', 'Objectifs', ICON.trophy + ((n => n ? `<em class="badge gold">${n}</em>` : '')(openRaids().filter(R => !R.members.includes('me') && canJoinRaid('me', R)).length))) + `<button class="btn sm" data-act="help" aria-label="Aide">${ICON.help}<span class="nl">Aide</span></button>` + btn('settings', 'Réglages', ICON.gear));
 }
 
 // ================= PANNEAU LATÉRAL (carte) =================
@@ -137,7 +138,7 @@ function sideZone(zid) {
   else {
     const R = (g.raids || []).find(x => !x.done && x.zid === zid);
     if (R) h += `<h3>Raid commun</h3>` + raidCard(R);
-    else if (z.cd <= g.t) h += `<h3>Raid commun</h3><p class="mut sm">Rassemblez d’autres empires : pendant ${rt(raidWindow())}, tous ceux qui ne sont pas en guerre contre vous peuvent envoyer une flotte. Les flottes arrivées à temps attaquent ensemble.</p><div class="acts"><button class="btn ${zt.group ? 'pri' : ''}" data-act="raidcall" data-v="${zid}" ${me.tech.pro ? '' : 'disabled'}>Organiser un raid commun</button></div>`;
+    else if (z.cd <= g.t) h += `<h3>Raid commun</h3><p class="mut sm">Rassemblez vos alliés : pendant ${rt(raidWindow())}, chacun d’eux peut envoyer une flotte. Les flottes arrivées à temps attaquent ensemble.</p><div class="acts"><button class="btn ${zt.group ? 'pri' : ''}" data-act="raidcall" data-v="${zid}" ${me.tech.pro ? '' : 'disabled'}>Organiser un raid commun</button></div>`;
     h += zt.group ? `<div class="hint warn">Menace commune : trop forte pour un seul empire, elle ravage régulièrement les mondes voisins. Seul un raid commun peut l’abattre, et lui seul rapporte des noyaux exotiques.</div>` : `<div class="hint">Pour attaquer seul : ouvrez une de vos planètes, onglet Flotte, puis « Expédition PvE ».</div>`;
   }
   return h;
@@ -145,7 +146,8 @@ function sideZone(zid) {
 function targetCheck(T, tk, tid) {
   const me = F('me'), m = T.mis;
   if (m !== 'move' && !inRange(me, T.from, tk, tid)) return 'Hors de portée';
-  if (tk === 'z' && m === 'pve' && ZT[Z(tid).tier - 1].group) return 'Menace commune : organisez ou rejoignez un raid commun.';
+  if (tk === 'z' && m === 'pve' && ZT[Z(tid).tier - 1].group) return 'Menace commune : organisez ou rejoignez un raid commun avec vos alliés.';
+  if (tk === 'p' && m === 'atk' && P(tid).owner && P(tid).owner !== 'me' && atkWait(me, P(tid).owner) > 0) return `Déjà attaqué récemment : prochain assaut contre cet empire dans ${rt(atkWait(me, P(tid).owner))}.`;
   if (tk === 'z') return m === 'pve' || m === 'scout' ? true : 'Mission inadaptée';
   const p = P(tid);
   if (m === 'col') return p.owner ? 'Occupée' : !bioOk(me, p) ? `Biologie ${PT[p.type].bio} requise` : owned('me').length >= colonyCap(me) ? 'Limite de colonies' : true;
@@ -285,7 +287,7 @@ function raidCard(R) {
     <div class="fm"><span>Organisé par ${fspan(R.by)}</span><span>${R.members.length} empire${R.members.length > 1 ? 's' : ''} inscrit${R.members.length > 1 ? 's' : ''}</span></div>
     <small class="mut">${R.members.map(fspan).join(' · ')}</small>`;
   if (!R.done) {
-    if (!ok) h += `<div class="hint warn">Vous êtes en guerre contre l’organisateur : impossible de vous joindre à ce raid.</div>`;
+    if (!ok) h += `<div class="hint warn">Raid réservé aux alliés de l’organisateur.</div>`;
     else {
       const pl = owned('me').filter(p => MIL.some(k => p.ships[k] > 0) && inRange(me, p.id, 'z', R.zid));
       if (!pl.length) h += `<p class="mut sm">Aucune de vos planètes n’a de vaisseaux de combat à portée.</p>`;
@@ -300,7 +302,7 @@ function raidCard(R) {
 function drGoals() {
   const me = F('me'), g = G(), done = me.goals || {}; let h = '';
   const open = openRaids(), past = (g.raids || []).filter(R => R.done).slice(-3).reverse();
-  h += `<h3>Raids communs</h3><p class="mut sm">Un raid réunit plusieurs empires contre une zone dangereuse ou une menace commune. Tous ceux qui ne sont pas en guerre contre l’organisateur peuvent s’inscrire pendant la fenêtre d’inscription ; le butin est partagé selon la puissance engagée. Les noyaux exotiques, indispensables aux mégastructures, ne tombent que des menaces communes.</p>`;
+  h += `<h3>Raids communs</h3><p class="mut sm">Un raid réunit des empires alliés contre une zone dangereuse ou une menace commune. Les alliés de l’organisateur peuvent s’inscrire pendant la fenêtre d’inscription ; le butin est partagé selon la puissance engagée. Les noyaux exotiques, indispensables aux mégastructures, ne tombent que des menaces communes.</p>`;
   h += open.length ? open.map(raidCard).join('') : `<div class="hint">Aucun raid en préparation. Ouvrez une zone dangereuse sur la carte pour en organiser un.</div>`;
   const men = g.zones.filter(z => ZT[z.tier - 1].group);
   if (men.length) h += `<h3>Menaces communes</h3>` + men.map(z => `<div class="row"><span>${esc(z.name)} ${z.cd > g.t ? `<span class="mut sm">abattue, revient dans ${rt(z.cd - g.t)}</span>` : '<span class="chip" style="--c:#ff3df0">active</span>'}</span><button class="btn sm" data-act="zview" data-v="${z.id}">Voir</button></div>`).join('');
@@ -366,8 +368,21 @@ function drSettings() {
     <div class="acts">${perm === 'none' ? '<span class="mut sm">Votre navigateur ne les gère pas.</span>' : perm === 'denied' ? '<span class="mut sm">Bloquées dans les réglages du navigateur pour ce site.</span>' : `<button class="btn ${SET.notif && perm === 'granted' ? '' : 'pri'}" data-act="stnotif">${SET.notif && perm === 'granted' ? 'Désactiver les notifications' : 'Activer les notifications'}</button>`}</div>`;
   h += `<h3>Votre partie</h3>`;
   if (sy && sy.code) h += `<div class="row"><span>Code de sauvegarde</span><b>${esc(sy.code)}</b></div><p class="mut sm">Pour reprendre cette partie sur un autre appareil, ouvrez le lien de l’univers en ajoutant <code>?code=${esc(sy.code)}</code> à la fin de l’adresse.</p>`;
-  h += `<div class="acts"><button class="btn" data-act="tutoagain">Revoir le tutoriel</button><a class="btn" href="./">Site de Cosmic Reign</a></div>`;
+  h += `<div class="acts"><button class="btn" data-act="help">Aide</button><button class="btn" data-act="tutoagain">Revoir le tutoriel</button><a class="btn" href="./">Site de Cosmic Reign</a></div>`;
   return h;
+}
+// projets d'alliance : chacun verse sa part, la barre montre l'avancement ; actifs tant que l'alliance tient
+function allyProjHTML(f) {
+  const me = F('me'), pr = allyProj('me', f.id); let h = `<div class="aproj"><b class="sm">Projets communs</b>`;
+  for (const k in APROJ) {
+    const P_ = APROJ[k], j = pr[k] || {paid: {M: 0, E: 0, C: 0}, by: {}}, tot = Object.values(P_.cost).reduce((a, b) => a + b, 0), paid = Object.keys(P_.cost).reduce((a, r) => a + Math.min(j.paid[r] || 0, P_.cost[r]), 0);
+    const left = {}; for (const r in P_.cost) left[r] = Math.max(0, P_.cost[r] - (j.paid[r] || 0));
+    const mine = j.by && j.by.me ? Math.round(j.by.me / tot * 100) : 0;
+    h += `<div class="bld"><div class="fh"><b>${P_.n}</b>${j.done ? '<span class="chip" style="--c:#4fe39a">Actif</span>' : `<span class="mut sm">${Math.round(paid / tot * 100)} %</span>`}</div><small>${P_.d}</small>`;
+    if (!j.done) h += `${bar(paid / tot, '#3ad1ff')}<small>Reste : ${costHTML(me, left)}${mine ? ` · votre part : ${mine} %` : ''}</small><div class="acts"><button class="btn sm" data-act="acontrib" data-v="${k}" data-f="${f.id}" data-r=".25">Verser 25 %</button><button class="btn sm pri" data-act="acontrib" data-v="${k}" data-f="${f.id}" data-r="1">Tout ce que je peux</button></div>`;
+    h += `</div>`;
+  }
+  return h + `</div>`;
 }
 function drDiplo() {
   const me = F('me'), pm = Math.max(1, powerOf('me')); let h = '';
@@ -388,7 +403,7 @@ function drDiplo() {
     h += `<div class="fac"><div class="fh"><span class="fn" style="--c:${f.color}">${esc(f.name)}</span><span class="chip" style="--c:${sc}">${st_}</span></div>
       <div class="fm">${f.pseudo ? `<span class="chip" style="--c:#ffffff">${esc(f.pseudo)}</span>` : ''}<span>${DOCS[f.doc].n}</span><span>${n} planète${n > 1 ? 's' : ''}</span><span>Puissance ${fmt(p)} (${p > pm ? '×' + (p / pm).toFixed(1) : Math.round(p / pm * 100) + ' %'})</span>${f.vassalOf && f.vassalOf !== 'me' ? `<span>Vassal de ${esc(F(f.vassalOf).name)}</span>` : ''}${wars ? `<span>En guerre : ${wars}</span>` : ''}</div>
       <div class="att">Relation <div class="bar"><i style="left:${att < 0 ? 50 + att / 2 : 50}%;width:${Math.abs(att) / 2}%;background:${att < 0 ? '#ff5a5f' : '#4fe39a'}"></i></div><b>${att}</b></div>
-      <div class="acts">${a}${f.capital != null ? `<button class="btn sm" data-act="locate" data-v="${f.capital}">Localiser</button>` : ''}</div></div>`;
+      <div class="acts">${a}<button class="btn sm" data-act="dm" data-v="${f.id}">Message</button>${f.capital != null ? `<button class="btn sm" data-act="locate" data-v="${f.capital}">Localiser</button>` : ''}</div>${r === 'alliance' ? allyProjHTML(f) : ''}</div>`;
   }
   return h;
 }
@@ -424,13 +439,20 @@ function watchEvents() {
   for (const l of me.log || []) {
     if (seen.ids.has(l.id)) continue; seen.ids.add(l.id);
     if (l.c === 'goal') { modal({title: 'Objectif accompli !', text: l.m.replace(/<[^>]+>/g, ''), choices: [{l: 'Continuer', p: 1}, {l: 'Voir les objectifs', fn: () => { UI.drawer = 'goals'; renderAll(true); }}]}); notify('Objectif accompli', l.m); }
+    else if (l.c === 'alert') { toast(l.m.replace(/<[^>]+>/g, '')); notify('Attaque en approche !', l.m); }
     else if (l.c === 'war' || l.c === 'crisis') notify('Cosmic Reign : alerte', l.m);
     else if (l.c === 'gold' || l.c === 'art') notify('Cosmic Reign', l.m);
   }
+  for (const m of G().msgs || []) {
+    if (seen.ids.has('m' + m.id)) continue; seen.ids.add('m' + m.id); if (!seen.msgInit || m.from === 'me') continue;
+    if (m.to === 'me') { const f = F(m.from); notify('Message de ' + (f ? f.pseudo || f.name : '?'), m.m); if (!UI.msgOpen || UI.mch !== 'dm' || UI.mdm !== m.from) toast(`Message de ${f ? f.pseudo || f.name : '?'} : ${m.m.slice(0, 80)}`); }
+    else if (m.to === 'ally') notify('Alliance', m.m);
+  }
+  seen.msgInit = true;
   for (const R of openRaids()) {
     if (seen.raids.has(R.id)) continue; seen.raids.add(R.id);
     if (R.by === 'me' || !canJoinRaid('me', R)) continue;
-    const t = `${F(R.by).name} appelle à un raid commun contre ${Z(R.zid).name} (départ dans ${rt(R.t0 - G().t)}).`;
+    const t = `Votre allié ${F(R.by).name} appelle à un raid commun contre ${Z(R.zid).name} (départ dans ${rt(R.t0 - G().t)}).`;
     toast(t + ' Voir Objectifs.'); notify('Raid commun', t);
   }
   for (const o of me.offers || []) {
@@ -449,8 +471,70 @@ function watchEvents() {
     modal({title: 'Votre civilisation s’est éteinte', html, choices: [{l: open ? 'Fonder une nouvelle civilisation' : 'Observer la galaxie', p: 1}]});
   }
 }
+// ================= MESSAGES ET ÉVÉNEMENTS =================
+// panneau qu'on cache ou rouvre avec l'icône Messages : historique des événements, canal général, alliance, messages privés
+const RKEY = () => 'cr-read-' + (NET.on && NET.uni ? NET.uni.id : 'solo');
+function readP() { if (!UI.read) { try { UI.read = JSON.parse(localStorage.getItem(RKEY()) || 'null'); } catch (e) {} if (!UI.read) { const mx = maxId(); UI.read = {ev: mx, gen: mx, ally: mx, dm: {}, dm0: mx}; } } return UI.read; }
+const saveRead = () => { try { localStorage.setItem(RKEY(), JSON.stringify(UI.read)); } catch (e) {} };
+const maxId = () => Math.max(0, ...(G().msgs || []).map(m => m.id), ...((F('me') && F('me').log) || []).map(l => l.id || 0));
+const myMsgs = () => G().msgs || [];
+const dmWith = (m, fid) => (m.from === 'me' && m.to === fid) || (m.from === fid && m.to === 'me');
+const dmPeers = () => [...new Set(myMsgs().filter(m => m.to && m.to !== 'ally').map(m => m.from === 'me' ? m.to : m.from))].filter(F);
+function unread(ch, fid) {
+  const R = readP(), M = myMsgs();
+  if (ch === 'ev') return ((F('me').log) || []).filter(l => l.c === 'alert' && l.id > R.ev).length;
+  if (ch === 'gen') return M.filter(m => !m.to && m.from !== 'me' && m.id > R.gen).length;
+  if (ch === 'ally') return M.filter(m => m.to === 'ally' && m.from !== 'me' && m.id > R.ally).length;
+  if (fid) return M.filter(m => m.from === fid && m.to === 'me' && m.id > (R.dm[fid] ?? R.dm0)).length;
+  return dmPeers().reduce((a, f) => a + unread('dm', f), 0);
+}
+const msgBadge = () => unread('dm') + unread('ev');
+function openMsgs(ch, fid) { UI.msgOpen = true; if (ch) UI.mch = ch; if (fid) UI.mdm = fid; saveSettings({msgOpen: true}); renderAll(true); setTimeout(() => { const i = $('#msgs input'); if (i && ch && ch !== 'ev' && !matchMedia('(pointer: coarse)').matches) i.focus(); }, 50); }
+function initMsgs() {
+  if ($('#msgs')) return;
+  const el = document.createElement('aside'); el.id = 'msgs'; el.className = 'hud'; el.hidden = true;
+  el.innerHTML = `<div class="mh"><div class="mtabs"></div><button class="x" data-act="msgs" aria-label="Masquer les messages">×</button></div><div class="mto"></div><div class="mlist" aria-live="polite"></div>
+    <form class="msend"><input class="inp" maxlength="300" placeholder="Votre message" aria-label="Message"><button class="btn sm pri" type="submit">Envoyer</button></form>`;
+  document.body.appendChild(el);
+  el.querySelector('form').addEventListener('submit', e => {
+    e.preventDefault(); const i = el.querySelector('input'), m = i.value.trim(); if (!m) return;
+    const to = UI.mch === 'ally' ? 'ally' : UI.mch === 'dm' ? UI.mdm : null; if (UI.mch === 'dm' && !to) { toast('Choisissez un destinataire.'); return; }
+    const r = doAction('chat', {to, m}); if (typeof r === 'string') { toast(r); return; } i.value = ''; last.mlist = null; renderMsgs();
+  });
+}
+const ago = t => { const d = (G().t - t) / (G().speed || 1); return d < 60 ? 'à l’instant' : 'il y a ' + dur(d); };
+const who = fid => { const f = F(fid); if (!f) return '?'; return fid === 'me' ? '<b class="own" style="--c:var(--me)">Vous</b>' : `<b class="own" style="--c:${f.color}">${esc(f.pseudo || f.name)}</b>${f.pseudo ? ` <small class="mut">${esc(f.name)}</small>` : ''}`; };
+function renderMsgs() {
+  initMsgs(); const el = $('#msgs'), me = F('me'); el.hidden = !UI.msgOpen; document.body.classList.toggle('msgs-open', !!UI.msgOpen); if (!UI.msgOpen) return;
+  const ch = UI.mch || 'ev', R = readP(), allies = majors().filter(o => o.id !== 'me' && rel('me', o.id) === 'alliance');
+  const tab = (k, l) => { const n = unread(k); return `<button class="${ch === k ? 'on' : ''}" data-act="mch" data-v="${k}">${l}${n ? ` <em class="badge">${n}</em>` : ''}</button>`; };
+  setHTML(el.querySelector('.mtabs'), tab('ev', 'Événements') + tab('gen', 'Général') + tab('ally', 'Alliance') + tab('dm', 'Privé'));
+  let to = '', list = '';
+  const line = m => `<div class="mm ${m.from === 'me' ? 'mine' : ''}"><div>${who(m.from)} <small class="mut">${ago(m.t)}</small></div><p>${esc(m.m)}</p></div>`;
+  if (ch === 'ev') {
+    list = mergedLog(80).map(l => `<div class="ev ${l.c}"><small class="mut">${ago(l.t)}</small> ${l.m}</div>`).join('') || '<p class="mut">Aucun événement.</p>';
+    R.ev = Math.max(R.ev, ...((me.log || []).map(l => l.id || 0)));
+  } else if (ch === 'gen') {
+    list = myMsgs().filter(m => !m.to).map(line).join('') || '<p class="mut">Le canal général est calme. Lancez la conversation.</p>'; R.gen = maxId();
+  } else if (ch === 'ally') {
+    to = allies.length ? `<small class="mut">Vos alliés : ${allies.map(o => esc(o.pseudo || o.name)).join(', ')}</small>` : '<small class="mut">Vous n’avez pas encore d’allié : proposez une alliance depuis la Diplomatie.</small>';
+    list = myMsgs().filter(m => m.to === 'ally').map(line).join('') || '<p class="mut">Aucun message d’alliance.</p>'; R.ally = maxId();
+  } else {
+    const peers = [...new Set([...dmPeers(), ...majors().filter(o => o.id !== 'me' && o.joined).map(o => o.id)])];
+    if (!UI.mdm || !F(UI.mdm)) UI.mdm = dmPeers()[0] || peers[0] || null;
+    to = `<select class="inp" data-dm>${peers.map(fid => { const f = F(fid), n = unread('dm', fid); return `<option value="${fid}" ${fid === UI.mdm ? 'selected' : ''}>${esc(f.pseudo || f.name)}${f.pseudo ? ' · ' + esc(f.name) : ''}${n ? ` (${n})` : ''}</option>`; }).join('')}</select>`;
+    list = UI.mdm ? (myMsgs().filter(m => dmWith(m, UI.mdm)).map(line).join('') || '<p class="mut">Pas encore de message avec cet empire.</p>') : '<p class="mut">Choisissez un empire.</p>';
+    if (UI.mdm) R.dm[UI.mdm] = maxId();
+  }
+  saveRead();
+  setHTML(el.querySelector('.mto'), to);
+  const L = el.querySelector('.mlist'), atBottom = L.scrollHeight - L.scrollTop - L.clientHeight < 40;
+  if (last.mlist !== list) { last.mlist = list; L.innerHTML = list; if (atBottom || last.mch !== ch) L.scrollTop = ch === 'ev' ? 0 : L.scrollHeight; }
+  last.mch = ch; el.querySelector('form').hidden = ch === 'ev'; el.classList.toggle('evmode', ch === 'ev');
+  const sel = el.querySelector('[data-dm]'); if (sel && !sel.dataset.on) { sel.dataset.on = 1; sel.addEventListener('change', () => { UI.mdm = sel.value; last.mlist = null; renderMsgs(); }); }
+}
 function renderLog() {
-  setHTML($('#log'), mergedLog(6).map(l => `<div class="${l.c}">${l.m}</div>`).join(''));
+  renderMsgs();
   const b = $('#banner');
   if (GX.target && UI.view === 'map') { b.style.display = 'block'; b.textContent = `${missionName(GX.target.mis)} depuis ${P(GX.target.from).name} : choisissez une cible dans le cercle de portée (Échap pour annuler).`; }
   else b.style.display = 'none';
@@ -546,6 +630,12 @@ function act(b) {
     case 'map': goMap(); restoreCam(); break;
     case 'home': if (me.capital != null) goPlanet(me.capital); break;
     case 'help': showHelp(); break;
+    case 'msgs': UI.msgOpen = !UI.msgOpen; saveSettings({msgOpen: UI.msgOpen}); last.mlist = null; break;
+    case 'mch': UI.mch = v; last.mlist = null; break;
+    case 'acontrib': { const P_ = APROJ[v], j = allyProj('me', b.dataset.f)[v] || {paid: {M: 0, E: 0, C: 0}}, k = +b.dataset.r, me = F('me'), give = {};
+      for (const r in P_.cost) give[r] = Math.floor(Math.min(me.res[r], Math.max(0, P_.cost[r] - (j.paid[r] || 0)) * k));
+      err(doAction('acontrib', {f: b.dataset.f, k: v, give})); last.drawer = null; break; }
+    case 'dm': openMsgs('dm', v); break;
     case 'close': GX.sel = null; break;
     case 'sheet': { const B = document.body.classList; if (B.contains('sheet-min')) B.remove('sheet-min'); else B.toggle('sheet-full'); break; }
     case 'crumb': UI.ptab = v; document.body.classList.add('sheet-full'); break;
