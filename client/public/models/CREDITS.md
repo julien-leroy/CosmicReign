@@ -18,5 +18,9 @@
 | place/feu-de-camp, place/mineral | Bonfire, Mineral | Quaternius | CC0 |
 | place/flammes | Fire (Poly Pizza) | Jakob Hippe | à vérifier |
 | gisement-cristal | Crystal (Poly Pizza) | iPoly3D | à vérifier |
+| nature/* | Ultimate Nature Pack, Farm/Crops (convertis depuis FBX, allégés) | Quaternius | CC0 |
+| place/town-center, place/town-center-2 | Town Center, Town Center Second Age | Quaternius | CC0 |
+| place/fontaine | Fountain (Poly Pizza) | Poly by Google | CC-BY probable : créditer |
+| place/statue | Guardiaun Grischun (Poly Pizza) | apelab | à vérifier |
 
 Modèles retouchés : allégés (simplification du maillage), quantifiés, squelettes figés en pose de repos.

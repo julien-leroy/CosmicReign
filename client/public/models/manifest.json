@@ -196,7 +196,418 @@
       "mineral": {
         "file": "place/mineral.glb",
         "size": 0.5
+      },
+      "plaza1": {
+        "file": "place/town-center.glb",
+        "size": 0.55
+      },
+      "plaza2": {
+        "file": "place/fontaine.glb",
+        "size": 0.5
+      },
+      "plaza3": {
+        "file": "place/town-center-2.glb",
+        "size": 0.7
+      },
+      "statue": {
+        "file": "place/statue.glb",
+        "size": 0.16
       }
+    },
+    "biomes": {
+      "forest": [
+        {
+          "file": "nature/commontree-1.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/commontree-3.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/birchtree-1.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/birchtree-3.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/willow-1.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/bush-1.glb",
+          "size": 0.26
+        },
+        {
+          "file": "nature/bushberries-1.glb",
+          "size": 0.26
+        },
+        {
+          "file": "nature/flowers.glb",
+          "size": 0.15
+        },
+        {
+          "file": "nature/grass-2.glb",
+          "size": 0.15
+        },
+        {
+          "file": "nature/mushroom-1.glb",
+          "size": 0.12
+        },
+        {
+          "file": "nature/rock-moss-1.glb",
+          "size": 0.2
+        },
+        {
+          "file": "nature/treestump-moss.glb",
+          "size": 0.18
+        },
+        {
+          "file": "nature/plant-3.glb",
+          "size": 0.15
+        }
+      ],
+      "autumn": [
+        {
+          "file": "nature/commontree-autumn-1.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/commontree-autumn-3.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/birchtree-autumn-1.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/pinetree-autumn-2.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/willow-autumn-1.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/bush-2.glb",
+          "size": 0.26
+        },
+        {
+          "file": "nature/grass-short.glb",
+          "size": 0.15
+        },
+        {
+          "file": "nature/woodlog-moss.glb",
+          "size": 0.18
+        },
+        {
+          "file": "nature/rock-moss-4.glb",
+          "size": 0.2
+        },
+        {
+          "file": "nature/mushroom-3.glb",
+          "size": 0.12
+        }
+      ],
+      "boreal": [
+        {
+          "file": "nature/pinetree-1.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/pinetree-2.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/pinetree-4.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/birchtree-2.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/bush-1.glb",
+          "size": 0.26
+        },
+        {
+          "file": "nature/rock-moss-2.glb",
+          "size": 0.2
+        },
+        {
+          "file": "nature/treestump.glb",
+          "size": 0.18
+        },
+        {
+          "file": "nature/grass-3.glb",
+          "size": 0.15
+        }
+      ],
+      "tropical": [
+        {
+          "file": "nature/palmtree-1.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/palmtree-2.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/palmtree-3.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/bamboo-3.glb",
+          "size": 0.45
+        },
+        {
+          "file": "nature/bamboo-4.glb",
+          "size": 0.45
+        },
+        {
+          "file": "nature/plant-1.glb",
+          "size": 0.15
+        },
+        {
+          "file": "nature/plant-4.glb",
+          "size": 0.15
+        },
+        {
+          "file": "nature/flowers.glb",
+          "size": 0.15
+        },
+        {
+          "file": "nature/bush-2.glb",
+          "size": 0.26
+        },
+        {
+          "file": "nature/flower-3.glb",
+          "size": 0.15
+        }
+      ],
+      "desert": [
+        {
+          "file": "nature/cactus-1.glb",
+          "size": 0.38
+        },
+        {
+          "file": "nature/cactus-2.glb",
+          "size": 0.38
+        },
+        {
+          "file": "nature/cactus-4.glb",
+          "size": 0.38
+        },
+        {
+          "file": "nature/cactusflowers-2.glb",
+          "size": 0.38
+        },
+        {
+          "file": "nature/cactusflowers-4.glb",
+          "size": 0.38
+        },
+        {
+          "file": "nature/rock-1.glb",
+          "size": 0.2
+        },
+        {
+          "file": "nature/rock-5.glb",
+          "size": 0.2
+        },
+        {
+          "file": "nature/commontree-dead-3.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/plant-2.glb",
+          "size": 0.15
+        },
+        {
+          "file": "nature/treestump.glb",
+          "size": 0.18
+        }
+      ],
+      "snow": [
+        {
+          "file": "nature/pinetree-snow-1.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/pinetree-snow-3.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/birchtree-snow-1.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/commontree-snow-2.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/commontree-dead-snow-3.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/bush-snow-1.glb",
+          "size": 0.26
+        },
+        {
+          "file": "nature/rock-snow-2.glb",
+          "size": 0.2
+        },
+        {
+          "file": "nature/rock-snow-5.glb",
+          "size": 0.2
+        },
+        {
+          "file": "nature/woodlog-snow.glb",
+          "size": 0.18
+        },
+        {
+          "file": "nature/treestump-snow.glb",
+          "size": 0.18
+        }
+      ],
+      "dead": [
+        {
+          "file": "nature/commontree-dead-1.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/commontree-dead-4.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/birchtree-dead-2.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/willow-dead-3.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/willow-dead-5.glb",
+          "size": 0.6
+        },
+        {
+          "file": "nature/rock-2.glb",
+          "size": 0.2
+        },
+        {
+          "file": "nature/rock-6.glb",
+          "size": 0.2
+        },
+        {
+          "file": "nature/treestump.glb",
+          "size": 0.18
+        },
+        {
+          "file": "nature/woodlog.glb",
+          "size": 0.18
+        }
+      ],
+      "alien": [
+        {
+          "file": "nature/mushroom-2.glb",
+          "size": 0.4
+        },
+        {
+          "file": "nature/mushroom-4.glb",
+          "size": 0.4
+        },
+        "deco/tree-spiral.glb",
+        "deco/tree-spiral-b.glb",
+        "deco/tree-swirl.glb",
+        "deco/tree-light.glb",
+        "deco/tree-floating.glb"
+      ]
+    },
+    "crops": {
+      "temperate": [
+        {
+          "file": "nature/wheat.glb",
+          "size": 0.1
+        },
+        {
+          "file": "nature/corn-3.glb",
+          "size": 0.1
+        },
+        {
+          "file": "nature/carrot-3.glb",
+          "size": 0.1
+        },
+        {
+          "file": "nature/pumpkin-3.glb",
+          "size": 0.1
+        },
+        {
+          "file": "nature/lettuce-2.glb",
+          "size": 0.1
+        }
+      ],
+      "tropical": [
+        {
+          "file": "nature/rice-3.glb",
+          "size": 0.1
+        },
+        {
+          "file": "nature/watermelon-2.glb",
+          "size": 0.1
+        },
+        {
+          "file": "nature/bamboo-2.glb",
+          "size": 0.45
+        },
+        {
+          "file": "nature/corn-2.glb",
+          "size": 0.1
+        }
+      ],
+      "desert": [
+        {
+          "file": "nature/cactus-crop.glb",
+          "size": 0.12
+        },
+        {
+          "file": "nature/watermelon-2.glb",
+          "size": 0.1
+        },
+        {
+          "file": "nature/corn-2.glb",
+          "size": 0.1
+        }
+      ],
+      "snow": [
+        {
+          "file": "nature/beet-3.glb",
+          "size": 0.1
+        },
+        {
+          "file": "nature/carrot-2.glb",
+          "size": 0.1
+        },
+        {
+          "file": "nature/lettuce-2.glb",
+          "size": 0.1
+        }
+      ],
+      "alien": [
+        {
+          "file": "nature/mushroom-crop.glb",
+          "size": 0.12
+        },
+        {
+          "file": "nature/mushroom-1.glb",
+          "size": 0.12
+        },
+        {
+          "file": "nature/pumpkin-2.glb",
+          "size": 0.1
+        }
+      ]
     }
   }
 }

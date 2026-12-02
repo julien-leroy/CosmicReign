@@ -197,7 +197,10 @@ export function decoSites(p) {
     let s = (p.seed * 2654435761) >>> 0 || 7; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
     const site = siteOf(p), plan = cityPlan(p), deps = depositSites(p, p.res0 ? p.res0.C : 0);
     let cityR = .05; for (const c of plan.cells.slice(0, 260)) cityR = Math.max(cityR, Math.acos(Math.min(1, dot(c.d, site))));
-    const lush = {jar: 1, ter: .8, oce: .7, tox: .6, vol: .45, gla: .35, des: .12, ast: 0}[p.type] ?? .3;
+    const BD = {forest: 1.7, autumn: 1.5, boreal: 1.6, tropical: 1.5, snow: .9, desert: .55, dead: .7, alien: 1.1, none: 0}[planetLook(p).biome] ?? 1;
+    const CL = {forest: 9, autumn: 8, boreal: 9, tropical: 6, snow: 5, desert: 2, dead: 3, alien: 5}[planetLook(p).biome] ?? 3;
+    const HS = (p.owner || p.site) ? [...settlementPlan(p).main.houses, ...settlementPlan(p).annexes.flatMap(a => a.houses)].map(h => h.d) : [];
+    const lush = ({jar: 1, ter: .8, oce: .7, tox: .6, vol: .45, gla: .5, des: .5, ast: 0}[p.type] ?? .3) * BD;
     for (const d0 of fib()) {
       const d = offset(d0, (rnd() - .5) * .05, (rnd() - .5) * .05), inf = g.info(...d); if (rnd() > .5) continue;
       if (!inf.land || Math.acos(Math.min(1, dot(d, site))) < cityR + .03) continue;
@@ -205,13 +208,21 @@ export function decoSites(p) {
       const sl = slopeAt(g, d), x = rnd();
       // flore : terrains doux, humides, tempérés (ou adaptés au type)
       const fit = lush * (.45 + inf.moist * .9) * (p.type === 'gla' || p.type === 'vol' ? 1 : Math.max(0, .35 + inf.temp)) * (sl < 1.6 ? 1 : .2);
-      if (x < fit * .6) flora.push({d, s: .7 + rnd() * .7, v: rnd(), r: rnd() * 6.283});
+      if (x < fit * .6) { // bosquets : chaque graine de flore donne un petit groupe (forêts denses, oasis, touffes)
+        const k = 1 + Math.floor(rnd() * CL);
+        for (let j = 0; j < k; j++) {
+          const q = j ? offset(d, (rnd() + rnd() - 1) * .05, (rnd() + rnd() - 1) * .05) : d;
+          if (j && (!g.info(...q).land || Math.acos(Math.min(1, dot(q, site))) < cityR + .03 || HS.some(h => dot(h, q) > .9995))) continue;
+          flora.push({d: q, s: .7 + rnd() * .7, v: rnd(), r: rnd() * 6.283});
+        }
+      }
       // rochers : pentes, hauteurs, déserts et astéroïdes
       else if (x > 1 - (.01 + Math.min(.05, sl * .012 + Math.max(0, inf.alt) * .04) + (p.type === "des" || p.type === "ast" ? .03 : 0))) rocks.push({d, s: .6 + rnd() * .9, v: rnd(), r: rnd() * 6.283});
-      if (flora.length > 260 && rocks.length > 120) break;
+      if (flora.length > 1200 && rocks.length > 120) break;
     }
   }
-  r = {flora: flora.slice(0, 130), rocks: rocks.slice(0, 60)};
+  const CAP = {forest: 750, autumn: 650, boreal: 700, tropical: 550, snow: 380, desert: 200, dead: 260, alien: 340}[planetLook(p).biome] ?? 150;
+  r = {flora: flora.slice(0, CAP), rocks: rocks.slice(0, 60)};
   if (DECO.size > 20) DECO.delete(DECO.keys().next().value);
   DECO.set(key, r); return r;
 }
@@ -257,7 +268,10 @@ export function planetLook(p) {
   if (atmo && t !== 'gaz') roll('aurora', t === 'gla' ? .45 : .14);
   if (['jar', 'ter', 'oce', 'tox'].includes(t)) roll('biolum', .14);
   const crystal = hsl(pickOf(r, [190, 280, 320, 150, 45]), .9, .62), aur = hsl(pickOf(r, [130, 160, 290, 320]), .9, .6);
-  L = {g1, g2, rock, peak, sand, liq, liqDeep, atmo, glow, flora, crystal, aur, feats, ringTilt: H(-.5, .5), ringHue: H(0, 360), moonA: H(0, 6.28), seed: Math.floor(r() * 1e9)};
+  // biome dominant : décide de la flore (forêt, automne, taïga, tropiques, désert, neige, terres mortes, extraterrestre)
+  const BI = {jar: [['forest', .6], ['autumn', .2], ['boreal', .2]], ter: [['forest', .35], ['autumn', .2], ['boreal', .2], ['desert', .12], ['dead', .13]], oce: [['tropical', 1]], des: [['desert', 1]], gla: [['snow', 1]], tox: [['alien', 1]], vol: [['dead', 1]], ast: [['none', 1]], gaz: [['none', 1]]}[t] || [['forest', 1]];
+  let biome = BI[0][0]; { let x = r(); for (const [b, w] of BI) { if ((x -= w) <= 0) { biome = b; break; } } } if (ex && biome !== 'none') biome = 'alien';
+  L = {biome, g1, g2, rock, peak, sand, liq, liqDeep, atmo, glow, flora, crystal, aur, feats, ringTilt: H(-.5, .5), ringHue: H(0, 360), moonA: H(0, 6.28), seed: Math.floor(r() * 1e9)};
   if (LOOK.size > 60) LOOK.delete(LOOK.keys().next().value);
   LOOK.set(key, L); return L;
 }

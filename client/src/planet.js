@@ -3,7 +3,7 @@
 // pour que la colonie reste face à la caméra. On fait pivoter la vue à la souris.
 import {PT, STARS, SK} from './data.js';
 import {st, F, P, SY, bus, clamp, depSites} from './state.js';
-import {gen, cityPlan, siteOf, uvOf, offset, tangent, decoSites, planetLook, fib, settlementView} from './terrain.js';
+import {gen, cityPlan, siteOf, uvOf, offset, tangent, decoSites, planetLook, fib, settlementView, settlementPlan} from './terrain.js';
 import {paint} from './paint.js';
 import {planetGeometry, reliefFn} from './lowpoly.js';
 import {maxShield} from './sim.js';
@@ -164,7 +164,7 @@ function stationMesh(L, accent) {
 //   "pro": {"parts": [{"file": "pad.glb"}, {"file": "fusee.glb", "on": "top", "scale": .5}]}   assemblage
 //   options : size (taille), rotY (degrés). "deco": {flora: {type: [...]}, rocks: [...], rovers: [...]}
 // Tout modèle absent garde sa forme procédurale.
-const MODELS = {}, DECOM = {flora: {}, rocks: [], rovers: [], houses: {big: [], small: [], extra: []}, site: {}, camp: {}};
+const MODELS = {}, DECOM = {flora: {}, rocks: [], rovers: [], houses: {big: [], small: [], extra: []}, site: {}, camp: {}, biomes: {}, crops: {}};
 const MODEL_SIZE = {station: 2.6, depM: 1.1, depC: 1.1, son: .35, col: .75, chs: .4, fre: .55, cro: .75, cui: 1};
 const SHIPK = new Set(['son', 'col', 'chs', 'fre', 'cro', 'cui']);
 function normalize(o, size) {
@@ -186,7 +186,7 @@ function toLambert(m) {
   return n;
 }
 function loadFile(f) {
-  if (!FILES.has(f)) FILES.set(f, new Promise(res => loader.load('models/' + f, g => { const skinned = []; g.scene.traverse(c => { if (c.isMesh && c.material) c.material = toLambert(c.material); if (c.isSkinnedMesh) skinned.push(c); });
+  if (!FILES.has(f)) FILES.set(f, new Promise(res => loader.load('models/' + f, g => { const skinned = []; g.scene.traverse(c => { if (c.isMesh && c.material) c.material = toLambert(c.material); if (c.isMesh && !c.geometry.attributes.normal) { c.geometry = c.geometry.index ? c.geometry.toNonIndexed() : c.geometry; c.geometry.computeVertexNormals(); } if (c.isSkinnedMesh) skinned.push(c); });
     // les modèles animés (squelette) sont figés dans leur pose de repos : plus léger et clonable
     for (const c of skinned) { const m = new THREE.Mesh(c.geometry, c.material); m.name = c.name; m.position.copy(c.position); m.quaternion.copy(c.quaternion); m.scale.copy(c.scale); c.parent.add(m); c.parent.remove(c); }
     res(g.scene); }, undefined, e => { console.warn('Modèle introuvable :', f, e); res(null); })));
@@ -209,9 +209,11 @@ export async function loadModels() {
   const {deco, ...keys} = man;
   await Promise.all(Object.entries(keys).map(async ([k, m]) => { const list = (await Promise.all((Array.isArray(m) ? m : [m]).map(d => loadDef(k, d)))).filter(Boolean); if (list.length) MODELS[k] = list.sort((a, b) => a.minL - b.minL); }));
   if (deco) {
-    const many = (arr, size) => Promise.all((arr || []).map(f => loadFile(f).then(o => o && normalize(o, size)))).then(l => l.filter(Boolean));
+    const many = (arr, size) => Promise.all((arr || []).map(f => { const e = typeof f === 'string' ? {file: f, size} : f; return loadFile(e.file).then(o => o && normalize(o, e.size || size)); })).then(l => l.filter(Boolean));
     for (const t in deco.flora || {}) DECOM.flora[t] = await many(deco.flora[t], .42);
     DECOM.rocks = await many(deco.rocks, .28); DECOM.rovers = await many(deco.rovers, .3);
+    for (const k in deco.biomes || {}) DECOM.biomes[k] = await many(deco.biomes[k], .5);
+    for (const k in deco.crops || {}) DECOM.crops[k] = await many(deco.crops[k], .1);
     if (deco.camp) for (const k in deco.camp) { const l = await many([deco.camp[k].file], deco.camp[k].size); if (l[0]) DECOM.camp[k] = l[0]; }
     if (deco.site) for (const k in deco.site) { const l = await many([deco.site[k].file], deco.site[k].size); if (l[0]) DECOM.site[k] = l[0]; }
     if (deco.houses) for (const k of ['big', 'small', 'extra']) DECOM.houses[k] = await many(deco.houses[k], k === 'small' ? .16 : .22);
@@ -259,6 +261,16 @@ function buildPlaza(p, plan, group, accent) {
   R.fireGlow = flat(new THREE.CircleGeometry(L ? .12 : .1, 32), new THREE.MeshBasicMaterial({color: '#ff9a3c', transparent: true, opacity: .22, depthWrite: false, blending: THREE.AdditiveBlending}), .02);
   const stone = new THREE.MeshLambertMaterial({color: '#e2dccd'});
   let fireBase = 0;
+  // place publique modélisée : bois (niv. 1-3), fontaine et statues (4-6), place monumentale (7+)
+  const tier = !L ? 0 : L < 4 ? 1 : L < 7 ? 2 : 3, PM = C['plaza' + tier];
+  if (tier && PM) {
+    R.fireGlow.visible = false; at(PM.clone(true));
+    if (tier >= 2 && C.statue) for (const a of [0, Math.PI]) { const d = offset(site, Math.cos(a + .6) * rad * .78 / RP, Math.sin(a + .6) * rad * .78 / RP), st = C.statue.clone(true); placeAt(st, p, d, 0); const tv = V3(site).sub(V3(d)); st.rotateY(yawAlong(st, [tv.x, tv.y, tv.z]) + Math.PI / 2); group.add(st); }
+    if (tier === 3) { const ring = new THREE.Mesh(new THREE.TorusGeometry(.16, .01, 6, 48), new THREE.MeshBasicMaterial({color: accent})); const g = new THREE.Group(); ring.position.y = .5; ring.rotation.x = Math.PI / 2; g.add(ring); at(g); R.plazaRing = ring; }
+    const nl = tier === 3 ? 6 : tier === 2 ? 4 : 0;
+    for (let i = 0; i < nl; i++) { const a = i / nl * 6.283, d = offset(site, Math.cos(a) * rad * .95 / RP, Math.sin(a) * rad * .95 / RP), lg = new THREE.Group(), post = new THREE.CylinderGeometry(.006, .008, .12, 5); post.translate(0, .06, 0); lg.add(new THREE.Mesh(post, new THREE.MeshLambertMaterial({color: '#3a3f4c'}))); const lamp = new THREE.Mesh(new THREE.SphereGeometry(.014, 8, 6), new THREE.MeshBasicMaterial({color: '#ffe3a6'})); lamp.position.y = .125; lg.add(lamp); at(lg, 0, d); }
+    return;
+  }
   if (L) { // socle, puis obélisque et anneau flottant aux niveaux supérieurs
     const ph = .06 + Math.min(L, 10) * .008, ped = new THREE.CylinderGeometry(.07, .095, ph, 8); ped.translate(0, ph / 2, 0); at(new THREE.Mesh(ped, stone)); fireBase = ph;
     if (L >= 4) { const oh = .22 + Math.min(L, 10) * .03, ob = new THREE.CylinderGeometry(.012, .038, oh, 4); ob.translate(0, ph + oh / 2, 0); at(new THREE.Mesh(ob, stone)); fireBase = ph + oh; }
@@ -270,6 +282,32 @@ function buildPlaza(p, plan, group, accent) {
   if (C.fire && (!L || L < 4)) { const f = C.fire.clone(true); if (L) f.scale.multiplyScalar(.55); at(f, fireBase); }
   if (C.flame) { const fl = unlit(C.flame.clone(true)), g = new THREE.Group(); if (L >= 4) fl.scale.multiplyScalar(.5); else if (L) fl.scale.multiplyScalar(.7); fl.position.y = fireBase + (L >= 4 ? 0 : .01); g.add(fl); at(g); R.fire = fl; fl.userData.s0 = fl.scale.clone(); }
 }
+// champs cultivés en lisière des villages : leur nombre suit la population, les cultures suivent le biome
+const CROPS_OF = {forest: 'temperate', autumn: 'temperate', boreal: 'temperate', tropical: 'tropical', desert: 'desert', snow: 'snow', dead: 'alien', alien: 'alien'};
+function buildFields(p, SV, group) {
+  const L = R.look, crops = DECOM.crops[CROPS_OF[L && L.biome] || 'temperate'] || []; if (!crops.length || p.pop < 2) return;
+  const S = settlementPlan(p), g = gen(p), plan = cityPlan(p), r = rng(p.seed + 313), nMax = Math.min(16, Math.floor(p.pop * .9));
+  const villages = [S.main, ...S.annexes.filter(a => p.pop >= a.unlock)], fields = [], soil = L ? new THREE.Color(...L.rock).multiplyScalar(.75).lerp(new THREE.Color('#6b4f33'), .5) : new THREE.Color('#6b4f33');
+  const far = (d, list, lim) => list.every(q => V3(q).angleTo(V3(d)) > lim);
+  for (let pass = 0; pass < 3 && fields.length < nMax; pass++) for (const v of villages) {
+    const hs = v.houses.filter(h => SV.houses.includes(h)); if (!hs.length) continue;
+    for (let tries = 0; tries < 6 && fields.length < nMax; tries++) {
+      const h = hs[Math.floor(r() * hs.length)], c = V3(v.center), dir = V3(h.d).sub(c.clone().multiplyScalar(V3(h.d).dot(c))).normalize(), d0 = V3(h.d).addScaledVector(dir, .05 + r() * .03).normalize(), d = [d0.x, d0.y, d0.z];
+      if (!g.info(...d).land || slopeOk(g, d) === false) continue;
+      if (!far(d, SV.houses.map(x => x.d), .03) || !far(d, Object.values(plan.slots).map(x => x.d), .085) || !far(d, fields.map(f => f.d), .05) || V3(d).angleTo(V3(plan.site)) < .1) continue;
+      fields.push({d, yaw: r() * 3.14, crop: Math.floor(r() * crops.length)});
+    }
+  }
+  const byCrop = crops.map(() => []), patch = new THREE.PlaneGeometry(.2, .15); patch.rotateX(-Math.PI / 2);
+  const pm = new THREE.MeshLambertMaterial({color: soil, polygonOffset: true, polygonOffsetFactor: -2});
+  for (const f of fields) {
+    const o = new THREE.Mesh(patch, pm); placeAt(o, p, f.d, .006); o.rotateY(f.yaw); group.add(o);
+    const {E, N} = tangent(f.d), ca = Math.cos(f.yaw), sa = Math.sin(f.yaw);
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) { const x = (i - 1.5) * .045, y = (j - 1) * .045, u = (x * ca + y * sa) / RP, w = (-x * sa + y * ca) / RP; byCrop[f.crop].push({d: offset(f.d, u, w), r: f.yaw, s: .85 + r() * .3}); }
+  }
+  byCrop.forEach((items, k) => { if (items.length) instScatter(group, p, [crops[k]], items, 0); });
+}
+const slopeOk = () => true;
 function buildRoads(p, SV, group) {
   const pos = [], idx = [], L = R.look, col = L ? new THREE.Color(...L.rock).lerp(new THREE.Color(...L.sand), .5) : new THREE.Color('#8a7a62');
   const strip = (line, w) => {
@@ -285,28 +323,47 @@ function buildRoads(p, SV, group) {
   const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({color: col, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2})); group.add(m);
 }
 // habitants : de petits bâtons colorés qui vont et viennent, animés entièrement par le GPU (un appel de dessin)
+// silhouette d'habitant extraterrestre (≈ 130 triangles) : jambes, corps en goutte, tête ronde, grand œil, antennes
+let ALIEN = null;
+function alienGeo() {
+  if (ALIEN) return ALIEN; const parts = [];
+  const add = (g, part, x, y, z, sx = 1, sy = 1, sz = 1) => { g = g.index ? g.toNonIndexed() : g; g.scale(sx, sy, sz); g.translate(x, y, z); g.deleteAttribute('uv'); g.setAttribute('part', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count).fill(part), 1)); parts.push(g); };
+  add(new THREE.BoxGeometry(.008, .032, .008), 1, -.007, .016, 0); add(new THREE.BoxGeometry(.008, .032, .008), 2, .007, .016, 0);
+  add(new THREE.OctahedronGeometry(.017, 0), 0, 0, .047, 0, 1, 1.35, .85);
+  add(new THREE.IcosahedronGeometry(.017, 0), 3, 0, .079, 0);
+  add(new THREE.BoxGeometry(.012, .007, .004), 5, 0, .081, .015);
+  add(new THREE.BoxGeometry(.003, .018, .003), 4, -.007, .1, 0); add(new THREE.BoxGeometry(.003, .018, .003), 4, .007, .1, 0);
+  const n = parts.reduce((a, g) => a + g.attributes.position.count, 0), pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), part = new Float32Array(n); let o = 0;
+  for (const g of parts) { g.computeVertexNormals(); pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); part.set(g.attributes.part.array, o); o += g.attributes.position.count; }
+  ALIEN = new THREE.BufferGeometry(); ALIEN.setAttribute('position', new THREE.BufferAttribute(pos, 3)); ALIEN.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); ALIEN.setAttribute('part', new THREE.BufferAttribute(part, 1));
+  return ALIEN;
+}
 function buildPeople(p, SV, plan, group) {
   const ring = Array.from({length: 8}, (_, i) => offset(plan.site, Math.cos(i * .785) * .045, Math.sin(i * .785) * .045)); // autour du feu / de la place
-  const pts = SV.houses.map(h => h.d).concat(Object.keys(plan.slots).filter(k => p.b[k]).map(k => plan.slots[k].d), ring, ring); if (pts.length < 2) return;
-  const r = rng(p.seed + 99), N = Math.min(600, Math.round(8 + p.pop * 14)), cols = ['#e8604c', '#f2c14e', '#5fb3e8', '#7ad67a', '#e7e1d6', '#c27fe0', '#f29b4e'].map(c => new THREE.Color(c));
-  const box = new THREE.BoxGeometry(.02, .065, .02); box.translate(0, .0325, 0);
-  const geo = new THREE.InstancedBufferGeometry(); geo.index = box.index; geo.setAttribute('position', box.attributes.position); geo.instanceCount = N;
+  const pts = SV.houses.map(h => h.d).concat(Object.keys(plan.slots).filter(k => p.b[k]).map(k => plan.slots[k].d), ring); if (pts.length < 2) return;
+  const r = rng(p.seed + 99), N = Math.min(600, Math.round(8 + p.pop * 14)), base = new THREE.Color(F(p.owner).color), hsl = {}; base.getHSL(hsl);
+  const body = alienGeo();
+  const geo = new THREE.InstancedBufferGeometry(); for (const k of ['position', 'normal', 'part']) geo.setAttribute(k, body.attributes[k]); geo.instanceCount = N;
   const A = new Float32Array(N * 3), B = new Float32Array(N * 3), PP = new Float32Array(N * 4), C = new Float32Array(N * 3);
   for (let i = 0; i < N; i++) {
     const a = pts[Math.floor(r() * pts.length)]; let b = a, best = 9;
     for (let k = 0; k < 6; k++) { const q = pts[Math.floor(r() * pts.length)], ang = V3(a).angleTo(V3(q)); if (q !== a && ang < .09 && ang < best + r() * .03) { b = q; best = ang; } }
     if (b === a) b = offset(a, (r() - .5) * .04, (r() - .5) * .04);
-    const ja = offset(a, (r() - .5) * .012, (r() - .5) * .012), jb = offset(b, (r() - .5) * .012, (r() - .5) * .012), va = V3(ja).multiplyScalar(surfR(p, ja)), vb = V3(jb).multiplyScalar(surfR(p, jb)), c = cols[Math.floor(r() * cols.length)];
+    const ja = offset(a, (r() - .5) * .012, (r() - .5) * .012), jb = offset(b, (r() - .5) * .012, (r() - .5) * .012), va = V3(ja).multiplyScalar(surfR(p, ja)), vb = V3(jb).multiplyScalar(surfR(p, jb)), c = new THREE.Color().setHSL(hsl.h + (r() - .5) * .07, clamp(hsl.s + (r() - .5) * .2, .2, 1), clamp(hsl.l + (r() - .5) * .28, .25, .8));
     A.set([va.x, va.y, va.z], i * 3); B.set([vb.x, vb.y, vb.z], i * 3); PP.set([r(), (.02 + r() * .03) / Math.max(.02, best === 9 ? .03 : best) * .03, 3.2 + r() * 4.5, 0], i * 4); C.set([c.r, c.g, c.b], i * 3);
   }
   geo.setAttribute('aA', new THREE.InstancedBufferAttribute(A, 3)); geo.setAttribute('aB', new THREE.InstancedBufferAttribute(B, 3)); geo.setAttribute('aP', new THREE.InstancedBufferAttribute(PP, 4)); geo.setAttribute('aCol', new THREE.InstancedBufferAttribute(C, 3));
   const mat = R.peopleMat || (R.peopleMat = new THREE.ShaderMaterial({uniforms: {time: {value: 0}, birth: {value: -1}, sunDir: {value: new THREE.Vector3(1, 0, 0)}},
-    vertexShader: `attribute vec3 aA; attribute vec3 aB; attribute vec4 aP; attribute vec3 aCol; uniform float time; uniform float birth; uniform vec3 sunDir; varying vec3 vC; varying float vL;
-      void main(){ float u=fract(time*aP.y+aP.x); float t=u<.5?u*2.0:2.0-u*2.0; t=clamp(t*1.25-.12,0.0,1.0);
-        vec3 pos=mix(aA,aB,t); vec3 up=normalize(pos); vec3 fw=aB-aA; fw=fw-up*dot(fw,up); fw=length(fw)>1e-6?normalize(fw):vec3(1,0,0); vec3 rt=normalize(cross(up,fw));
-        float sp=birth<0.0?1.0:smoothstep(aP.z,aP.z+.5,time-birth); float bob=abs(sin(time*9.0+aP.x*40.0))*.007*step(.01,t)*step(t,.99);
-        vec3 w=pos+up*bob+(rt*position.x+up*position.y+fw*position.z)*sp;
-        vC=aCol; vL=clamp(dot(up,sunDir)*1.1+.35,.22,1.0); gl_Position=projectionMatrix*viewMatrix*vec4(w,1.0); }`,
+    vertexShader: `attribute vec3 aA; attribute vec3 aB; attribute vec4 aP; attribute vec3 aCol; attribute float part; uniform float time; uniform float birth; uniform vec3 sunDir; varying vec3 vC; varying float vL;
+      void main(){ float u=fract(time*aP.y+aP.x); float t=u<.5?u*2.0:2.0-u*2.0; t=clamp(t*1.25-.12,0.0,1.0); float mv=step(.01,t)*step(t,.99);
+        vec3 pos=mix(aA,aB,t); vec3 up=normalize(pos); vec3 fw=(aB-aA)*(u<.5?1.0:-1.0); fw=fw-up*dot(fw,up); fw=length(fw)>1e-6?normalize(fw):vec3(1,0,0); vec3 rt=normalize(cross(up,fw));
+        float sp=birth<0.0?1.0:smoothstep(aP.z,aP.z+.5,time-birth); float ph=time*13.0+aP.x*40.0; float bob=abs(sin(ph))*.005*mv;
+        vec3 q=position; vec3 n=normal;
+        if(part>.5&&part<2.5){ float a=sin(ph)*.75*mv*(part<1.5?1.0:-1.0); float y=q.y-.03; q.y=.03+y*cos(a)-q.z*sin(a); q.z=y*sin(a)+q.z*cos(a); }
+        if(part>3.5&&part<4.5){ q.x+=sin(time*3.0+aP.x*20.0)*.002*(q.y-.088)*40.0; }
+        vec3 w=pos+up*bob+(rt*q.x+up*q.y+fw*q.z)*sp; vec3 nw=normalize(rt*n.x+up*n.y+fw*n.z);
+        vec3 c=aCol; if(part>2.5&&part<3.5) c=mix(c,vec3(1.0),.22); else if(part>.5&&part<2.5) c*=.62; else if(part>3.5&&part<4.5) c=mix(c,vec3(1.0),.5); else if(part>4.5) c=vec3(.06,.07,.1);
+        vC=c; vL=clamp(dot(nw,sunDir)*.55+dot(up,sunDir)*.45+.4,.25,1.15); gl_Position=projectionMatrix*viewMatrix*vec4(w,1.0); }`,
     fragmentShader: 'varying vec3 vC; varying float vL; void main(){ gl_FragColor=vec4(vC*vL,1.0); }'}));
   const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; group.add(m);
 }
@@ -325,12 +382,14 @@ function instScatter(group, p, models, items, sink) {
 function buildDeco(p) {
   const {deco} = R; while (deco.children.length) { const c = deco.children[0]; deco.remove(c); if (c.isInstancedMesh) c.dispose && c.dispose(); }
   R.decoFor = p.id + ':' + Math.round((p.owner ? p.vit : 100) / 10);
-  const fl = DECOM.flora[p.type] || [], rk = DECOM.rocks; if (!fl.length && !rk.length) return;
+  const bio = R.look && R.look.biome, bl = DECOM.biomes[bio], fl = bl && bl.length ? bl : DECOM.flora[p.type] || [], rk = bl && bl.length ? [] : DECOM.rocks; if (!fl.length && !rk.length) return;
   const ds = decoSites(p), keep = p.owner ? clamp(p.vit / 100, .05, 1) : 1, dummy = new THREE.Object3D();
   const scatter = (models, list, sink, filter) => instScatter(deco, p, models, list.filter(filter), sink);
-  const tint = (R.look && R.look.flora) ? new THREE.Color(...R.look.flora) : null;
+  const tint = (R.look && R.look.flora && (!bl || bio === 'alien')) ? new THREE.Color(...R.look.flora) : null;
   const flT = !tint ? fl : fl.map(m => { const c = m.clone(true); c.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.lerp(tint, .55); } }); return c; });
-  if (fl.length) scatter(flT, ds.flora, -.03, f => f.v <= keep);
+  // contraste avec le sol vu du ciel : la végétation est légèrement assombrie
+  const flD = flT.map(m => { const c = m.clone(true); c.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.multiplyScalar(.78); } }); return c; });
+  if (fl.length) scatter(flD, ds.flora, -.03, f => f.v <= keep);
   if (rk.length) scatter(rk, ds.rocks, -.06, () => true);
 }
 // rovers qui circulent entre les bâtiments
@@ -575,7 +634,7 @@ function buildColony(p) {
   });
   // village organique : maisons le long des rues, hameaux annexes et routes quand la population grandit
   const r = rng(p.seed + 21), HM = DECOM.houses, SV = settlementView(p, p.pop), n = SV.houses.length; R.appear = [];
-  buildPlaza(p, plan, colony, accent); buildRoads(p, SV, colony); buildPeople(p, SV, plan, colony);
+  buildPlaza(p, plan, colony, accent); buildRoads(p, SV, colony); buildFields(p, SV, colony); buildPeople(p, SV, plan, colony);
   const items = SV.houses.map((h, i) => ({d: h.d, t: h.t, r: (r() < .5 ? 0 : Math.PI) + (r() - .5) * .25, s: .8 + r() * .35, m: Math.floor(r() * 99), x: r()}));
   if (n && HM.small.length) {
     if (PV.emerge) { // fondation : les premières maisons sortent de terre une à une
@@ -637,7 +696,7 @@ function buildFx(p, L) {
     const g = gen(p), land = fib().filter((d, i) => i % 3 === 0 && g.info(...d).land), pts = land.filter((d, i) => i % Math.max(1, Math.floor(land.length / 70)) === 0).slice(0, 45);
     if (DECOM.camp.mineral) { // modèle « Mineral » teinté aux couleurs de la planète
       const m = DECOM.camp.mineral.clone(true), tint = new THREE.Color(...L.crystal); m.traverse(o => { if (o.isMesh) { o.material = new THREE.MeshBasicMaterial({color: o.material.color.clone().lerp(tint, .7), map: o.material.map || null}); } });
-      instScatter(fx, p, [m], pts.map(d => ({d, r: r() * 6.283, s: 1.2 + r() * 1.8})), -.02);
+      instScatter(fx, p, [m], pts.map(d => ({d, r: r() * 6.283, s: .6 + r() * .7})), -.02);
     } else {
     const geo = new THREE.OctahedronGeometry(.32, 0); geo.scale(.8, 2.4, .8);
     const im = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({color: new THREE.Color(...L.crystal)}), pts.length), dm = new THREE.Object3D();
