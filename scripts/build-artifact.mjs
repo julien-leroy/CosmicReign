@@ -23,5 +23,10 @@ for (const f of fs.readdirSync(path.join(root, 'client', 'src'))) {
 }
 console.log('artifact/ prêt :', fs.readdirSync(js).length, 'modules');
 // modèles 3D (GLB) et manifeste
-fs.cpSync(path.join(root, 'client', 'public', 'models'), path.join(root, 'artifact', 'models'), {recursive: true, filter: s => !/\.md$|example/.test(s)});
+fs.mkdirSync(path.join(root, 'artifact', 'models'), {recursive: true});
+// l'hébergement d'artifact ne sert pas le .glb : chaque modèle devient un glTF JSON autonome (données en base64)
+const msrc = path.join(root, 'client', 'public', 'models'), mdst = path.join(root, 'artifact', 'models');
+const glbToJson = buf => { const len = buf.readUInt32LE(12), j = JSON.parse(buf.slice(20, 20 + len).toString()); const bl = buf.readUInt32LE(20 + len), bin = buf.slice(28 + len, 28 + len + bl); if (j.buffers && j.buffers[0]) j.buffers[0].uri = 'data:application/octet-stream;base64,' + bin.toString('base64'); return JSON.stringify(j); };
+(function walk(d) { for (const f of fs.readdirSync(path.join(msrc, d))) { const rel = path.join(d, f), full = path.join(msrc, rel); if (fs.statSync(full).isDirectory()) { fs.mkdirSync(path.join(mdst, rel), {recursive: true}); walk(rel); } else if (f.endsWith('.glb')) fs.writeFileSync(path.join(mdst, rel.replace(/\.glb$/, '.json')), glbToJson(fs.readFileSync(full))); } })('');
+fs.writeFileSync(path.join(mdst, 'manifest.json'), fs.readFileSync(path.join(msrc, 'manifest.json'), 'utf8').replace(/\.glb"/g, '.json"'));
 console.log('artifact/models copié');
