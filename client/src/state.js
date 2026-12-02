@@ -1,6 +1,6 @@
 // ===== État du monde, formules, génération, sauvegarde =====
 import {PT, STARS, BLD, PROJ, TECH, SHIP, SK, ZT, ARTS, AIS, SYL1, SYL2, ROMAN, LOAD, GSIZES, AI_LEVELS, AI_MAX, DOCS} from './data.js';
-import {depositSites, colonySite} from './terrain.js';
+import {depositSites, colonySite, wealthOf} from './terrain.js';
 
 export const st = {G: null};
 export const SAVE_KEY = 'cosmicreign-v3';
@@ -193,7 +193,8 @@ export function generate(speed, size = 'large', ais = null) {
       planets.push({id: planets.length, sys: s.id, name: `${s.name} ${ROMAN[i]}`, orb: i, ang: rnd(0, 6.283), type, size: type === 'gaz' ? ri(4, 5) : type === 'ast' ? 2 : ri(1, 5),
         owner: null, pop: 0, b: {}, q: [], proj: {}, pq: null, yard: [], ships: zero(), shield: 0, seed: ri(1, 1e9), born: 0, vit: 100});
       const P_ = planets[planets.length - 1], sz = P_.size, rc = PT[type].rich;
-      P_.res0 = {M: Math.round(90000 * sz * rc.M), C: Math.round(27000 * sz * rc.C)}; P_.rsv = {...P_.res0};
+      const W = type === 'gaz' ? 1 : wealthOf(P_).m; // sous-sol pauvre, ordinaire ou riche
+      P_.res0 = {M: Math.round(90000 * sz * rc.M * W), C: Math.round(27000 * sz * rc.C * W)}; P_.rsv = {...P_.res0};
       s.planets.push(planets.length - 1);
     }
   }
@@ -242,16 +243,13 @@ export function startEmpire(f, pid) {
   }
 }
 
-export function startOk(pid) {
-  const G = st.G, p = P(pid); if (!p || p.owner || !['jar', 'ter', 'oce'].includes(p.type) || p.size < 3) return false;
-  const s = SY(p.sys); if (s.owner || s.r <= 190) return false;
-  const md = 75 * Math.max(.3, (G.R || 430) / 430); return G.systems.every(o => !o.owner || Math.hypot(o.x - s.x, o.z - s.z) > md);
-}
+export function startOk(pid) { return !startWhy(pid); }
 // pourquoi une planète ne peut pas servir de monde natal (null si elle le peut)
 export function startWhy(pid) {
   const G = st.G, p = P(pid); if (!p) return 'Planète inconnue.';
   if (p.owner) return 'Ce monde est déjà habité.';
-  if (!['jar', 'ter', 'oce'].includes(p.type)) return 'Trop hostile pour une jeune civilisation : choisissez un monde-jardin, tellurique ou océanique.';
+  if (p.type === 'gaz') return 'Une géante gazeuse n’a pas de sol où bâtir.';
+  if (p.type === 'ast') return 'Pas d’atmosphère : impossible d’y fonder une civilisation.';
   if (p.size < 3) return 'Trop petite pour accueillir une capitale (taille 3 minimum).';
   const s = SY(p.sys); if (s.owner) return 'Ce système appartient déjà à un empire.';
   if (s.r <= 190) return 'Trop proche du cœur de la galaxie, bien trop dangereux pour débuter.';

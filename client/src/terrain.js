@@ -145,7 +145,14 @@ export function cityPlan(p) {
 
 // ---------- filons : placés selon la géologie ----------
 const DEPS = new Map();
+// richesse du sous-sol, tirée de la graine : certaines planètes sont pauvres, d'autres regorgent de filons
+export function wealthOf(p) {
+  if (p.type === 'gaz') return {k: 'gaz', n: 'Aucun sol à creuser', m: 0};
+  const v = srng((p.seed * 69069 + 1234567) >>> 0)(); 
+  return v < .3 ? {k: 'poor', n: 'Pauvre', m: .45} : v < .82 ? {k: 'normal', n: 'Ordinaire', m: 1} : {k: 'rich', n: 'Riche', m: 1.7};
+}
 export function depositSites(p, res0C) {
+  if (p.type === 'gaz') return []; // une géante gazeuse n'a pas de sol : rien à miner en surface
   const site = siteOf(p), key = gen(p).key + ':' + site.map(v => v.toFixed(4)).join(',') + ':' + (res0C > 0);
   if (DEPS.has(key)) return DEPS.get(key);
   if (DEPS.size > 200) DEPS.delete(DEPS.keys().next().value);
@@ -179,7 +186,7 @@ export function depositSites(p, res0C) {
     return best;
   };
   const ty = {jar: [1, .8], ter: [1.1, 1], oce: [.7, 1.1], des: [1.2, .8], gla: [.9, 1.4], ast: [2, 1.5], vol: [1.7, .7], tox: [1, 1.7], gaz: [.3, 1.2]}[p.type] || [1, 1];
-  const nM = 3 + Math.round(ty[0] * 2), nC = res0C > 0 ? 2 + Math.round(ty[1] * 1.5) : 0;
+  const W = wealthOf(p).m, nM = Math.max(1, Math.round((3 + ty[0] * 2) * W - (W < 1 ? 1 : 0))), nC = res0C > 0 ? Math.max(W < 1 ? 0 : 1, Math.round((2 + ty[1] * 1.5) * W - (W < 1 ? 1 : 0))) : 0;
   const out = [];
   const m0 = near('M'); if (m0) out.push({k: 'M', d: m0, rich: 1});
   if (nC) { const c0 = near('C'); if (c0) out.push({k: 'C', d: c0, rich: .8}); }

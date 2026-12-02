@@ -558,14 +558,14 @@ export function initPlanet(canvas) {
         float l=clamp(dot(normalize(vN),sunDir)*1.1+.15,0.0,1.0); vec3 c=color*mix(.82,1.0,m2)*(.12+l*.95); // dégagés au centre de la vue (surtout de près) : on voit la surface, les nuages restent visibles vers les bords
         float rim=1.0-clamp(dot(normalize(vN),normalize(camPos-vW)),0.0,1.0); float keep=mix(1.0-fade,1.0,smoothstep(.25,.72,rim));
         gl_FragColor=vec4(c,m*keep*(.25+.75*smoothstep(-.3,.2,dot(normalize(vN),sunDir)))); }`});
-  const clouds = new THREE.Mesh(new THREE.SphereGeometry(RP * 1.2, 96, 64), cloudMat); scene.add(clouds);
+  const clouds = new THREE.Mesh(new THREE.SphereGeometry(RP * 1.25, 96, 64), cloudMat); scene.add(clouds);
   const atmoMat = new THREE.ShaderMaterial({
     uniforms: {col: {value: new THREE.Color('#8ab8f0')}, sunDir: {value: new THREE.Vector3(1, 0, 0)}, k: {value: 1}},
     vertexShader: 'varying vec3 vNv; varying vec3 vNw; void main(){ vNv=normalize(normalMatrix*normal); vNw=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
     fragmentShader: 'uniform vec3 col; uniform vec3 sunDir; uniform float k; varying vec3 vNv; varying vec3 vNw; void main(){ float i=pow(clamp(.78-dot(vNv,vec3(0.,0.,1.)),0.,1.),2.6); float s=clamp(dot(vNw,sunDir)+.35,0.,1.); gl_FragColor=vec4(col*i*(.2+s)*k,1.0); }',
     side: THREE.BackSide, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false
   });
-  const atmo = new THREE.Mesh(new THREE.SphereGeometry(RP * 1.27, 64, 48), atmoMat); scene.add(atmo);
+  const atmo = new THREE.Mesh(new THREE.SphereGeometry(RP * 1.42, 64, 48), atmoMat); scene.add(atmo);
   const shieldMat = new THREE.ShaderMaterial({
     uniforms: {k: {value: 0}, t: {value: 0}},
     vertexShader: 'varying vec3 vNv; varying vec3 vP; void main(){ vNv=normalize(normalMatrix*normal); vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
@@ -602,7 +602,7 @@ export function initPlanet(canvas) {
 }
 function hitTest(x, y) {
   if (!PV.open || !R) return null;
-  R.ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1), R.cam);
+  R.ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1), R.rcam || R.cam);
   const hit = R.ray.intersectObjects([R.planet, ...R.hits], true)[0];
   if (!hit) return null;
   let o = hit.object; while (o && !o.userData.hit) o = o.parent;
@@ -821,6 +821,19 @@ export function focusBuilding(k) {
   const b = k && R.blds.find(o => o.userData.k === k), dir = b ? b.position.clone() : V3(siteOf(p));
   flyTo(dir, b ? RP + 3 : RP + 3.8);
 }
+// caméra de rendu : de loin, la planète au centre ; en s'approchant, la vue se penche peu à peu vers l'horizon
+// (façon « village vu en plongée »). La caméra logique R.cam reste une orbite simple autour du globe.
+const _d = new THREE.Vector3(), _u = new THREE.Vector3(), _t = new THREE.Vector3();
+function tiltCam() {
+  const c = R.cam, rc = R.rcam || (R.rcam = c.clone()); rc.copy(c);
+  const L = c.position.length(), far = 15, near = RP + 1.5, k = clamp((far - L) / (far - near), 0, 1), t = k * k * (3 - 2 * k);
+  if (t <= 0) return;
+  _d.copy(c.position).normalize(); _u.copy(c.up).addScaledVector(_d, -c.up.dot(_d)); if (_u.lengthSq() < 1e-8) return; _u.normalize();
+  const a = t * .95, dist = L - RP * t + t * .9; // un peu de recul en plus pour embrasser le paysage
+  _t.copy(_d).multiplyScalar(RP * t);
+  rc.position.copy(_t).addScaledVector(_d, Math.cos(a) * dist).addScaledVector(_u, -Math.sin(a) * dist);
+  rc.up.copy(_d).multiplyScalar(Math.sin(a)).addScaledVector(_u, Math.cos(a)); rc.lookAt(_t);
+}
 function flyTo(dir, dist) { R.ctl.vx = R.ctl.vy = 0; R.ctl.zoomTo = null; R.fly = {dir: dir.clone().normalize(), dist: dist || clamp(R.cam.position.length(), RP + 3, 17)}; }
 export function planetView(mode) {
   if (!R || !PV.open) return null;
@@ -834,7 +847,7 @@ export function planetView(mode) {
 export function closePlanet() { PV.open = false; if (R) R.renderer.domElement.style.display = 'none'; }
 export function planetScreen(k) { // position écran d'un bâtiment (pour le tutoriel)
   const o = R && R.blds && R.blds.find(b => b.userData.k === k); if (!o) return null;
-  const v = o.getWorldPosition(new THREE.Vector3()).project(R.cam); return {x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight};
+  const v = o.getWorldPosition(new THREE.Vector3()).project(R.rcam || R.cam); return {x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight};
 }
 
 export function renderPlanet(dt) {
@@ -849,12 +862,12 @@ export function renderPlanet(dt) {
   const sunDir = new THREE.Vector3(Math.sin(th), .32, Math.cos(th)).normalize(); if (window.__CR_SUN) sunDir.copy(window.__CR_SUN).normalize();
   R.sun.position.copy(sunDir).multiplyScalar(100); R.sunSprite.position.copy(sunDir).multiplyScalar(900);
   R.planetMat.uniforms.sunDir.value.copy(sunDir); R.atmoMat.uniforms.sunDir.value.copy(sunDir);
-  R.planetMat.uniforms.camPos.value.copy(R.cam.position); R.planetMat.uniforms.time.value = t;
+  R.planetMat.uniforms.camPos.value.copy((R.rcam || R.cam).position); R.planetMat.uniforms.time.value = t;
   if (R.look && R.look.glow) R.planetMat.uniforms.glowCol.value.setRGB(...R.look.glow);
   const vit = p.owner ? p.vit / 100 : 1; R.planetMat.uniforms.vit.value = vit;
   for (const f of R.fxAnim || []) f(t);
   if (R.atmo.visible && R.atmoBase) { const base = R.atmoBase.clone(); R.atmoMat.uniforms.col.value.copy(base.lerp(new THREE.Color('#9a7a52'), (1 - vit) * .8)); }
-  R.clouds.rotation.y = t * .006; if (R.clouds.visible) { R.clouds.material.uniforms.color.value.set(vit < .5 ? '#b8a890' : '#ffffff'); R.clouds.material.uniforms.sunDir.value.copy(sunDir); const cu = R.clouds.material.uniforms; cu.camPos.value.copy(R.cam.position); cu.fade.value = clamp((24 - R.cam.position.length()) / 14, 0, 1) * .9; }
+  R.clouds.rotation.y = t * .006; if (R.clouds.visible) { R.clouds.material.uniforms.color.value.set(vit < .5 ? '#b8a890' : '#ffffff'); R.clouds.material.uniforms.sunDir.value.copy(sunDir); const cu = R.clouds.material.uniforms; cu.camPos.value.copy((R.rcam || R.cam).position); cu.fade.value = clamp((24 - R.cam.position.length()) / 14, 0, 1) * .9; }
   const em = PV.emerge ? clamp((performance.now() - PV.t0) / 9000, 0, 1) : 1;
   R.planetMat.uniforms.lightK.value = 1.5 * em;
   // nuit sur la colonie : fenêtres allumées
@@ -885,7 +898,7 @@ export function renderPlanet(dt) {
   const ms = maxShield(p); R.shield.visible = ms > 0 && p.shield > 0; if (R.shield.visible) { R.shieldMat.uniforms.k.value = .35 + .5 * p.shield / ms; R.shieldMat.uniforms.t.value = t; }
   // éclats de minage
   for (let i = R.smoke.length - 1; i >= 0; i--) { const m = R.smoke[i]; m.userData.t += dt; m.position.addScaledVector(m.userData.v, dt); m.userData.v.multiplyScalar(.96); m.rotation.x += dt * 5; if (m.userData.t > .9) { R.scene.remove(m); m.geometry.dispose(); R.smoke.splice(i, 1); } }
-  R.ctl.update(); R.renderer.render(R.scene, R.cam);
+  R.ctl.update(); tiltCam(); R.renderer.render(R.scene, R.rcam);
   if (PV.emerge && em < 1) { const d = R.cam.position.length(); if (d > 13) R.cam.position.multiplyScalar(1 - dt * .12); }
   if (R.fly) { // déplacement doux autour du globe
     const cur = R.cam.position.clone(), d = cur.length(), nd = d + (R.fly.dist - d) * .08, dir = cur.normalize().lerp(R.fly.dir, .08).normalize();

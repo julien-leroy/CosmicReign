@@ -129,7 +129,7 @@ export function mineClick(f, p, k, si) {
 // ================= EXPÉDITIONS MINIÈRES =================
 // une flotte posée sur une planète libre remplit sa soute ; ce qu'elle trouve dépend de sa composition
 export const fleetCargo = ships => SK.reduce((a, k) => a + (ships[k] || 0) * (SHIP[k].cargo || 0), 0);
-const cargoUsed = fl => fl.cargo ? fl.cargo.M + fl.cargo.C + fl.cargo.S : 0;
+const cargoUsed = fl => fl.cargo ? fl.cargo.M + fl.cargo.C + fl.cargo.S + (fl.cargo.E || 0) : 0;
 export const fleetStamMax = fl => Math.round(Math.min(80, 15 + 3 * shipCount(fl.ships)));
 export function fleetStam(fl) { const now = Date.now(), m = fleetStamMax(fl); if (fl.stam == null) { fl.stam = m; fl.stamAt = now; } return Math.min(m, fl.stam + (now - (fl.stamAt || now)) / STAM_MS); }
 // trouvailles : plus il y a de sondes (scanners), plus on repère de veines rares et d'objets anciens
@@ -153,9 +153,12 @@ function mineFleets(dt) {
     const p = P(fl.tid), f = F(fl.owner), cap = fleetCargo(fl.ships), ty = PT[p.type];
     if (p.owner) { plog(fl.owner, `${esc(p.name)} vient d'être colonisée : votre flotte minière décolle.`, 'war'); fl.land = false; sendHome(fl); continue; }
     const rate = cap * .12 / H * dt, hasC = p.res0.C > 0;
-    const y = extract(fl, p, rate * (hasC ? .7 : 1) * ty.rich.M, 'M') + (hasC ? extract(fl, p, rate * .3 * ty.rich.C, 'C') : 0);
+    let y;
+    if (p.type === 'gaz') { // plongée dans les nuages : on récolte des gaz (énergie), et parfois quelque chose de plus rare
+      const room = cap - cargoUsed(fl); y = Math.max(0, Math.min(rate * 1.4, room)); fl.cargo.E = (fl.cargo.E || 0) + y;
+    } else y = extract(fl, p, rate * (hasC ? .7 : 1) * ty.rich.M, 'M') + (hasC ? extract(fl, p, rate * .3 * ty.rich.C, 'C') : 0);
     if (y > 0) rareRoll(fl, f, y, p);
-    if (cargoUsed(fl) >= cap - .5 || (p.rsv.M < 2 && p.rsv.C < 2)) { plog(fl.owner, `Soute pleine sur ${esc(p.name)} : la flotte rentre décharger.`, 'good'); fl.land = false; sendHome(fl); }
+    if (cargoUsed(fl) >= cap - .5 || (p.type !== 'gaz' && p.rsv.M < 2 && p.rsv.C < 2)) { plog(fl.owner, `Soute pleine sur ${esc(p.name)} : la flotte rentre décharger.`, 'good'); fl.land = false; sendHome(fl); }
   }
 }
 export function fleetMineClick(f, fl, k, si) {
@@ -175,7 +178,7 @@ export function recallFleet(f, fl) { if (!fl || fl.owner !== f.id || !fl.land) r
 function unload(fl, f, p) {
   if (!fl.cargo) return;
   const c = fl.cargo, parts = [];
-  for (const k of ['M', 'C', 'S']) if (c[k] >= 1) { f.res[k] += Math.floor(c[k]); parts.push(`+${Math.floor(c[k])} ${({M: 'métal', C: 'cristaux', S: 'science'})[k]}`); }
+  for (const k of ['M', 'C', 'E', 'S']) if (c[k] >= 1) { f.res[k] += Math.floor(c[k]); parts.push(`+${Math.floor(c[k])} ${({M: 'métal', C: 'cristaux', E: 'énergie', S: 'science'})[k]}`); }
   for (const a of fl.arts || []) if (!f.arts.includes(a)) { f.arts.push(a); plog(f.id, `Artefact rapporté : ${ARTS[a].n}. ${ARTS[a].d}, pour tout votre empire.`, 'art'); }
   if (parts.length) plog(f.id, `Cargaison déchargée sur ${esc(p.name)} : ${parts.join(', ')}.`, 'good');
   fl.cargo = null; fl.arts = [];
@@ -284,8 +287,9 @@ function arrive(fl) {
   if (fl.mis === 'mine') {
     const p = P(fl.tid);
     if (p.owner) { plog(o, `${esc(p.name)} est occupée : impossible de s'y poser. Retour.`, 'war'); sendHome(fl); return; }
-    fl.land = true; fl.t = fl.T; fl.cargo = fl.cargo || {M: 0, C: 0, S: 0}; fl.stam = null;
-    plog(o, `Flotte posée sur ${esc(p.name)} : l'extraction commence (soute ${fleetCargo(fl.ships)}). Ouvrez la planète pour miner à la main.`, 'good');
+    fl.land = true; fl.t = fl.T; fl.cargo = fl.cargo || {M: 0, C: 0, E: 0, S: 0}; fl.stam = null;
+    if (p.type === 'gaz') plog(o, `Flotte en plongée dans les nuages de ${esc(p.name)} : elle récolte des gaz (soute ${fleetCargo(fl.ships)}). Ses sondes fouillent les profondeurs.`, 'good');
+    else plog(o, `Flotte posée sur ${esc(p.name)} : l'extraction commence (soute ${fleetCargo(fl.ships)}). Ouvrez la planète pour miner à la main.`, 'good');
     return;
   }
   if (fl.mis === 'pve') { pveFight(fl); return; }

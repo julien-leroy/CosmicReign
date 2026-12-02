@@ -1,4 +1,4 @@
-import {planetLook, FEATS, speciesOf} from './terrain.js';
+import {planetLook, FEATS, speciesOf, wealthOf} from './terrain.js';
 // ===== Interface : barre du haut, panneaux, tiroirs, départ, tutoriel =====
 import {RES, RN, PT, STARS, BLD, BORDER, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, DOCS, SPEEDS, PCOLORS, GSIZES} from './data.js';
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates, popMax, workers, habOf, qSlots, bCost, bTime, bReq, projReq,
@@ -69,7 +69,7 @@ function renderSide() {
   setHTML(el, h);
 }
 function sideChoose() {
-  let h = `<h2>Choisissez votre monde</h2><p class="mut">Cliquez sur n’importe quelle planète de la carte pour la visiter de près, puis établissez-vous si elle vous plaît. Les mondes-jardins, telluriques et océaniques de taille 3 ou plus, loin des empires, peuvent accueillir votre civilisation.</p>`;
+  let h = `<h2>Choisissez votre monde</h2><p class="mut">Cliquez sur n’importe quelle planète de la carte pour la visiter de près, puis établissez-vous si elle vous plaît. Toute planète de taille 3 ou plus dotée d’une atmosphère, loin des empires, peut accueillir votre civilisation. Les mondes hostiles (désert, glace, volcans, toxiques) sont un défi : peu de vivres, croissance lente.</p>`;
   // système sélectionné sur la carte : toutes ses planètes, visitables
   if (GX.sel && GX.sel.k === 's') {
     const s = SY(GX.sel.id);
@@ -96,7 +96,7 @@ function sideChoose() {
 }
 function missionName(m) { return {col: 'Colonisation', atk: 'Assaut', pve: 'Expédition PvE', scout: 'Reconnaissance', move: 'Transfert', mine: 'Expédition minière'}[m] || m; }
 const landedAt = pid => G().fleets.find(fl => fl.owner === 'me' && fl.land && fl.tid === pid);
-const cargoOf = fl => fl.cargo ? fl.cargo.M + fl.cargo.C + fl.cargo.S : 0;
+const cargoOf = fl => fl.cargo ? fl.cargo.M + fl.cargo.C + fl.cargo.S + (fl.cargo.E || 0) : 0;
 function sideSystem(sid, hl) {
   const s = SY(sid), me = F('me'), T = GX.target;
   let h = `<div class="ph"><div><h2>${esc(s.name)}</h2><div class="sub"><span class="chip" style="--c:${STARS[s.star].c}">${STARS[s.star].n}</span>${s.owner ? fspan(s.owner) : '<span class="mut">Système libre</span>'}</div></div><button class="x" data-act="close" aria-label="Fermer">×</button></div>`;
@@ -149,17 +149,21 @@ function renderPlanetPanel() {
   if (!mine) {
     const intel = me.intel[p.id];
     h += `<div class="row"><span>Richesse</span><span>Métal ×${ty.rich.M} · Énergie ×${ty.rich.E} · Cristaux ×${ty.rich.C}</span></div>`;
+    { const W = wealthOf(p); h += `<div class="row"><span>Sous-sol</span><span style="color:${W.k === 'rich' ? '#ffd36a' : W.k === 'poor' ? '#ff9a7a' : 'inherit'}">${W.n}</span></div>`; }
     if (p.owner && intel) h += `<div class="row"><span>Population (sonde)</span><b>${p.pop.toFixed(1)} M</b></div><div class="row"><span>Défense estimée</span><b>${Math.round(defPower(p))}</b></div>`;
     else if (p.owner) h += `<div class="hint">Envoyez une Sonde pour connaître sa population et ses défenses.</div>`;
-    else if (UI.mode === 'choose') { const why = startWhy(p.id); h += why ? `<div class="hint warn">${esc(why)}</div><div class="acts"><button class="btn" data-act="map">Choisir un autre monde</button></div>` : `<div class="hint">Ce monde peut devenir le berceau de votre civilisation.</div><div class="acts"><button class="btn pri" data-act="settle" data-v="${p.id}">S’établir ici</button><button class="btn" data-act="map">Voir d’autres mondes</button></div>`; }
+    else if (UI.mode === 'choose') { const why = startWhy(p.id); h += why ? `<div class="hint warn">${esc(why)}</div><div class="acts"><button class="btn" data-act="map">Choisir un autre monde</button></div>` : `<div class="hint">Ce monde peut devenir le berceau de votre civilisation.${['jar', 'ter', 'oce'].includes(p.type) ? '' : ' <b>Monde hostile</b> : peu de vivres, une population limitée et une croissance lente. Un vrai défi.'}</div><div class="acts"><button class="btn pri" data-act="settle" data-v="${p.id}">S’établir ici</button><button class="btn" data-act="map">Voir d’autres mondes</button></div>`; }
     else h += `<div class="hint">${bioOk(me, p) ? 'Planète libre : un Vaisseau colonial peut s’y établir.' : `Trop hostile pour l’instant : Biologie ${ty.bio} requise.`}</div>`;
     const fl = landedAt(p.id);
     if (fl) {
       const cap = fleetCargo(fl.ships), u = cargoOf(fl), sn = fleetStam(fl), sm = fleetStamMax(fl);
+      if (p.type === 'gaz') h += `<h3>Plongée atmosphérique</h3><div class="stats"><div data-tip="cargo"><small>Soute</small><b>${Math.floor(u)} / ${cap}</b>${bar(u / cap, '#ffd36a')}</div></div><div class="row"><span>Gaz récoltés</span><span><span class="r E">${Math.floor(fl.cargo.E || 0)}</span> <span class="r S">${Math.floor(fl.cargo.S)}</span>${(fl.arts || []).length ? ` · ${fl.arts.length} artefact${fl.arts.length > 1 ? 's' : ''}` : ''}</span></div><div class="hint">Pas de sol à miner : la flotte récolte des gaz (énergie) et ses sondes fouillent les profondeurs à la recherche de vestiges.</div><div class="acts"><button class="btn pri" data-act="frecall" data-v="${fl.id}">Rentrer décharger</button></div>`;
+      else {
       h += `<h3>Expédition minière</h3><div class="stats"><div data-tip="cargo"><small>Soute</small><b>${Math.floor(u)} / ${cap}</b>${bar(u / cap, '#ffd36a')}</div><div data-tip="rsv"><small>Gisements restants</small><b><span class="r M">${Math.round(p.rsv.M / p.res0.M * 100)} %</span> <span class="r C">${p.res0.C ? Math.round(p.rsv.C / p.res0.C * 100) + ' %' : '—'}</span></b></div></div>`;
-      h += `<div class="row"><span>Cargaison</span><span><span class="r M">${Math.floor(fl.cargo.M)}</span> <span class="r C">${Math.floor(fl.cargo.C)}</span> <span class="r S">${Math.floor(fl.cargo.S)}</span>${(fl.arts || []).length ? ` · ${fl.arts.length} artefact${fl.arts.length > 1 ? 's' : ''}` : ''}</span></div>`;
+      h += `<div class="row"><span>Cargaison</span><span><span class="r M">${Math.floor(fl.cargo.M)}</span> <span class="r C">${Math.floor(fl.cargo.C)}</span>${fl.cargo.E ? ` <span class="r E">${Math.floor(fl.cargo.E)}</span>` : ''} <span class="r S">${Math.floor(fl.cargo.S)}</span>${(fl.arts || []).length ? ` · ${fl.arts.length} artefact${fl.arts.length > 1 ? 's' : ''}` : ''}</span></div>`;
       h += `<div class="row" data-tip="stam"><span>Extraction manuelle</span><b>${Math.floor(sn)} / ${sm} coups</b></div>${bar(sn / sm, '#ffd36a')}`;
       h += `<div class="hint">Cliquez sur les filons pour remplir la soute plus vite. Les sondes de la flotte repèrent les veines rares et les objets anciens.</div><div class="acts"><button class="btn pri" data-act="frecall" data-v="${fl.id}">Rentrer décharger</button></div>`;
+      }
     }
     setHTML(el, h); return;
   }
