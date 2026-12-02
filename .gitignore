@@ -4,3 +4,4 @@ artifact/
 data/*.sqlite*
 .env
 .DS_Store
+tools/sim/out/
