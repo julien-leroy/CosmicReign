@@ -39,6 +39,7 @@ function loop(now) {
     else { saveT -= dt; if (saveT <= 0) { saveT = 10; save(); }
     srvT -= dt; if (srvT <= 0) { srvT = 30; serverSave(); } }
   }
+  adaptQuality(dt);
   if (UI.view === 'map') renderGalaxy(dt); else renderPlanet(dt);
   if (G) { uiT -= dt; if (uiT <= 0) { uiT = .35; renderAll(); } }
   } catch (e) { console.error(e); }
@@ -132,6 +133,14 @@ async function boot() {
   addEventListener('beforeunload', () => { save(); serverSave(true); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { save(); serverSave(true); } else if (st.G && st.G.started && !UI.catching) { catchUp(); } });
   requestAnimationFrame(loop);
+}
+// qualité adaptative : on baisse la résolution de rendu si l'image ne suit pas, on la remonte quand tout va bien
+const QUAL = window.CR_QUAL = {dpr: Math.min(1.75, window.devicePixelRatio || 1), max: Math.min(1.75, window.devicePixelRatio || 1), acc: 0, n: 0};
+function adaptQuality(dt) {
+  if (dt <= 0 || dt > .5) return; QUAL.acc += dt; QUAL.n++;
+  if (QUAL.acc < 2.5) return; const fps = QUAL.n / QUAL.acc; QUAL.acc = 0; QUAL.n = 0; const old = QUAL.dpr;
+  if (fps < 40 && QUAL.dpr > .75) QUAL.dpr = Math.max(.75, QUAL.dpr - .25); else if (fps > 57 && QUAL.dpr < QUAL.max) QUAL.dpr = Math.min(QUAL.max, QUAL.dpr + .25);
+  if (QUAL.dpr !== old) dispatchEvent(new Event('resize'));
 }
 boot();
 window.__CR = {st, step};

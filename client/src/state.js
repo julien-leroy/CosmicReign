@@ -215,7 +215,9 @@ export function startEmpire(f, pid) {
   const p = P(pid), G = st.G;
   if (f.ai) { p.type = 'jar'; p.size = 4; p.res0 = {M: 360000, C: 86400}; p.rsv = {...p.res0}; }
   setOwner(p, f.id); f.capital = pid; f.joined = true;
-  p.pop = 1.5; p.b = {hab: 1, mine: 1, cen: 1}; p.born = G.t;
+  p.pop = 1.5; p.born = G.t;
+  // les IA démarrent avec quelques bâtiments ; un joueur humain part d'un simple village : à lui de tout bâtir
+  p.b = f.ai ? {hab: 1, mine: 1, cen: 1} : {};
   for (const o of majors()) if (o !== f) {
     f.rel[o.id] = o.rel[f.id] = 'paix';
     f.att[o.id] = rnd(-15, 20); o.att[f.id] = o.att[f.id] ?? rnd(-15, 20);

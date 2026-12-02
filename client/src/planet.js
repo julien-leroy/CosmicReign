@@ -3,7 +3,7 @@
 // pour que la colonie reste face à la caméra. On fait pivoter la vue à la souris.
 import {PT, STARS, SK} from './data.js';
 import {st, F, P, SY, bus, clamp, depSites} from './state.js';
-import {gen, cityPlan, siteOf, uvOf, offset, tangent, decoSites, planetLook, fib} from './terrain.js';
+import {gen, cityPlan, siteOf, uvOf, offset, tangent, decoSites, planetLook, fib, settlementView} from './terrain.js';
 import {paint} from './paint.js';
 import {planetGeometry, reliefFn} from './lowpoly.js';
 import {maxShield} from './sim.js';
@@ -50,14 +50,15 @@ function lightsCanvas(p, cnv) {
   const W = 1024, H = 512, c = cnv; c.width = W; c.height = H; const g = c.getContext('2d');
   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
   if (!p.owner) return c;
-  const plan = cityPlan(p), n = Math.min(plan.cells.length, Math.floor(14 + p.pop * 12));
+  const plan = cityPlan(p), SV = settlementView(p, p.pop);
   const blob = (d, rad, a) => {
     const {u, v} = uvOf(d), y = v * H, sx = 1 / Math.max(.2, Math.cos((.5 - v) * Math.PI));
     for (const ox of [0, -W, W]) { const x = u * W + ox; g.save(); g.translate(x, y); g.scale(sx, 1); const gr = g.createRadialGradient(0, 0, 0, 0, 0, rad); gr.addColorStop(0, `rgba(255,255,255,${a})`); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.beginPath(); g.arc(0, 0, rad, 0, 6.283); g.fill(); g.restore(); }
   };
   g.globalCompositeOperation = 'lighter';
   const r = rng(p.seed + 5);
-  for (let k = 0; k < n; k++) { const c = plan.cells[k].d; for (let j = 0; j < 2; j++) blob(offset(c, (r() - .5) * .035, (r() - .5) * .035), 2.4 + r() * 1.2, .65); }
+  for (const h of SV.houses) blob(offset(h.d, (r() - .5) * .01, (r() - .5) * .01), 2.6 + r() * 1.2, .7);
+  for (const l of SV.roads) for (let k = 2; k < l.length - 2; k += 4) blob(l[k], 1.4, .45);
   for (const k in plan.slots) if (p.b[k]) blob(plan.slots[k].d, 4.5, .9);
   g.globalCompositeOperation = 'source-over';
   return c;
@@ -241,6 +242,47 @@ function model(k, accent, L = 1) {
 // décor : flore et rochers semés selon le biome ; la flore dépérit avec l'écosystème
 // une InstancedMesh par pièce de modèle : quelques appels de dessin pour des centaines d'objets
 // items : [{d, s, r, m?}] — m choisit le modèle (sinon réparti en rotation)
+function yawAlong(o, t) { const X = new THREE.Vector3(1, 0, 0).applyQuaternion(o.quaternion), Z = new THREE.Vector3(0, 0, 1).applyQuaternion(o.quaternion), tv = V3(t); return Math.atan2(-tv.dot(Z), tv.dot(X)); }
+// rues et routes : rubans plats posés sur le relief (un seul maillage, un seul appel de dessin)
+function buildRoads(p, SV, group) {
+  const pos = [], idx = [], L = R.look, col = L ? new THREE.Color(...L.rock).lerp(new THREE.Color(...L.sand), .5) : new THREE.Color('#8a7a62');
+  const strip = (line, w) => {
+    if (line.length < 2) return; const base = pos.length / 3;
+    for (let i = 0; i < line.length; i++) {
+      const d = line[i], a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)], up = V3(d), t = V3(b).sub(V3(a)).normalize(), side = new THREE.Vector3().crossVectors(t, up).normalize().multiplyScalar(w / 2), c = up.clone().multiplyScalar(surfR(p, d) + .012);
+      pos.push(c.x + side.x, c.y + side.y, c.z + side.z, c.x - side.x, c.y - side.y, c.z - side.z);
+      if (i) { const k = base + i * 2; idx.push(k - 2, k - 1, k, k - 1, k + 1, k); }
+    }
+  };
+  for (const l of SV.streets) strip(l, .05); for (const l of SV.roads) strip(l, .07);
+  if (!idx.length) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({color: col, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2})); group.add(m);
+}
+// habitants : de petits bâtons colorés qui vont et viennent, animés entièrement par le GPU (un appel de dessin)
+function buildPeople(p, SV, plan, group) {
+  const pts = SV.houses.map(h => h.d).concat(Object.keys(plan.slots).filter(k => p.b[k]).map(k => plan.slots[k].d)); if (pts.length < 2) return;
+  const r = rng(p.seed + 99), N = Math.min(600, Math.round(8 + p.pop * 14)), cols = ['#e8604c', '#f2c14e', '#5fb3e8', '#7ad67a', '#e7e1d6', '#c27fe0', '#f29b4e'].map(c => new THREE.Color(c));
+  const box = new THREE.BoxGeometry(.02, .065, .02); box.translate(0, .0325, 0);
+  const geo = new THREE.InstancedBufferGeometry(); geo.index = box.index; geo.setAttribute('position', box.attributes.position); geo.instanceCount = N;
+  const A = new Float32Array(N * 3), B = new Float32Array(N * 3), PP = new Float32Array(N * 4), C = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) {
+    const a = pts[Math.floor(r() * pts.length)]; let b = a, best = 9;
+    for (let k = 0; k < 6; k++) { const q = pts[Math.floor(r() * pts.length)], ang = V3(a).angleTo(V3(q)); if (q !== a && ang < .09 && ang < best + r() * .03) { b = q; best = ang; } }
+    if (b === a) b = offset(a, (r() - .5) * .04, (r() - .5) * .04);
+    const ja = offset(a, (r() - .5) * .012, (r() - .5) * .012), jb = offset(b, (r() - .5) * .012, (r() - .5) * .012), va = V3(ja).multiplyScalar(surfR(p, ja)), vb = V3(jb).multiplyScalar(surfR(p, jb)), c = cols[Math.floor(r() * cols.length)];
+    A.set([va.x, va.y, va.z], i * 3); B.set([vb.x, vb.y, vb.z], i * 3); PP.set([r(), (.02 + r() * .03) / Math.max(.02, best === 9 ? .03 : best) * .03, 3.2 + r() * 4.5, 0], i * 4); C.set([c.r, c.g, c.b], i * 3);
+  }
+  geo.setAttribute('aA', new THREE.InstancedBufferAttribute(A, 3)); geo.setAttribute('aB', new THREE.InstancedBufferAttribute(B, 3)); geo.setAttribute('aP', new THREE.InstancedBufferAttribute(PP, 4)); geo.setAttribute('aCol', new THREE.InstancedBufferAttribute(C, 3));
+  const mat = R.peopleMat || (R.peopleMat = new THREE.ShaderMaterial({uniforms: {time: {value: 0}, birth: {value: -1}, sunDir: {value: new THREE.Vector3(1, 0, 0)}},
+    vertexShader: `attribute vec3 aA; attribute vec3 aB; attribute vec4 aP; attribute vec3 aCol; uniform float time; uniform float birth; uniform vec3 sunDir; varying vec3 vC; varying float vL;
+      void main(){ float u=fract(time*aP.y+aP.x); float t=u<.5?u*2.0:2.0-u*2.0; t=clamp(t*1.25-.12,0.0,1.0);
+        vec3 pos=mix(aA,aB,t); vec3 up=normalize(pos); vec3 fw=aB-aA; fw=fw-up*dot(fw,up); fw=length(fw)>1e-6?normalize(fw):vec3(1,0,0); vec3 rt=normalize(cross(up,fw));
+        float sp=birth<0.0?1.0:smoothstep(aP.z,aP.z+.5,time-birth); float bob=abs(sin(time*9.0+aP.x*40.0))*.007*step(.01,t)*step(t,.99);
+        vec3 w=pos+up*bob+(rt*position.x+up*position.y+fw*position.z)*sp;
+        vC=aCol; vL=clamp(dot(up,sunDir)*1.1+.35,.22,1.0); gl_Position=projectionMatrix*viewMatrix*vec4(w,1.0); }`,
+    fragmentShader: 'varying vec3 vC; varying float vL; void main(){ gl_FragColor=vec4(vC*vL,1.0); }'}));
+  const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; group.add(m);
+}
 function instScatter(group, p, models, items, sink) {
   const by = models.map(() => []), dummy = new THREE.Object3D();
   items.forEach((f, i) => by[(f.m ?? i) % models.length].push(f));
@@ -248,7 +290,7 @@ function instScatter(group, p, models, items, sink) {
     if (!list.length) return; const tpl = models[mi]; tpl.updateMatrixWorld(true);
     tpl.traverse(c => {
       if (!c.isMesh) return; const local = c.matrixWorld.clone(), im = new THREE.InstancedMesh(c.geometry, c.material, list.length);
-      list.forEach((f, k) => { dummy.position.set(0, 0, 0); dummy.quaternion.identity(); dummy.scale.set(1, 1, 1); placeAt(dummy, p, f.d, sink); dummy.rotateY(f.r); dummy.scale.setScalar(f.s); dummy.updateMatrix(); im.setMatrixAt(k, dummy.matrix.clone().multiply(local)); });
+      list.forEach((f, k) => { dummy.position.set(0, 0, 0); dummy.quaternion.identity(); dummy.scale.set(1, 1, 1); placeAt(dummy, p, f.d, sink); dummy.rotateY(f.t ? yawAlong(dummy, f.t) + (f.r || 0) : f.r); dummy.scale.setScalar(f.s); dummy.updateMatrix(); im.setMatrixAt(k, dummy.matrix.clone().multiply(local)); });
       im.instanceMatrix.needsUpdate = true; im.frustumCulled = false; group.add(im);
     });
   });
@@ -309,7 +351,7 @@ class FreeOrbit {
 }
 export function initPlanet(canvas) {
   const renderer = new THREE.WebGLRenderer({canvas, antialias: true});
-  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  renderer.setPixelRatio((window.CR_QUAL || {}).dpr || Math.min(1.75, window.devicePixelRatio || 1));
   const scene = new THREE.Scene(); scene.background = new THREE.Color(0x020309);
   const cam = new THREE.PerspectiveCamera(42, 1, .1, 4000);
   const ctl = new FreeOrbit(cam, canvas);
@@ -396,7 +438,7 @@ export function initPlanet(canvas) {
   R.lightsTex = new THREE.CanvasTexture(R.lightsCnv); R.lightsTex.generateMipmaps = false; R.lightsTex.minFilter = THREE.LinearFilter; window.__CRP = R;
   loadModels().then(n => { if (n) console.log(`${n} modèle(s) 3D chargé(s)`); });
   const fx = document.createElement('div'); fx.id = 'pfx'; document.body.appendChild(fx); R.fx = fx;
-  const resize = () => { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); cam.aspect = w / h; const side = w > 900 ? 430 : 0; if (side) cam.setViewOffset(w, h, side / 2, 0, w, h); else cam.clearViewOffset(); cam.updateProjectionMatrix(); };
+  const resize = () => { const w = innerWidth, h = innerHeight; if (window.CR_QUAL) renderer.setPixelRatio(window.CR_QUAL.dpr); renderer.setSize(w, h, false); cam.aspect = w / h; const side = w > 900 ? 430 : 0; if (side) cam.setViewOffset(w, h, side / 2, 0, w, h); else cam.clearViewOffset(); cam.updateProjectionMatrix(); };
   addEventListener('resize', resize); resize(); R.resize = resize;
   let down = null;
   canvas.addEventListener('pointerdown', e => { down = {x: e.clientX, y: e.clientY}; if (R) R.fly = null; });
@@ -440,7 +482,7 @@ function burst(k, idx) {
 }
 
 // reconstruit la colonie quand elle change
-function sig(p) { return [p.owner, p.type, JSON.stringify(p.b), p.q.map(q => q.k).join(), Math.round(p.rsv.M / p.res0.M * 10), Math.round(p.rsv.C / Math.max(1, p.res0.C) * 10), p.vit < 12, Math.round(p.pop), st.G.fleets.filter(x => x.land && x.tid === p.id).map(x => x.id).join()].join('|'); }
+function sig(p) { return [p.owner, p.type, JSON.stringify(p.b), p.q.map(q => q.k).join(), Math.round(p.rsv.M / p.res0.M * 10), Math.round(p.rsv.C / Math.max(1, p.res0.C) * 10), p.vit < 12, (v => v.houses.length + ':' + v.roads.length)(settlementView(p, p.pop)), Math.round(p.pop / 2), st.G.fleets.filter(x => x.land && x.tid === p.id).map(x => x.id).join()].join('|'); }
 // filons cliquables (sur toutes les planètes : colonie ou expédition minière)
 function buildDeps(p, accent) {
   // filons (cliquables) répartis sur tout le globe, avec une colonne de lumière pour les repérer depuis l'orbite
@@ -504,18 +546,21 @@ function buildColony(p) {
     m.userData.hit = {k: 'b', id: k}; m.userData.idx = i; m.userData.k = k;
     colony.add(m); R.hits.push(m); R.blds.push(m); R.anim.push(...m.userData.anim);
   });
-  // maisons : la population, sur les cellules de la ville (jamais dans l'eau)
-  const r = rng(p.seed + 21), n = Math.min(plan.houses.length, 220, Math.floor(p.pop * 9)), HM = DECOM.houses;
-  if (n && HM.small.length) { // modèles : grandes maisons au centre, petites en périphérie, quelques curiosités
-    const big = [], small = [], extra = [];
-    for (let i = 0; i < n; i++) { const c = plan.houses[i], f = {d: offset(c.d, (r() - .5) * .016, (r() - .5) * .016), r: Math.floor(r() * 4) * Math.PI / 2 + (r() - .5) * .3, s: .85 + r() * .3, m: Math.floor(r() * 99)}; const x = r(); (x < .04 && HM.extra.length ? extra : i < n * .3 && HM.big.length && x < .7 ? big : small).push(f); }
-    if (big.length) instScatter(colony, p, HM.big, big, -.01); instScatter(colony, p, HM.small, small, -.01); if (extra.length) instScatter(colony, p, HM.extra, extra, -.01);
+  // village organique : maisons le long des rues, hameaux annexes et routes quand la population grandit
+  const r = rng(p.seed + 21), HM = DECOM.houses, SV = settlementView(p, p.pop), n = SV.houses.length; R.appear = [];
+  buildRoads(p, SV, colony); buildPeople(p, SV, plan, colony);
+  const items = SV.houses.map((h, i) => ({d: h.d, t: h.t, r: (r() < .5 ? 0 : Math.PI) + (r() - .5) * .25, s: .8 + r() * .35, m: Math.floor(r() * 99), x: r()}));
+  if (n && HM.small.length) {
+    if (PV.emerge) { // fondation : les premières maisons sortent de terre une à une
+      items.forEach((f, i) => { const src = HM.small[f.m % HM.small.length], o = src.clone(true); placeAt(o, p, f.d, -.01); o.rotateY(yawAlong(o, f.t) + f.r); o.userData.s = f.s; o.userData.at = 1.2 + i * 1.1; o.scale.setScalar(.001); colony.add(o); R.appear.push(o); });
+    } else {
+      const big = [], small = [], extra = [];
+      items.forEach((f, i) => (f.x < .04 && HM.extra.length && i > 6 ? extra : n > 20 && i < n * .3 && HM.big.length && f.x < .75 ? big : small).push(f));
+      if (big.length) instScatter(colony, p, HM.big, big, -.01); instScatter(colony, p, HM.small, small, -.01); if (extra.length) instScatter(colony, p, HM.extra, extra, -.01);
+    }
   } else if (n) {
     const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(.1, .1, .1), new THREE.MeshLambertMaterial({color: '#a3aecb'}), n), dummy = new THREE.Object3D();
-    for (let i = 0; i < n; i++) {
-      const c = plan.houses[i], d = offset(c.d, (r() - .5) * .024, (r() - .5) * .024);
-      placeAt(dummy, p, d); const h = .6 + r() * 1.3 * (1 + Math.min(p.pop, 30) / 20) * (1 - i / n * .6); dummy.rotateY(r() * 3); dummy.scale.set(1, h, 1); dummy.translateY(.05 * h); dummy.updateMatrix(); inst.setMatrixAt(i, dummy.matrix);
-    }
+    items.forEach((f, i) => { placeAt(dummy, p, f.d); dummy.rotateY(yawAlong(dummy, f.t)); dummy.translateY(.05); dummy.updateMatrix(); inst.setMatrixAt(i, dummy.matrix); });
     colony.add(inst);
   }
   // fosses de mine (épuisement), autour de la mine
@@ -613,6 +658,10 @@ function frameColony(k = 1) {
   R.cam.position.copy(d).multiplyScalar(13 * k).addScaledVector(V3(N), -2.5 * k); R.ctl.update();
 }
 // recentre la caméra sur un bâtiment (ou sur la ville pour un projet, sur le chantier spatial pour un vaisseau)
+function floatPuff(pos) {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({color: '#d8cdb8', transparent: true, opacity: .8, depthWrite: false})); sp.position.copy(pos).multiplyScalar(1.004); sp.scale.setScalar(.05); R.colony.add(sp);
+  const t0 = performance.now(); const step = () => { const k = (performance.now() - t0) / 700; if (k >= 1 || !sp.parent) { if (sp.parent) sp.parent.remove(sp); return; } sp.scale.setScalar(.05 + k * .25); sp.material.opacity = .8 * (1 - k); requestAnimationFrame(step); }; requestAnimationFrame(step);
+}
 export function focusBuilding(k) {
   if (!R || !PV.open) return; const p = P(PV.pid);
   if (k === 'cha' && R.station) { flyTo(R.station.position.clone(), RP + 5); return; }
@@ -661,6 +710,9 @@ export function renderPlanet(dt) {
   R.amb.intensity = .22 + .3 * night;
   // apparition des bâtiments
   for (const b of R.blds) { const a = PV.emerge ? clamp(em * 3.2 - b.userData.idx * .4, 0, 1) : 1; b.visible = a > 0; const s0 = BS * (1 + Math.min(p.b[b.userData.k] || 1, 20) * .03); b.scale.set(s0, s0 * Math.max(.02, a), s0); }
+  { const now = performance.now() / 1000, es = (performance.now() - PV.t0) / 1000;
+    if (R.peopleMat) { R.peopleMat.uniforms.time.value = now; R.peopleMat.uniforms.birth.value = PV.emerge ? PV.t0 / 1000 : -1; R.peopleMat.uniforms.sunDir.value.copy(sunDir); }
+    for (const o of R.appear || []) { const k = clamp((es - o.userData.at) / .6, 0, 1), b = k < 1 ? Math.sin(k * Math.PI * .5) * (1 + Math.sin(k * Math.PI) * .25) : 1; o.scale.setScalar(Math.max(.001, b * o.userData.s)); if (k > 0 && !o.userData.puff) { o.userData.puff = 1; floatPuff(o.position); } } }
   for (const sp of R.siteProps || []) { const q = p.q.find(x => x.k === sp.k), prog = q ? clamp(1 - q.t / q.T, 0, 1) : 0; sp.o.visible = prog < sp.th; }
   for (const [kind, o, sp] of R.anim) { if (kind === 'spinZ') o.rotation.z = t * sp; else o.rotation.y = t * sp; }
   R.colony.traverse(o => { if (o.userData.blink) o.visible = Math.sin(t * 6) > 0; });
@@ -685,5 +737,5 @@ export function renderPlanet(dt) {
   R.ctl.rotateSpeed = clamp((R.cam.position.length() - RP) / 13, .06, .5);
   if (PV.emerge && em >= 1) { PV.emerge = false; bus.emit('emerged'); }
   PV.night = night;
-  const lbl = document.getElementById('emtxt'); if (lbl) { lbl.style.opacity = PV.emerge ? (1 - em) : 0; lbl.textContent = em < .35 ? 'Les premiers foyers s’allument…' : em < .7 ? 'Une civilisation émerge…' : 'Votre peuple vous attend.'; }
+  const lbl = document.getElementById('emtxt'); if (lbl) { lbl.style.opacity = PV.emerge ? (1 - em) : 0; lbl.textContent = em < .3 ? 'Les premiers colons posent pied à terre…' : em < .65 ? 'Ils bâtissent leurs foyers…' : 'Votre village est fondé. À vous de bâtir !'; }
 }

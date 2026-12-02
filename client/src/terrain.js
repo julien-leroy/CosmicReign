@@ -261,3 +261,72 @@ export function planetLook(p) {
   LOOK.set(key, L); return L;
 }
 function pickOf(r, arr) { return arr[Math.floor(r() * arr.length)]; }
+
+// ---------- peuplement organique : village principal, hameaux annexes, rues et routes ----------
+// Tout est déterministe (graine). La population décide combien de maisons / hameaux sont visibles.
+const SETTLE = new Map();
+export function settlementPlan(p) {
+  const key = `${p.id}:${p.seed}:${p.type}:${(p.site || []).join()}`; let S = SETTLE.get(key); if (S) return S;
+  const g = gen(p), plan = cityPlan(p), site = plan.site, deps = depositSites(p, p.res0 ? p.res0.C : 0);
+  let s = (p.seed * 48271 + 11) >>> 0 || 5; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  const slots = Object.values(plan.slots).map(c => c.d), placed = [];
+  const okAt = (d, minH = .026) => {
+    if (g.T.gas) return false; const i = g.info(...d); if (!i.land || slopeAt(g, d) > 1.6) return false;
+    if (slots.some(q => angle(q, d) < .075) || deps.some(q => angle(q.d, d) < .07)) return false;
+    return !placed.some(q => angle(q, d) < minH);
+  };
+  // un village : des rues qui serpentent depuis le centre, des maisons de part et d'autre
+  const village = (center, nStreets, maxSteps, extra) => {
+    const houses = [], streets = []; const {E, N} = tangent(center);
+    const grow = (start, dir, steps, depth) => {
+      const line = [start]; let cur = start, th = dir;
+      for (let k = 0; k < steps; k++) {
+        th += (rnd() - .5) * .45;
+        const st = .03; let nx = null;
+        for (const turn of [0, .8, -.8, 1.6, -1.6]) { const q = offset(cur, Math.cos(th + turn) * st, Math.sin(th + turn) * st); if (g.info(...q).land && slopeAt(g, q) < 2.6) { nx = q; th += turn; break; } }
+        if (!nx) break;
+        // tangente de la rue dans le repère du monde (pour orienter les maisons)
+        const t = norm([nx[0] - cur[0], nx[1] - cur[1], nx[2] - cur[2]]); cur = nx; line.push(cur);
+        for (const side of [-1, 1]) {
+          const {E: e2, N: n2} = tangent(cur), px = cross(cur, t), hd = norm([cur[0] + px[0] * side * .021 + (rnd() - .5) * .005, cur[1] + px[1] * side * .021 + (rnd() - .5) * .005, cur[2] + px[2] * side * .021 + (rnd() - .5) * .005]);
+          if (rnd() < .9 && okAt(hd)) { placed.push(hd); houses.push({d: hd, t, o: angle(center, hd) + rnd() * .03, street: streets.length, step: k + 1}); }
+        }
+        if (depth < 2 && k > 2 && rnd() < .16) grow(cur, th + (rnd() < .5 ? 1 : -1) * (1 + rnd() * .5), Math.floor(steps * .6), depth + 1);
+      }
+      if (line.length > 1) streets.push(line);
+    };
+    const a0 = rnd() * 6.283;
+    for (let k = 0; k < nStreets; k++) grow(center, a0 + k / nStreets * 6.283 + (rnd() - .5) * .6, maxSteps, 0);
+    for (const c of extra || []) for (let k = 0; k < 2; k++) grow(c, rnd() * 6.283, Math.floor(maxSteps / 2), 1);
+    houses.sort((a, b) => a.o - b.o);
+    return {center, houses, streets};
+  };
+  const main = village(site, 6 + Math.floor(rnd() * 2), 14, slots);
+  // hameaux annexes : terrain plat, si possible côtier, reliés au village par une route praticable
+  const annexes = [], cands = [];
+  for (const d of fib()) {
+    const a = angle(site, d); if (a < .32 || a > .75) continue; const i = g.info(...d); if (!i.land || slopeAt(g, d) > 1.1) continue;
+    if (deps.some(q => angle(q.d, d) < .12)) continue;
+    const road = []; let land = 0; const n = Math.ceil(a / .018);
+    for (let k = 0; k <= n; k++) { const t = k / n, q = norm([site[0] * (1 - t) + d[0] * t, site[1] * (1 - t) + d[1] * t, site[2] * (1 - t) + d[2] * t]); road.push(q); if (g.info(...q).land) land++; }
+    if (land / road.length < .85) continue;
+    cands.push({d, road, score: (coastal(g, d, .06) ? 1 : 0) + (1 - slopeAt(g, d)) * .5 + rnd() * .4});
+  }
+  cands.sort((a, b) => b.score - a.score);
+  for (const c of cands) { if (annexes.length >= 4) break; if (annexes.some(o => angle(o.center, c.d) < .3)) continue; const v = village(c.d, 2 + Math.floor(rnd() * 2), 7); if (v.houses.length < 6) continue; v.road = c.road; v.unlock = 4 + annexes.length * 4.5; annexes.push(v); }
+  S = {main, annexes};
+  if (SETTLE.size > 10) SETTLE.delete(SETTLE.keys().next().value);
+  SETTLE.set(key, S); return S;
+}
+// ce qui est visible pour une population donnée (en millions)
+export function settlementView(p, pop) {
+  const S = settlementPlan(p), out = {houses: [], streets: [], roads: []};
+  const take = (v, n) => {
+    const hs = v.houses.slice(0, Math.max(0, Math.min(v.houses.length, n))); out.houses.push(...hs);
+    const reach = new Map(); for (const h of hs) reach.set(h.street, Math.max(reach.get(h.street) || 0, h.step));
+    v.streets.forEach((line, i) => { const k = reach.get(i); if (k) out.streets.push(line.slice(0, k + 1)); });
+  };
+  take(S.main, Math.round(3 + Math.max(0, pop - 1.5) * 6));
+  for (const a of S.annexes) if (pop >= a.unlock) { take(a, Math.round(4 + (pop - a.unlock) * 4)); out.roads.push(a.road); }
+  return out;
+}

@@ -52,7 +52,7 @@ function pointsGeo(pos, col, size, phase) {
 
 export function initGalaxy(canvas) {
   const renderer = new THREE.WebGLRenderer({canvas, antialias: true});
-  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  renderer.setPixelRatio((window.CR_QUAL || {}).dpr || Math.min(1.75, window.devicePixelRatio || 1));
   const scene = new THREE.Scene(); scene.background = new THREE.Color(0x020309);
   const cam = new THREE.PerspectiveCamera(50, 1, .05, 9000); cam.position.set(0, 330, 640);
   const ctl = new THREE.OrbitControls(cam, canvas);
@@ -149,7 +149,7 @@ export function initGalaxy(canvas) {
   R.paths = new THREE.LineSegments(R.pathGeo, new THREE.LineBasicMaterial({vertexColors: true, transparent: true, opacity: .8})); scene.add(R.paths);
   R.prevGeo = new THREE.BufferGeometry();
   R.preview = new THREE.Line(R.prevGeo, new THREE.LineDashedMaterial({color: 0xffffff, dashSize: 4, gapSize: 3})); R.preview.visible = false; scene.add(R.preview);
-  const resize = () => { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); for (const m of R.mats) m.uniforms.scale.value = h * .5 * renderer.getPixelRatio(); };
+  const resize = () => { const w = innerWidth, h = innerHeight; if (window.CR_QUAL) renderer.setPixelRatio(window.CR_QUAL.dpr); renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); for (const m of R.mats) m.uniforms.scale.value = h * .5 * renderer.getPixelRatio(); };
   addEventListener('resize', resize); resize(); R.resize = resize;
   // pointeur
   let down = null;
