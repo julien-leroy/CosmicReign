@@ -2,7 +2,7 @@
 import {PT, BLD, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, STARS, CAP_MOVE} from './data.js';
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, addShips, setOwner, touchOwnership, planetRates, popMax, qSlots,
   bCost, bTime, bReq, projReq, techCap, techCost, techTime, shipCost, shipReq, canPay, pay, bioOk, range, colonyCap, spdM, atkM, hpM,
-  rnd, ri, pick, clamp, d3, esc, dur, log, bus, startEmpire, art, ecoCap, ecoLoad, vitGrow, stamNow, stamMax, STAM_MS, depF, depSites} from './state.js';
+  rnd, ri, pick, clamp, d3, esc, dur, log, bus, startEmpire, art, ecoCap, ecoLoad, vitGrow, foodOf, stamNow, stamMax, STAM_MS, depF, depSites} from './state.js';
 
 const G = () => st.G;
 export const fn = id => esc(F(id).name);
@@ -52,12 +52,21 @@ function econ(dt) {
     ecology(p, f, hrs);
     const suz = f.vassalOf ? F(f.vassalOf) : null;
     for (const k in r) { let v = r[k]; if (suz && k !== 'S') { const x = v * f.trib; suz._r[k] += x; v -= x; } f._r[k] += v; }
-    // population
-    const pm = popMax(p), hab = PT[p.type].hab + (p.proj.terra ? .15 : 0);
-    const gr = .35 * (.4 + hab) * (1 + art(f, 'grow')) * vitGrow(p);
-    if (p.vit < 30) p.pop = Math.max(.05, p.pop - p.pop * (30 - p.vit) / 30 * .06 * hrs);
-    else if (p.pop < pm) p.pop = Math.min(pm, p.pop + (gr * p.pop * (1 - p.pop / pm) + .01 * vitGrow(p)) * hrs);
-    else p.pop = Math.max(pm, p.pop - (p.pop - pm) * .1 * hrs);
+    // population : elle croît doucement tant que la planète est saine, nourrie et alimentée en énergie ;
+    // la faim provoque grèves puis décès, une biosphère mourante la fait dépérir
+    const pm = popMax(p), hab = PT[p.type].hab + (p.proj.terra ? .15 : 0), food = foodOf(p), fed = food / Math.max(.05, p.pop);
+    const wasStrike = p.strike, wasHungry = p.fed != null && p.fed < 1.02;
+    p.fed = fed; p.strike = f.short || fed < (wasStrike ? 1.02 : .95); // seuils décalés : pas de grève qui clignote
+    if (!f.ai) {
+      if (p.strike && !wasStrike) log(`${esc(p.name)} : grève ! ${fed < .95 ? 'Les vivres manquent' : 'L’énergie manque'}, la moitié des ouvriers cessent le travail.`, 'war', f.id);
+      if (!p.strike && wasStrike) log(`${esc(p.name)} : fin de la grève, le travail reprend.`, 'good', f.id);
+      if (fed < .97 && !wasHungry) log(`${esc(p.name)} : famine. Les vivres ne suffisent plus, la population diminue. Bâtissez des Habitations ou une Station écologique.`, 'war', f.id);
+    }
+    const gr = .18 * (.4 + hab) * (1 + art(f, 'grow')) * vitGrow(p) * (p.strike ? 0 : 1), cap = Math.min(pm, food);
+    if (fed < 1) p.pop = Math.max(.05, p.pop - (p.pop - food) * .15 * hrs - p.pop * .01 * hrs);
+    else if (p.vit < 30) p.pop = Math.max(.05, p.pop - p.pop * (30 - p.vit) / 30 * .06 * hrs);
+    else if (p.pop < cap) p.pop = Math.min(cap, p.pop + (gr * p.pop * (1 - p.pop / cap) + .008 * vitGrow(p) * (p.strike ? 0 : 1)) * hrs);
+    else if (p.pop > pm) p.pop = Math.max(pm, p.pop - (p.pop - pm) * .1 * hrs);
     for (const k of SK) f.up += (p.ships[k] || 0) * SHIP[k].up;
     // bouclier
     const ms = maxShield(p); if (p.shield < ms) p.shield = Math.min(ms, p.shield + ms * .25 * hrs);
@@ -411,7 +420,8 @@ export const DIPLO = {
 function pickBuild(f, p) {
   const Lv = k => p.b[k] || 0, cap = p.id === f.capital, {eff} = planetRates(p), pm = popMax(p), warring = majors().some(o => atWar(f.id, o.id));
   const w = [];
-  if (eff < .97 || p.pop > pm * .85) w.push(['hab', 9]);
+  if (eff < .97 || p.pop > pm * .85 || (p.fed ?? 2) < 1.15) w.push(['hab', 9]);
+  if ((p.fed ?? 2) < 1.1) w.push(['eco', 9]);
   if (ecoLoad(p).tot > ecoCap(p) * .85 || p.vit < 75) w.push(['eco', 9.5 - Lv('eco') * .2]);
   w.push(['mine', 6 - Lv('mine') * .32]);
   w.push(['cen', 5.6 - Lv('cen') * .32 + (f.rate.E < f.rate.M * .6 ? 3 : 0) - (f.res.E > f.res.M * 2.5 + 500 ? 4 : 0)]);

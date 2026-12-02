@@ -2,6 +2,7 @@
 import express from 'express';
 import compression from 'compression';
 import path from 'node:path';
+import os from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {openDb} from './db.js';
 import * as Uni from './universes.js';
@@ -84,5 +85,8 @@ app.get('*', (req, res) => res.sendFile(path.join(DIST, 'index.html')));
 // simulation continue (1 fois par seconde) et sauvegarde régulière
 setInterval(() => Uni.tick(), 1000);
 setInterval(() => Uni.persist(db), 60e3);
-const server = app.listen(PORT, HOST, () => console.log(`Cosmic Reign en ligne sur http://${HOST}:${PORT} (base : ${DB_PATH})`));
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { try { Uni.persist(db); } catch (e) {} server.close(); db.close(); process.exit(0); });
+const server = app.listen(PORT, HOST, () => {
+  const ips = HOST === '0.0.0.0' ? Object.values(os.networkInterfaces()).flat().filter(i => i && i.family === 'IPv4' && !i.internal).map(i => i.address) : [HOST];
+  console.log(`\nCosmic Reign est en ligne :\n  http://localhost:${PORT}${ips.map(ip => `\n  http://${ip}:${PORT}`).join('')}\nBase : ${DB_PATH}\nCtrl+C pour arrêter (les univers sont sauvegardés).\n`);
+});
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { console.log('\nSauvegarde des univers…'); try { Uni.persist(db); } catch (e) {} server.close(); db.close(); process.exit(0); });

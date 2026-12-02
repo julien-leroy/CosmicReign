@@ -48,33 +48,31 @@ Variables d'environnement du serveur :
 | `DB_PATH` | `data/cosmicreign.sqlite` | base SQLite (univers, joueurs, sauvegardes solo) |
 | `MAX_UNIVERSES` | `30` | nombre maximum d'univers sur le serveur |
 
-## Déployer sur un serveur Debian
+## Installer sur un serveur (Debian, Ubuntu…)
+
+Aucun service à créer : le serveur tourne simplement dans un terminal.
 
 ```bash
-# 1. Node 20
+# Node 20 (une seule fois)
 curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
 sudo apt install -y nodejs build-essential python3
 
-# 2. Code et dépendances
-sudo useradd --system --home /opt/cosmicreign cosmicreign
-sudo git clone https://github.com/julien-leroy/CosmicReign.git /opt/cosmicreign
-cd /opt/cosmicreign && sudo npm ci && sudo npm run build
-sudo chown -R cosmicreign: /opt/cosmicreign
-
-# 3. Service systemd
-sudo cp deploy/cosmicreign.service /etc/systemd/system/
-sudo systemctl enable --now cosmicreign
-journalctl -u cosmicreign -f
-
-# 4. (optionnel) nginx en frontal
-sudo cp deploy/nginx.conf /etc/nginx/sites-available/cosmicreign
-sudo ln -s /etc/nginx/sites-available/cosmicreign /etc/nginx/sites-enabled/
-sudo nginx -t && sudo systemctl reload nginx
+# Le jeu
+git clone https://github.com/julien-leroy/CosmicReign.git
+cd CosmicReign
+npm ci
+npm run serve        # compile puis lance le serveur sur http://<ip-du-serveur>:3000
 ```
 
-Mettre à jour : `git pull && npm ci && npm run build && sudo systemctl restart cosmicreign`.
+`Ctrl+C` arrête le serveur ; les univers sont sauvegardés dans `data/cosmicreign.sqlite` et reprennent au prochain lancement. Pour qu'il continue de tourner après la fermeture de la session SSH, lancez-le dans `tmux` ou `screen`.
+
+Changer de port : `PORT=8080 npm run serve`.
+
+Mettre à jour : `git pull && npm ci && npm run serve`.
 
 Sauvegarder la base à chaud : `sqlite3 data/cosmicreign.sqlite ".backup 'cosmicreign-$(date +%F).sqlite'"`.
+
+Un exemple de configuration nginx (facultatif, pour servir le jeu sur un nom de domaine) se trouve dans `deploy/nginx.conf`.
 
 ## Architecture
 
@@ -97,7 +95,7 @@ server/
   universes.js      univers partagés : simulation continue, instantanés, actions, classements
   db.js             SQLite (better-sqlite3)
 scripts/build-artifact.mjs   version autonome (CDN, sans serveur)
-deploy/             service systemd et configuration nginx
+deploy/nginx.conf   exemple de frontal nginx (facultatif)
 ```
 
 **Un seul moteur.** `state.js` et `sim.js` tournent à l'identique dans le navigateur (solo) et sur le serveur (univers partagés). Le serveur fait autorité : il simule chaque univers une fois par seconde et le sauvegarde toutes les minutes. Le client envoie ses actions (`POST /api/u/:id/act`) ; il les applique aussi localement pour un retour immédiat. Il reçoit un instantané de l'univers toutes les 3 secondes, dans lequel son empire est renommé `me`, et prédit l'écoulement du temps entre deux instantanés.

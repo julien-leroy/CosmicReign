@@ -9,6 +9,7 @@
     "dev": "concurrently -k -n server,client \"node --watch server/index.js\" \"vite client\"",
     "build": "vite build client",
     "start": "node server/index.js",
+    "serve": "vite build client && node server/index.js",
     "build:artifact": "node scripts/build-artifact.mjs"
   },
   "dependencies": {

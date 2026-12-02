@@ -3,7 +3,7 @@
 // pour que la colonie reste face à la caméra. On fait pivoter la vue à la souris.
 import {PT, STARS, SK} from './data.js';
 import {st, F, P, SY, bus, clamp, depSites} from './state.js';
-import {gen, cityPlan, siteOf, uvOf, offset, tangent, decoSites, planetLook, fib, settlementView, settlementPlan} from './terrain.js';
+import {gen, cityPlan, siteOf, uvOf, offset, tangent, decoSites, planetLook, fib, settlementView, settlementPlan, speciesOf} from './terrain.js';
 import {paint} from './paint.js';
 import {planetGeometry, reliefFn} from './lowpoly.js';
 import {maxShield} from './sim.js';
@@ -247,40 +247,37 @@ function model(k, accent, L = 1) {
 // items : [{d, s, r, m?}] — m choisit le modèle (sinon réparti en rotation)
 function yawAlong(o, t) { const X = new THREE.Vector3(1, 0, 0).applyQuaternion(o.quaternion), Z = new THREE.Vector3(0, 0, 1).applyQuaternion(o.quaternion), tv = V3(t); return Math.atan2(-tv.dot(Z), tv.dot(X)); }
 // rues et routes : rubans plats posés sur le relief (un seul maillage, un seul appel de dessin)
-// place centrale : d'abord un feu de camp, puis une place pavée dont le monument grandit avec le Centre administratif
+// place centrale : le feu de camp des fondateurs reste toujours ; chaque palier du Centre administratif
+// ajoute une nouvelle place, plus grande, sur un emplacement réservé par la graine (settlementPlan().plazas)
 const unlit = o => { o.traverse(c => { if (c.isMesh) { const m = c.material; c.material = new THREE.MeshBasicMaterial({color: m.color, map: m.map || null, transparent: m.transparent, opacity: m.opacity}); } }); return o; };
 function buildPlaza(p, plan, group, accent) {
-  const C = DECOM.camp, site = plan.site, L = p.b.gov || 0, top = surfR(p, site); R.fire = null; R.plazaRing = null; R.fireGlow = null;
+  const C = DECOM.camp, site = plan.site, L = p.b.gov || 0; R.fire = null; R.plazaRing = null; R.fireGlow = null;
   const at = (o, lift = 0, d = site) => { placeAt(o, p, d, lift); group.add(o); return o; };
-  const flat = (geo, mat, lift) => { geo.rotateX(-Math.PI / 2); const m = new THREE.Mesh(geo, mat); return at(m, lift); };
+  const flat = (geo, mat, lift, d = site) => { geo.rotateX(-Math.PI / 2); return at(new THREE.Mesh(geo, mat), lift, d); };
   const L0 = R.look, dirt = L0 ? new THREE.Color(...L0.sand).lerp(new THREE.Color(...L0.rock), .45) : new THREE.Color('#9a8366');
-  const rad = L ? .26 + Math.min(L, 10) * .014 : .16;
-  flat(new THREE.CircleGeometry(rad, 48), new THREE.MeshLambertMaterial({color: L ? '#d3cbb9' : dirt, polygonOffset: true, polygonOffsetFactor: -3}), .014);
-  if (L) flat(new THREE.RingGeometry(rad, rad + .03, 48), new THREE.MeshLambertMaterial({color: '#9c937f', polygonOffset: true, polygonOffsetFactor: -3}), .015);
-  // lueur au sol, en aplat
-  R.fireGlow = flat(new THREE.CircleGeometry(L ? .12 : .1, 32), new THREE.MeshBasicMaterial({color: '#ff9a3c', transparent: true, opacity: .22, depthWrite: false, blending: THREE.AdditiveBlending}), .02);
-  const stone = new THREE.MeshLambertMaterial({color: '#e2dccd'});
-  let fireBase = 0;
-  // place publique modélisée : bois (niv. 1-3), fontaine et statues (4-6), place monumentale (7+)
-  const tier = !L ? 0 : L < 4 ? 1 : L < 7 ? 2 : 3, PM = C['plaza' + tier];
-  if (tier && PM) {
-    R.fireGlow.visible = false; at(PM.clone(true));
-    if (tier >= 2 && C.statue) for (const a of [0, Math.PI]) { const d = offset(site, Math.cos(a + .6) * rad * .78 / RP, Math.sin(a + .6) * rad * .78 / RP), st = C.statue.clone(true); placeAt(st, p, d, 0); const tv = V3(site).sub(V3(d)); st.rotateY(yawAlong(st, [tv.x, tv.y, tv.z]) + Math.PI / 2); group.add(st); }
-    if (tier === 3) { const ring = new THREE.Mesh(new THREE.TorusGeometry(.16, .01, 6, 48), new THREE.MeshBasicMaterial({color: accent})); const g = new THREE.Group(); ring.position.y = .5; ring.rotation.x = Math.PI / 2; g.add(ring); at(g); R.plazaRing = ring; }
-    const nl = tier === 3 ? 6 : tier === 2 ? 4 : 0;
-    for (let i = 0; i < nl; i++) { const a = i / nl * 6.283, d = offset(site, Math.cos(a) * rad * .95 / RP, Math.sin(a) * rad * .95 / RP), lg = new THREE.Group(), post = new THREE.CylinderGeometry(.006, .008, .12, 5); post.translate(0, .06, 0); lg.add(new THREE.Mesh(post, new THREE.MeshLambertMaterial({color: '#3a3f4c'}))); const lamp = new THREE.Mesh(new THREE.SphereGeometry(.014, 8, 6), new THREE.MeshBasicMaterial({color: '#ffe3a6'})); lamp.position.y = .125; lg.add(lamp); at(lg, 0, d); }
-    return;
-  }
-  if (L) { // socle, puis obélisque et anneau flottant aux niveaux supérieurs
-    const ph = .06 + Math.min(L, 10) * .008, ped = new THREE.CylinderGeometry(.07, .095, ph, 8); ped.translate(0, ph / 2, 0); at(new THREE.Mesh(ped, stone)); fireBase = ph;
-    if (L >= 4) { const oh = .22 + Math.min(L, 10) * .03, ob = new THREE.CylinderGeometry(.012, .038, oh, 4); ob.translate(0, ph + oh / 2, 0); at(new THREE.Mesh(ob, stone)); fireBase = ph + oh; }
-    if (L >= 7) { const ring = new THREE.Mesh(new THREE.TorusGeometry(.1, .008, 6, 40), new THREE.MeshBasicMaterial({color: accent})); const g = new THREE.Group(); ring.position.y = fireBase + .06; ring.rotation.x = Math.PI / 2; g.add(ring); at(g); R.plazaRing = ring; }
-    const nl = L >= 7 ? 6 : L >= 4 ? 4 : 0; // lampadaires
-    for (let i = 0; i < nl; i++) { const a = i / nl * 6.283, d = offset(site, Math.cos(a) * rad * .85 / RP, Math.sin(a) * rad * .85 / RP), lg = new THREE.Group(), post = new THREE.CylinderGeometry(.006, .008, .12, 5); post.translate(0, .06, 0); lg.add(new THREE.Mesh(post, new THREE.MeshLambertMaterial({color: '#3a3f4c'}))); const lamp = new THREE.Mesh(new THREE.SphereGeometry(.014, 8, 6), new THREE.MeshBasicMaterial({color: '#ffe3a6'})); lamp.position.y = .125; lg.add(lamp); at(lg, 0, d); }
-  }
-  // le feu : de camp au début, flamme éternelle sur le monument ensuite
-  if (C.fire && (!L || L < 4)) { const f = C.fire.clone(true); if (L) f.scale.multiplyScalar(.55); at(f, fireBase); }
-  if (C.flame) { const fl = unlit(C.flame.clone(true)), g = new THREE.Group(); if (L >= 4) fl.scale.multiplyScalar(.5); else if (L) fl.scale.multiplyScalar(.7); fl.position.y = fireBase + (L >= 4 ? 0 : .01); g.add(fl); at(g); R.fire = fl; fl.userData.s0 = fl.scale.clone(); }
+  const face = (o, d) => { const tv = V3(site).sub(V3(d)); o.rotateY(yawAlong(o, [tv.x, tv.y, tv.z]) + Math.PI / 2); }; // tourné vers le feu de camp
+  // le feu de camp
+  flat(new THREE.CircleGeometry(.16, 40), new THREE.MeshLambertMaterial({color: dirt, polygonOffset: true, polygonOffsetFactor: -3}), .014);
+  R.fireGlow = flat(new THREE.CircleGeometry(.1, 32), new THREE.MeshBasicMaterial({color: '#ff9a3c', transparent: true, opacity: .22, depthWrite: false, blending: THREE.AdditiveBlending}), .02);
+  if (C.fire) at(C.fire.clone(true));
+  if (C.flame) { const fl = unlit(C.flame.clone(true)), g = new THREE.Group(); fl.position.y = .01; g.add(fl); at(g); R.fire = fl; fl.userData.s0 = fl.scale.clone(); }
+  // les places successives
+  const stone = new THREE.MeshLambertMaterial({color: '#e2dccd'}), pave = new THREE.MeshLambertMaterial({color: '#d3cbb9', polygonOffset: true, polygonOffsetFactor: -3}), edgeM = new THREE.MeshLambertMaterial({color: '#9c937f', polygonOffset: true, polygonOffsetFactor: -3});
+  const lampAt = d => { const lg = new THREE.Group(), post = new THREE.CylinderGeometry(.006, .008, .12, 5); post.translate(0, .06, 0); lg.add(new THREE.Mesh(post, new THREE.MeshLambertMaterial({color: '#3a3f4c'}))); const lamp = new THREE.Mesh(new THREE.SphereGeometry(.014, 8, 6), new THREE.MeshBasicMaterial({color: '#ffe3a6'})); lamp.position.y = .125; lg.add(lamp); at(lg, 0, d); };
+  R.plazaDs = settlementPlan(p).plazas.map(x => x.d);
+  settlementPlan(p).plazas.forEach((pl, i) => {
+    if (L < pl.unlock) return; const tier = i + 1, d = pl.d, rad = pl.r * RP * .9, around = (a, k) => offset(d, Math.cos(a) * rad * k / RP, Math.sin(a) * rad * k / RP);
+    flat(new THREE.CircleGeometry(rad, 48), pave, .014, d); flat(new THREE.RingGeometry(rad, rad + .03, 48), edgeM, .015, d);
+    const PM = C['plaza' + tier];
+    if (PM) { const m = PM.clone(true); placeAt(m, p, d, 0); face(m, d); group.add(m); }
+    else { // monument procédural si le modèle manque
+      const ph = .06 + tier * .02, ped = new THREE.CylinderGeometry(.07, .095, ph, 8); ped.translate(0, ph / 2, 0); at(new THREE.Mesh(ped, stone), 0, d);
+      if (tier >= 2) { const oh = .25 + tier * .06, ob = new THREE.CylinderGeometry(.012, .038, oh, 4); ob.translate(0, ph + oh / 2, 0); at(new THREE.Mesh(ob, stone), 0, d); }
+    }
+    if (tier === 2 && C.statue) for (const a of [.6, .6 + Math.PI]) { const sd = around(a, .78), stt = C.statue.clone(true); placeAt(stt, p, sd, 0); const tv = V3(d).sub(V3(sd)); stt.rotateY(yawAlong(stt, [tv.x, tv.y, tv.z]) + Math.PI / 2); group.add(stt); }
+    if (tier === 3) { const ring = new THREE.Mesh(new THREE.TorusGeometry(.2, .012, 6, 48), new THREE.MeshBasicMaterial({color: accent})), g = new THREE.Group(); ring.position.y = .62; ring.rotation.x = Math.PI / 2; g.add(ring); at(g, 0, d); R.plazaRing = ring; }
+    const nl = [4, 6, 8][i]; for (let k = 0; k < nl; k++) lampAt(around(k / nl * 6.283 + .3, .97));
+  });
 }
 // champs cultivés en lisière des villages : leur nombre suit la population, les cultures suivent le biome
 const CROPS_OF = {forest: 'temperate', autumn: 'temperate', boreal: 'temperate', tropical: 'tropical', desert: 'desert', snow: 'snow', dead: 'alien', alien: 'alien'};
@@ -322,50 +319,109 @@ function buildRoads(p, SV, group) {
   if (!idx.length) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
   const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({color: col, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2})); group.add(m);
 }
-// habitants : de petits bâtons colorés qui vont et viennent, animés entièrement par le GPU (un appel de dessin)
-// silhouette d'habitant extraterrestre (≈ 130 triangles) : jambes, corps en goutte, tête ronde, grand œil, antennes
-let ALIEN = null;
-function alienGeo() {
-  if (ALIEN) return ALIEN; const parts = [];
-  const add = (g, part, x, y, z, sx = 1, sy = 1, sz = 1) => { g = g.index ? g.toNonIndexed() : g; g.scale(sx, sy, sz); g.translate(x, y, z); g.deleteAttribute('uv'); g.setAttribute('part', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count).fill(part), 1)); parts.push(g); };
-  add(new THREE.BoxGeometry(.008, .032, .008), 1, -.007, .016, 0); add(new THREE.BoxGeometry(.008, .032, .008), 2, .007, .016, 0);
-  add(new THREE.OctahedronGeometry(.017, 0), 0, 0, .047, 0, 1, 1.35, .85);
-  add(new THREE.IcosahedronGeometry(.017, 0), 3, 0, .079, 0);
-  add(new THREE.BoxGeometry(.012, .007, .004), 5, 0, .081, .015);
-  add(new THREE.BoxGeometry(.003, .018, .003), 4, -.007, .1, 0); add(new THREE.BoxGeometry(.003, .018, .003), 4, .007, .1, 0);
-  const n = parts.reduce((a, g) => a + g.attributes.position.count, 0), pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), part = new Float32Array(n); let o = 0;
-  for (const g of parts) { g.computeVertexNormals(); pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); part.set(g.attributes.part.array, o); o += g.attributes.position.count; }
-  ALIEN = new THREE.BufferGeometry(); ALIEN.setAttribute('position', new THREE.BufferAttribute(pos, 3)); ALIEN.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); ALIEN.setAttribute('part', new THREE.BufferAttribute(part, 1));
-  return ALIEN;
+// habitants : une espèce par planète (speciesOf), quelques dizaines de triangles, animée entièrement par le GPU (un appel de dessin)
+// parties : 0 corps, 1/2 jambes (deux phases), 3 tête, 4 antennes, 5 yeux, 6/7 bras, 8 lueur, 9 queue, 10 cornes, 11 orbe
+const SPECIES = new Map();
+function speciesGeo(S) {
+  if (SPECIES.has(S.key)) return SPECIES.get(S.key);
+  const parts = [], sc = S.size;
+  const add = (g, part, {t = [0, 0, 0], s = [1, 1, 1], r = [0, 0, 0]} = {}) => {
+    g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv'); g.deleteAttribute('normal');
+    g.scale(...s); g.rotateX(r[0]); g.rotateY(r[1]); g.rotateZ(r[2]); g.translate(...t); g.scale(sc, sc, sc);
+    g.setAttribute('part', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count).fill(part), 1)); parts.push(g);
+  };
+  const prism = (r0, r1, h) => { const g = new THREE.CylinderGeometry(r1, r0, h, 3, 1, true); g.translate(0, h / 2, 0); return g; }; // base en y=0
+  const hover = S.gait === 'hover', slug = S.gait === 'slug';
+  const hip = hover ? .02 : S.legLen, w = .026 * S.bodyW;
+  // corps
+  const big = S.head === 'none' ? 1.45 : 1; // sans tête, le corps porte les yeux : il est plus massif
+  const hh = (S.flat ? .011 + S.bodyH * .15 : S.bodyH * (S.body === 'tall' ? .65 : .5)) * big, hd = (S.flat ? S.bodyH * .85 : w * .4) * big, hw = w / 2 * big;
+  const cy = (slug ? hh * .8 : hip + hh);
+  const BODY = {drop: () => new THREE.OctahedronGeometry(1, 0), orb: () => new THREE.IcosahedronGeometry(1, 0), box: () => new THREE.BoxGeometry(2, 2, 2),
+    cone: () => new THREE.CylinderGeometry(.5, 1, 2, 5, 1), tall: () => new THREE.CylinderGeometry(.8, .8, 2, 5, 1)};
+  add(BODY[S.body](), 0, {t: [0, cy, 0], s: [hw, hh, hd]});
+  const top = cy + hh;
+  // tête
+  let hr = .016 * (S.head === 'big' ? 1.45 : S.head === 'stalk' ? .75 : 1), hc;
+  if (S.head === 'none') { hc = [0, cy + hh * .35, 0]; hr = Math.max(hd, hw) * .95; }
+  else {
+    hc = S.flat ? [0, cy + hh * .9, hd + hr * .55] : [0, top + hr * .75, 0];
+    if (S.head === 'stalk') { const nl = .022; add(prism(.0025, .002, nl), 0, {t: S.flat ? [0, cy + hh * .5, hd * .8] : [0, top - .002, 0], r: [S.flat ? .6 : 0, 0, 0]}); hc = S.flat ? [0, cy + hh * .5 + nl * .85, hd * .8 + nl * .55] : [0, top + nl + hr * .5, 0]; }
+    const HEAD = {round: () => new THREE.IcosahedronGeometry(hr, 0), big: () => new THREE.IcosahedronGeometry(hr, 0), flat: () => new THREE.BoxGeometry(hr * 2.4, hr * 1.1, hr * 1.8),
+      cone: () => new THREE.ConeGeometry(hr, hr * 2.4, 4), stalk: () => new THREE.OctahedronGeometry(hr, 0)};
+    add(HEAD[S.head](), 3, {t: hc});
+  }
+  const front = S.head === 'none' ? hd * .98 + .001 : S.head === 'flat' ? hr * .92 : S.head === 'cone' ? hr * .62 : hr * .9;
+  const ey = hc[1] + (S.head === 'cone' ? -hr * .5 : S.head === 'none' ? 0 : hr * .1), ez = hc[2] + front, er = Math.min(hr, .016);
+  // yeux : de simples facettes sombres
+  const eye = (x, y, sz) => add(new THREE.PlaneGeometry(sz, sz * .75), 5, {t: [x, y, ez]});
+  if (S.eyes === 1) eye(0, ey, er * .95); else if (S.eyes === 2) { eye(-er * .4, ey, er * .52); eye(er * .4, ey, er * .52); } else { eye(-er * .48, ey - er * .1, er * .42); eye(er * .48, ey - er * .1, er * .42); eye(0, ey + er * .3, er * .42); }
+  // jambes / tentacules
+  const lx = hw * .6, leg = (x, z, part, splay = 0) => add(prism(.0034, .0026, S.legLen), part, {t: [x, 0, z], r: [0, 0, splay]});
+  if (S.legs === 2) { leg(-lx, 0, 1); leg(lx, 0, 2); }
+  else if (S.legs === 3) { leg(-lx, hd * .3, 1); leg(lx, hd * .3, 2); leg(0, -hd * .5, 1, 0); }
+  else if (S.legs === 4) { const z = hd * .6; leg(-lx, z, 1); leg(lx, -z, 1); leg(lx, z, 2); leg(-lx, -z, 2); }
+  else if (S.legs === 6) { [[.6, 1], [0, 2], [-.6, 1]].forEach(([k, pa]) => { leg(-hw * .9, hd * k, pa, -.3); leg(hw * .9, hd * k, 3 - pa, .3); }); }
+  else if (hover) for (let i = 0; i < 3; i++) { const a = i * 2.094; add(new THREE.ConeGeometry(.0042, .018, 3), 1 + i % 2, {t: [Math.cos(a) * hw * .4, hip - .009, Math.sin(a) * hd * .4], r: [Math.PI, 0, 0]}); }
+  // bras
+  const sh = top - hh * .3, armL = Math.min(Math.max(.014, hh * 1.2), sh * .75);
+  for (let k = 0; k < S.arms / 2; k++) for (const sg of [-1, 1]) add(prism(.0028, .0022, armL), sg < 0 ? 6 : 7, {t: [sg * (hw + .002), sh - k * .009, 0], r: [Math.PI, 0, sg * -.28]});
+  // appendices
+  const htop = hc[1] + hr * .8;
+  for (const e of S.extras) {
+    if (e === 'antennae') for (const sg of [-1, 1]) { const ax = sg * hr * .45, L = .02, tl = sg * .3; add(prism(.0016, .0012, L), 4, {t: [ax, htop - .002, hc[2]], r: [0, 0, -tl]}); add(new THREE.OctahedronGeometry(.0035, 0), 8, {t: [ax - Math.sin(tl) * L, htop + Math.cos(tl) * L, hc[2]]}); }
+    if (e === 'horns') for (const sg of [-1, 1]) add(new THREE.ConeGeometry(.0042, .017, 4), 10, {t: [sg * hr * .65, htop + .004, hc[2]], r: [0, 0, -sg * .55]});
+    if (e === 'crest') for (let i = 0; i < 3; i++) { const z = S.flat ? hd * (.45 - i * .45) : hc[2] - hr * (i * .45 - .2), y = S.flat ? top + .002 : htop - i * hr * .25; add(new THREE.TetrahedronGeometry(.0065, 0), 8, {t: [0, y, z], s: [.5, 1.3, 1]}); }
+    if (e === 'ears') for (const sg of [-1, 1]) add(new THREE.TetrahedronGeometry(.01, 0), 3, {t: [sg * (hr + .004), hc[1] + hr * .3, hc[2]], s: [1, 1.4, .3], r: [0, 0, sg * -.5]});
+    if (e === 'tail') add(new THREE.ConeGeometry(.0048, .032, 4), 9, {t: [0, cy + hh * (S.flat ? .3 : -.3), -hd - .014], r: [-Math.PI / 2 - .35, 0, 0]});
+    if (e === 'orb') add(new THREE.OctahedronGeometry(.0048, 0), 11, {t: [0, htop + .02, hc[2]]});
+  }
+  const n = parts.reduce((a, g) => a + g.attributes.position.count, 0), pos = new Float32Array(n * 3), part = new Float32Array(n); let o = 0;
+  for (const g of parts) { pos.set(g.attributes.position.array, o * 3); part.set(g.attributes.part.array, o); o += g.attributes.position.count; }
+  const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.BufferAttribute(pos, 3)); G.setAttribute('part', new THREE.BufferAttribute(part, 1)); G.computeVertexNormals();
+  const out = {geo: G, piv: new THREE.Vector4(hip * sc, sh * sc, (htop - .002) * sc, -hd * sc), tris: n / 3};
+  SPECIES.set(S.key, out); return out;
 }
+const GAIT = {walk: 0, hop: 1, hover: 2, scuttle: 3, slug: 4}, GAIT_SPEED = {walk: 1, hop: 1.1, hover: .8, scuttle: 1.25, slug: .45};
 function buildPeople(p, SV, plan, group) {
+  R.peopleMesh = null;
   const ring = Array.from({length: 8}, (_, i) => offset(plan.site, Math.cos(i * .785) * .045, Math.sin(i * .785) * .045)); // autour du feu / de la place
   const pts = SV.houses.map(h => h.d).concat(Object.keys(plan.slots).filter(k => p.b[k]).map(k => plan.slots[k].d), ring); if (pts.length < 2) return;
-  const r = rng(p.seed + 99), N = Math.min(600, Math.round(8 + p.pop * 14)), base = new THREE.Color(F(p.owner).color), hsl = {}; base.getHSL(hsl);
-  const body = alienGeo();
-  const geo = new THREE.InstancedBufferGeometry(); for (const k of ['position', 'normal', 'part']) geo.setAttribute(k, body.attributes[k]); geo.instanceCount = N;
-  const A = new Float32Array(N * 3), B = new Float32Array(N * 3), PP = new Float32Array(N * 4), C = new Float32Array(N * 3);
+  const S = speciesOf(window.__CR_SP ? {seed: window.__CR_SP} : p), SG = speciesGeo(S), r = rng(p.seed + 99), N = Math.min(500, Math.round(8 + p.pop * 12)), base = new THREE.Color(F(p.owner).color), hsl = {}; base.getHSL(hsl);
+  const geo = new THREE.InstancedBufferGeometry(); for (const k of ['position', 'normal', 'part']) geo.setAttribute(k, SG.geo.attributes[k]); geo.instanceCount = N;
+  const A = new Float32Array(N * 3), B = new Float32Array(N * 3), PP = new Float32Array(N * 4), C = new Float32Array(N * 3), spd = GAIT_SPEED[S.gait];
   for (let i = 0; i < N; i++) {
     const a = pts[Math.floor(r() * pts.length)]; let b = a, best = 9;
     for (let k = 0; k < 6; k++) { const q = pts[Math.floor(r() * pts.length)], ang = V3(a).angleTo(V3(q)); if (q !== a && ang < .09 && ang < best + r() * .03) { b = q; best = ang; } }
     if (b === a) b = offset(a, (r() - .5) * .04, (r() - .5) * .04);
-    const ja = offset(a, (r() - .5) * .012, (r() - .5) * .012), jb = offset(b, (r() - .5) * .012, (r() - .5) * .012), va = V3(ja).multiplyScalar(surfR(p, ja)), vb = V3(jb).multiplyScalar(surfR(p, jb)), c = new THREE.Color().setHSL(hsl.h + (r() - .5) * .07, clamp(hsl.s + (r() - .5) * .2, .2, 1), clamp(hsl.l + (r() - .5) * .28, .25, .8));
-    A.set([va.x, va.y, va.z], i * 3); B.set([vb.x, vb.y, vb.z], i * 3); PP.set([r(), (.02 + r() * .03) / Math.max(.02, best === 9 ? .03 : best) * .03, 3.2 + r() * 4.5, 0], i * 4); C.set([c.r, c.g, c.b], i * 3);
+    const ja = offset(a, (r() - .5) * .012, (r() - .5) * .012), jb = offset(b, (r() - .5) * .012, (r() - .5) * .012), va = V3(ja).multiplyScalar(surfR(p, ja)), vb = V3(jb).multiplyScalar(surfR(p, jb));
+    // nuances autour de la couleur de la civilisation (la teinte de l'espèce décale légèrement l'ensemble)
+    const c = new THREE.Color().setHSL(hsl.h + S.hue + (r() - .5) * .08, clamp(hsl.s + (r() - .5) * .25, .2, 1), clamp(hsl.l + (r() - .5) * .32, .22, .82));
+    A.set([va.x, va.y, va.z], i * 3); B.set([vb.x, vb.y, vb.z], i * 3); PP.set([r(), (.02 + r() * .03) / Math.max(.02, best === 9 ? .03 : best) * .03 * spd, 3.2 + r() * 4.5, .82 + r() * .36], i * 4); C.set([c.r, c.g, c.b], i * 3);
   }
   geo.setAttribute('aA', new THREE.InstancedBufferAttribute(A, 3)); geo.setAttribute('aB', new THREE.InstancedBufferAttribute(B, 3)); geo.setAttribute('aP', new THREE.InstancedBufferAttribute(PP, 4)); geo.setAttribute('aCol', new THREE.InstancedBufferAttribute(C, 3));
-  const mat = R.peopleMat || (R.peopleMat = new THREE.ShaderMaterial({uniforms: {time: {value: 0}, birth: {value: -1}, sunDir: {value: new THREE.Vector3(1, 0, 0)}},
-    vertexShader: `attribute vec3 aA; attribute vec3 aB; attribute vec4 aP; attribute vec3 aCol; attribute float part; uniform float time; uniform float birth; uniform vec3 sunDir; varying vec3 vC; varying float vL;
+  const mat = R.peopleMat || (R.peopleMat = new THREE.ShaderMaterial({side: THREE.DoubleSide, uniforms: {time: {value: 0}, birth: {value: -1}, gait: {value: 0}, piv: {value: new THREE.Vector4()}, sunDir: {value: new THREE.Vector3(1, 0, 0)}},
+    vertexShader: `attribute vec3 aA; attribute vec3 aB; attribute vec4 aP; attribute vec3 aCol; attribute float part; uniform float time; uniform float birth; uniform float gait; uniform vec4 piv; uniform vec3 sunDir; varying vec3 vC; varying float vL;
+      vec2 rot(vec2 v, float a){ float c=cos(a), s=sin(a); return vec2(v.x*c-v.y*s, v.x*s+v.y*c); }
       void main(){ float u=fract(time*aP.y+aP.x); float t=u<.5?u*2.0:2.0-u*2.0; t=clamp(t*1.25-.12,0.0,1.0); float mv=step(.01,t)*step(t,.99);
         vec3 pos=mix(aA,aB,t); vec3 up=normalize(pos); vec3 fw=(aB-aA)*(u<.5?1.0:-1.0); fw=fw-up*dot(fw,up); fw=length(fw)>1e-6?normalize(fw):vec3(1,0,0); vec3 rt=normalize(cross(up,fw));
-        float sp=birth<0.0?1.0:smoothstep(aP.z,aP.z+.5,time-birth); float ph=time*13.0+aP.x*40.0; float bob=abs(sin(ph))*.005*mv;
-        vec3 q=position; vec3 n=normal;
-        if(part>.5&&part<2.5){ float a=sin(ph)*.75*mv*(part<1.5?1.0:-1.0); float y=q.y-.03; q.y=.03+y*cos(a)-q.z*sin(a); q.z=y*sin(a)+q.z*cos(a); }
-        if(part>3.5&&part<4.5){ q.x+=sin(time*3.0+aP.x*20.0)*.002*(q.y-.088)*40.0; }
-        vec3 w=pos+up*bob+(rt*q.x+up*q.y+fw*q.z)*sp; vec3 nw=normalize(rt*n.x+up*n.y+fw*n.z);
-        vec3 c=aCol; if(part>2.5&&part<3.5) c=mix(c,vec3(1.0),.22); else if(part>.5&&part<2.5) c*=.62; else if(part>3.5&&part<4.5) c=mix(c,vec3(1.0),.5); else if(part>4.5) c=vec3(.06,.07,.1);
-        vC=c; vL=clamp(dot(nw,sunDir)*.55+dot(up,sunDir)*.45+.4,.25,1.15); gl_Position=projectionMatrix*viewMatrix*vec4(w,1.0); }`,
+        float sp=(birth<0.0?1.0:smoothstep(aP.z,aP.z+.5,time-birth))*aP.w; int g=int(gait+.5); int ip=int(part+.5);
+        float ph=time*(g==3?22.0:13.0)+aP.x*40.0; float sw=abs(sin(ph)); float bob=0.0; vec3 q=position;
+        if(g==0) bob=sw*.005*mv; else if(g==1){ float h=abs(sin(ph*.5)); bob=h*.022*mv; q.y*=1.0-.14*(1.0-h)*mv; } else if(g==2) bob=.003+sin(time*2.0+aP.x*11.0)*.003; else if(g==3) bob=sw*.0015*mv;
+        else { float k=sin(ph*.5)*mv; q.z*=1.0+.14*k; q.y*=1.0-.09*k; }
+        if(ip==1||ip==2){ float sg=ip==1?1.0:-1.0; float a=g==0?sin(ph)*.75*mv*sg:g==3?sin(ph)*.5*mv*sg:g==2?sin(time*2.4+aP.x*9.0+sg)*.35:0.0; vec2 yz=rot(vec2(q.y-piv.x,q.z),a); q.y=yz.x+piv.x; q.z=yz.y; }
+        if(ip==6||ip==7){ float sg=ip==6?1.0:-1.0; float a=(g==0||g==3)?-sin(ph)*.55*mv*sg:sin(time*1.7+aP.x*5.0+sg)*.2; vec2 yz=rot(vec2(q.y-piv.y,q.z),a); q.y=yz.x+piv.y; q.z=yz.y; }
+        if(ip==4) q.x+=sin(time*3.0+aP.x*20.0)*.08*(q.y-piv.z);
+        if(ip==9) q.x+=sin(time*4.0+aP.x*13.0)*.45*(piv.w-q.z);
+        if(ip==11) q.y+=sin(time*2.5+aP.x*7.0)*.004;
+        vec3 w=pos+up*bob*aP.w+(rt*q.x+up*q.y+fw*q.z)*sp; vec3 nw=normalize(rt*normal.x+up*normal.y+fw*normal.z);
+        vec3 c=aCol; float lit=1.0;
+        if(ip==3) c=mix(c,vec3(1.0),.22); else if(ip==1||ip==2) c*=.62; else if(ip==6||ip==7) c*=.8; else if(ip==4) c=mix(c,vec3(1.0),.4); else if(ip==5) c=vec3(.06,.07,.1);
+        else if(ip==8||ip==11){ c=mix(c,vec3(1.0),.65); lit=0.0; } else if(ip==9) c*=.85; else if(ip==10) c=mix(c,vec3(1.0,.95,.85),.55);
+        vC=c; vL=mix(1.15,clamp(abs(dot(nw,sunDir))*.5+dot(up,sunDir)*.45+.4,.25,1.15),lit); gl_Position=projectionMatrix*viewMatrix*vec4(w,1.0); }`,
     fragmentShader: 'varying vec3 vC; varying float vL; void main(){ gl_FragColor=vec4(vC*vL,1.0); }'}));
-  const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; group.add(m);
+  mat.uniforms.gait.value = GAIT[S.gait]; mat.uniforms.piv.value.copy(SG.piv);
+  const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; group.add(m); R.peopleMesh = m;
 }
 function instScatter(group, p, models, items, sink) {
   const by = models.map(() => []), dummy = new THREE.Object3D();
@@ -472,7 +528,7 @@ export function initPlanet(canvas) {
         if(gas>.5){ c=mix(g1,g2,edge(va,.5)); c=mix(c,peak,edge(rid,.82)*.6); c=mix(c,rock,edge(va,.9)*.5); land=1.0; }
         else {
           c=mix(g1,g2,edge(va,.52));
-          c=mix(sand,c,hasSea>.5?edge(alt,.035):1.0);
+          c=mix(sand,c,hasSea>.5?edge(alt+(va-.5)*.05,.115):1.0); // plages larges, au contour irrégulier
           c=mix(c,rock,edge(alt+rid,.34));
           c=mix(c,peak,edge(alt+rid*.5,.66));
           float lat=abs(asin(clamp(vDir.y,-1.0,1.0))); c=mix(c,peak,edge(lat+va*.12,1.33)*caps);
@@ -640,6 +696,10 @@ function buildColony(p) {
     if (PV.emerge) { // fondation : les premières maisons sortent de terre une à une
       items.forEach((f, i) => { const src = HM.small[f.m % HM.small.length], o = src.clone(true); placeAt(o, p, f.d, -.01); o.rotateY(yawAlong(o, f.t) + f.r); o.userData.s = f.s; o.userData.at = 1.2 + i * 1.1; o.scale.setScalar(.001); colony.add(o); R.appear.push(o); });
     } else {
+      // maisons nouvelles depuis la dernière visite de cette vue : elles poussent une à une sous les yeux du joueur
+      const prev = R.hseen && R.hseen.pid === p.id ? Math.min(R.hseen.n, n) : n, es = (performance.now() - PV.t0) / 1000;
+      items.slice(prev).forEach((f, j) => { const src = HM.small[f.m % HM.small.length], o = src.clone(true); placeAt(o, p, f.d, -.01); o.rotateY(yawAlong(o, f.t) + f.r); o.userData.s = f.s; o.userData.at = es + .3 + j * Math.min(.9, 15 / (n - prev)); o.scale.setScalar(.001); colony.add(o); R.appear.push(o); });
+      items.length = prev;
       const big = [], small = [], extra = [];
       items.forEach((f, i) => (f.x < .04 && HM.extra.length && i > 6 ? extra : n > 20 && i < n * .3 && HM.big.length && f.x < .75 ? big : small).push(f));
       if (big.length) instScatter(colony, p, HM.big, big, -.01); instScatter(colony, p, HM.small, small, -.01); if (extra.length) instScatter(colony, p, HM.extra, extra, -.01);
@@ -649,6 +709,7 @@ function buildColony(p) {
     items.forEach((f, i) => { placeAt(dummy, p, f.d); dummy.rotateY(yawAlong(dummy, f.t)); dummy.translateY(.05); dummy.updateMatrix(); inst.setMatrixAt(i, dummy.matrix); });
     colony.add(inst);
   }
+  R.hseen = {pid: p.id, n};
   // fosses de mine (épuisement), autour de la mine
   const mc = plan.slots.mine || plan.slots.gov, pits = mc ? Math.floor((1 - p.rsv.M / p.res0.M) * 12) : 0;
   for (let i = 0; i < pits; i++) { const d = new THREE.Mesh(new THREE.CircleGeometry(.18 + r() * .3, 18), mats().pit); d.rotation.x = -Math.PI / 2; const g = new THREE.Group(); g.add(d); const a = r() * 6.283, rr = .06 + r() * .1; placeAt(g, p, offset(mc.d, Math.cos(a) * rr, Math.sin(a) * rr), .02); colony.add(g); }
@@ -801,6 +862,7 @@ export function renderPlanet(dt) {
   // apparition des bâtiments
   for (const b of R.blds) { const a = PV.emerge ? clamp(em * 3.2 - b.userData.idx * .4, 0, 1) : 1; b.visible = a > 0; const s0 = BS * (1 + Math.min(p.b[b.userData.k] || 1, 20) * .03); b.scale.set(s0, s0 * Math.max(.02, a), s0); }
   { const now = performance.now() / 1000, es = (performance.now() - PV.t0) / 1000;
+    if (R.peopleMesh) R.peopleMesh.visible = R.cam.position.length() < RP + 13; // invisibles de loin : on ne les dessine pas
     if (R.peopleMat) { R.peopleMat.uniforms.time.value = now; R.peopleMat.uniforms.birth.value = PV.emerge ? PV.t0 / 1000 : -1; R.peopleMat.uniforms.sunDir.value.copy(sunDir); }
     for (const o of R.appear || []) { const k = clamp((es - o.userData.at) / .6, 0, 1), b = k < 1 ? Math.sin(k * Math.PI * .5) * (1 + Math.sin(k * Math.PI) * .25) : 1; o.scale.setScalar(Math.max(.001, b * o.userData.s)); if (k > 0 && !o.userData.puff) { o.userData.puff = 1; floatPuff(o.position); } } }
   if (R.fire) { const f = R.fire, s0 = f.userData.s0, k = 1 + Math.sin(t * 11) * .07 + Math.sin(t * 17.3) * .05; f.scale.set(s0.x * (2 - k), s0.y * k, s0.z * (2 - k)); f.rotation.y = t * .6; }

@@ -199,15 +199,15 @@
       },
       "plaza1": {
         "file": "place/town-center.glb",
-        "size": 0.55
+        "size": 0.75
       },
       "plaza2": {
         "file": "place/fontaine.glb",
-        "size": 0.5
+        "size": 0.7
       },
       "plaza3": {
         "file": "place/town-center-2.glb",
-        "size": 0.7
+        "size": 1.0
       },
       "statue": {
         "file": "place/statue.glb",

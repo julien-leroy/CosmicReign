@@ -69,6 +69,13 @@ export function popMax(p) {
   const f = p.owner ? F(p.owner) : null; const bio = f ? f.tech.bio : 0;
   return ((1.5 + p.size) * habOf(p) + 1.5 * (p.b.hab || 0) + (p.proj.arc ? 3 : 0)) * (1 + .1 * bio) * (1 + (f ? art(f, 'pop') : 0));
 }
+// vivres : ce que la planète nourrit (en M d'habitants). La biosphère sauvage en fournit l'essentiel tant qu'elle est saine ;
+// les Habitations (jardins hydroponiques) et la Station écologique en ajoutent.
+export function foodOf(p) {
+  const f = p.owner ? F(p.owner) : null, bio = f ? f.tech.bio : 0, v = clamp((p.vit ?? 100) / 100, 0, 1);
+  const wild = (1 + p.size * .9) * habOf(p) * (.15 + .85 * v);
+  return (wild + 1.1 * (p.b.hab || 0) + 1.6 * (p.b.eco || 0)) * (1 + .1 * bio) * (p.proj.bios ? 1.2 : 1) * (p.proj.arc ? 1.15 : 1);
+}
 export function workers(p) { let w = 0; for (const k in p.b) w += (BLD[k].wk || 0) * p.b[k]; return w; }
 // ---------- écologie et gisements ----------
 export function ecoCap(p) { return ((3 + p.size * 2.2) * habOf(p) + 3 * (p.b.eco || 0)) * (p.proj.bios ? 1.3 : 1); }
@@ -89,7 +96,7 @@ export const STAM_MS = 1500; // un coup de pioche récupéré toutes les 1,5 s
 
 export function planetRates(p) {
   const f = F(p.owner), Lv = k => p.b[k] || 0, ty = PT[p.type], star = STARS[SY(p.sys).star];
-  const wk = workers(p), eff = wk > 0 ? clamp(p.pop / wk, 0, 1) : 1;
+  const wk = workers(p), eff = (wk > 0 ? clamp(p.pop / wk, 0, 1) : 1) * (p.strike ? .5 : 1); // grève : la moitié des ouvriers débrayent
   const g = L => L * Math.pow(1.1, L), vp = vitProd(p);
   const mineM = 60 * g(Lv('mine')) * ty.rich.M * eff * (p.proj.deep ? 1.25 : 1) * depF(p, 'M');
   const rafC = 25 * g(Lv('raf')) * ty.rich.C * eff * (p.proj.lens ? 1.25 : 1) * depF(p, 'C');
@@ -215,7 +222,7 @@ export function startEmpire(f, pid) {
   const p = P(pid), G = st.G;
   if (f.ai) { p.type = 'jar'; p.size = 4; p.res0 = {M: 360000, C: 86400}; p.rsv = {...p.res0}; }
   setOwner(p, f.id); f.capital = pid; f.joined = true;
-  p.pop = 1.5; p.born = G.t;
+  p.pop = f.ai ? 1.5 : .6; p.born = G.t; // un joueur part de quelques familles
   // les IA démarrent avec quelques bâtiments ; un joueur humain part d'un simple village : à lui de tout bâtir
   p.b = f.ai ? {hab: 1, mine: 1, cen: 1} : {};
   for (const o of majors()) if (o !== f) {

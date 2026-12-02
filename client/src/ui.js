@@ -1,9 +1,9 @@
-import {planetLook, FEATS} from './terrain.js';
+import {planetLook, FEATS, speciesOf} from './terrain.js';
 // ===== Interface : barre du haut, panneaux, tiroirs, départ, tutoriel =====
 import {RES, RN, PT, STARS, BLD, BORDER, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, DOCS, SPEEDS, PCOLORS, GSIZES} from './data.js';
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates, popMax, workers, habOf, qSlots, bCost, bTime, bReq, projReq,
   techCap, techCost, techTime, shipCost, shipReq, canPay, range, colonyCap, bioOk, esc, fmt, dur, d3, clamp, bus, log, save, wipeSave,
-  generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites} from './state.js';
+  generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites, foodOf} from './state.js';
 import {startBuild, cancelBuild, startProj, startResearch, queueShips, launch, travelTime, inRange, maxShield, zonePower, defPower, zoneMult,
   rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, capCost, CAP_CD, dispatch, OFFER, score, fleetCargo, fleetStam, fleetStamMax} from './sim.js';
 import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt, saveCam, restoreCam} from './galaxy.js';
@@ -132,6 +132,7 @@ function renderPlanetPanel() {
   el.hidden = false;
   const p = P(PV.pid), me = F('me'), mine = p.owner === 'me', ty = PT[p.type];
   let h = `<div class="ph"><div><h2>${esc(p.name)}</h2><div class="sub"><span class="chip" style="--c:${ty.col[1]}">${ty.n}</span><span>Taille ${p.size}/5</span><span>Habitabilité ${Math.round(habOf(p) * 100)} %</span>${p.owner ? fspan(p.owner) + (F(p.owner).capital === p.id ? ' · capitale' : '') : '<span class="mut">Libre</span>'}</div></div></div>`;
+  if (p.owner && p.type !== 'gaz') h += `<div class="row" data-tip="species"><span>Habitants</span><span>${esc(speciesOf(p).name)}</span></div>`;
   { const fe = planetLook(p).feats; if (fe.length) h += `<div class="feats">${fe.map(k => `<span class="chip feat" title="${esc(FEATS[k].d)}">✦ ${FEATS[k].n}</span>`).join('')}</div>`; }
   if (!mine) {
     const intel = me.intel[p.id];
@@ -150,13 +151,14 @@ function renderPlanetPanel() {
     setHTML(el, h); return;
   }
   const {r, wk, eff} = planetRates(p), pm = popMax(p);
-  const vc = p.vit > 60 ? '#4fe39a' : p.vit > 30 ? '#ffb36a' : '#ff5a5f', sn = stamNow(p), sm = stamMax(p);
+  const vc = p.vit > 60 ? '#4fe39a' : p.vit > 30 ? '#ffb36a' : '#ff5a5f', sn = stamNow(p), sm = stamMax(p), food = foodOf(p), fed = food / Math.max(.05, p.pop), fc = fed >= 1.1 ? '#4fe39a' : fed >= 1 ? '#ffb36a' : '#ff5a5f';
   h += `<div class="stats">
     <div data-tip="ppop"><small>Population</small><b>${p.pop.toFixed(1)} / ${pm.toFixed(1)} M</b>${bar(p.pop / pm, '#ffe9a8')}</div>
     <div id="tg-workers" data-tip="work"><small>Main-d’œuvre</small><b class="${eff < .99 ? 'warnc' : ''}">${Math.round(eff * 100)} %</b> <span class="mut sm">${wk.toFixed(1)} M requis</span></div>
     <div data-tip="eco" id="tg-eco"><small>Écosystème</small><b style="color:${vc}">${Math.round(p.vit)} %</b>${bar(p.vit / 100, vc)}</div>
     <div data-tip="rsv"><small>Gisements restants</small><b><span class="r M">${Math.round(p.rsv.M / p.res0.M * 100)} %</span> <span class="r C">${p.res0.C ? Math.round(p.rsv.C / p.res0.C * 100) + ' %' : '—'}</span></b></div>
   </div>
+  <div class="row" data-tip="food"><span>Vivres</span><span><b style="color:${fc}">${food.toFixed(1)} M nourris</b> <span class="mut sm">pour ${p.pop.toFixed(1)} M</span>${p.strike ? ' <span class="chip" style="--c:#ff5a5f">Grève</span>' : ''}${fed < 1 ? ' <span class="chip" style="--c:#ff5a5f">Famine</span>' : ''}</span></div>
   <div class="row" data-tip="prod"><span>Production /h</span><span>${['M', 'E', 'C', 'S'].map(k => `<span class="r ${k}">${fmt(ph(r[k]))}</span>`).join(' ')}</span></div>
   <div class="row" data-tip="stam" id="tg-stam"><span>Extraction manuelle</span><span><b>${Math.floor(sn)}</b> / ${sm} coups</span></div>${bar(Math.floor(sn) / sm, '#ffd36a')}`;
   const ms = maxShield(p); if (ms) h += `<div class="row"><span>Bouclier</span><span>${fmt(p.shield)} / ${fmt(ms)}</span></div>`;
@@ -585,12 +587,14 @@ function tipHTML(key) {
   if (k === 'pop') return `<b>Population</b><p>Vos habitants travaillent dans les bâtiments et produisent un peu de métal, d’énergie et de science.</p><p class="mut">Elle grandit vers un maximum fixé par la taille et l’habitabilité de la planète, les Habitations, la Biologie et les Arcologies. Un écosystème abîmé freine la croissance, puis tue.</p>`;
   if (k === 'cap') return `<b>Colonies gérables : ${owned('me').length} / ${colonyCap(me)}</b><p>Au-delà, impossible de fonder une nouvelle colonie.</p><p class="mut">3 de base, +1 par niveau d’Administration (recherche), +1 par niveau de Centre administratif sur la capitale, + Sceau impérial.</p>`;
   if (k === 'prot') return `<b>Protection des nouveaux arrivants</b><p>Les autres empires ne peuvent pas vous attaquer pendant encore ${rt(36 * H - (g.t - me.joinT))}.</p><p class="mut">Elle s’arrête plus tôt si vous atteignez 6 planètes ou si vous déclarez une guerre.</p>`;
-  if (k === 'short') return `<b>Pénurie d’énergie</b><p>Votre stock d’énergie est vide et la production ne couvre pas l’entretien des flottes : les chantiers spatiaux sont à l’arrêt.</p><p class="mut">Améliorez vos centrales ou réduisez votre flotte.</p>`;
+  if (k === 'short') return `<b>Pénurie d’énergie</b><p>Votre stock d’énergie est vide et la production ne couvre pas l’entretien des flottes : les chantiers spatiaux sont à l’arrêt et les ouvriers se mettent en grève.</p><p class="mut">Améliorez vos centrales ou réduisez votre flotte.</p>`;
   if (k === 'rq') return me.rq ? `<b>Recherche : ${TECH[me.rq.k].n} ${me.rq.lvl}</b><p>${TECH[me.rq.k].d}</p><p class="mut">Fin dans ${rt(me.rq.t)}. Une seule recherche à la fois.</p>` : '';
   if (k === 'speed') return `<b>Vitesse de l’univers : ×${g.speed}</b><p>Tout (production, constructions, trajets) va ${g.speed} fois plus vite qu’un univers persistant classique. Les valeurs affichées sont en temps réel.</p>`;
   if (!P0) return '';
   const p = P0;
-  if (k === 'ppop') return `<b>Population de ${esc(p.name)}</b><p>${p.pop.toFixed(2)} M sur ${popMax(p).toFixed(1)} M possibles.</p><p class="mut">+1,5 M par niveau d’Habitations. La croissance ralenti sous 50 % d’écosystème ; sous 30 %, la population meurt.</p>`;
+  if (k === 'ppop') return `<b>Population de ${esc(p.name)}</b><p>${p.pop.toFixed(2)} M sur ${popMax(p).toFixed(1)} M possibles.</p><p class="mut">La population croît doucement tant que la planète est saine, nourrie et alimentée en énergie. +1,5 M possibles par niveau d’Habitations. La croissance ralentit sous 50 % d’écosystème ; sous 30 %, la population dépérit.</p>`;
+  if (k === 'food') return `<b>Vivres de ${esc(p.name)}</b><p>${foodOf(p).toFixed(1)} M d’habitants nourris pour ${p.pop.toFixed(2)} M.</p><p class="mut">La biosphère sauvage fournit l’essentiel tant qu’elle est saine. Chaque niveau d’Habitations (jardins hydroponiques) nourrit 1,1 M de plus, chaque Station écologique 1,6 M.</p><p class="mut">Si les vivres ou l’énergie manquent, la moitié des ouvriers se mettent en grève et la croissance s’arrête. Si la faim dure, des habitants meurent.</p>`;
+  if (k === 'species') { const S = speciesOf(p); return `<b>${esc(S.name)}</b><p class="mut">Chaque planète a sa propre espèce. Ses habitants portent les nuances de la couleur de leur civilisation.</p>`; }
   if (k === 'work') { const {wk, eff} = planetRates(p); return `<b>Main-d’œuvre</b><p>Les bâtiments demandent ${wk.toFixed(1)} M travailleurs ; vous en avez ${p.pop.toFixed(1)} M, soit ${Math.round(eff * 100)} %.</p><p class="mut">En dessous de 100 %, toute la production de la planète baisse d’autant. Construisez des Habitations.</p>`; }
   if (k === 'eco') { const L = ecoLoad(p), K = ecoCap(p); return `<b>Écosystème : ${Math.round(p.vit)} %</b><div class="tr"><span>Charge des habitants</span><b>${L.pop.toFixed(1)}</b></div><div class="tr"><span>Pollution industrielle</span><b>${L.ind.toFixed(1)}</b></div>${L.scar ? `<div class="tr"><span>Sous-sol éventré</span><b>${L.scar}</b></div>` : ''}<div class="tr"><span>Capacité de la planète</span><b>${K.toFixed(1)}</b></div><p>${L.tot > K ? '<span class="warnc">La charge dépasse la capacité : l’écosystème se dégrade.</span>' : '<span class="okc">La planète se régénère.</span>'}</p><p class="mut">Sous 40 % la production baisse, sous 30 % la population meurt, sous 12 % les bâtiments tombent en ruine. Remèdes : Station écologique, Recyclage industriel, Restauration de la biosphère, Terraformation, moins d’industrie lourde.</p>`; }
   if (k === 'rsv') return `<b>Gisements de ${esc(p.name)}</b><div class="tr"><span>Métal</span><b>${fmt(p.rsv.M)} / ${fmt(p.res0.M)}</b></div><div class="tr"><span>Cristaux</span><b>${fmt(p.rsv.C)} / ${fmt(p.res0.C)}</b></div><p class="mut">Les mines, les raffineries et l’extraction manuelle puisent dans ces réserves, qui ne se renouvellent pas. Sous 30 %, le rendement chute ; sous 10 %, le sous-sol éventré abîme l’écosystème. Il faudra coloniser ailleurs, voire déménager la capitale.</p>`;

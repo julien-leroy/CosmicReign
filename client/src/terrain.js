@@ -287,9 +287,27 @@ export function settlementPlan(p) {
   const slots = Object.values(plan.slots).map(c => c.d), placed = [];
   const okAt = (d, minH = .026) => {
     if (g.T.gas || angle(d, site) < .07) return false; const i = g.info(...d); if (!i.land || slopeAt(g, d) > 1.6) return false;
-    if (slots.some(q => angle(q, d) < .075) || deps.some(q => angle(q.d, d) < .07)) return false;
+    if (slots.some(q => angle(q, d) < .075) || deps.some(q => angle(q.d, d) < .07) || plazas.some(q => angle(q.d, d) < q.r + .014)) return false;
     return !placed.some(q => angle(q, d) < minH);
   };
+  // places publiques successives (débloquées par le Centre administratif) : emplacements réservés dès la fondation,
+  // de plus en plus grandes, sur un terrain plat, reliées au feu de camp par une allée
+  const PLAZA = [{r: .085, unlock: 1}, {r: .1, unlock: 4}, {r: .12, unlock: 7}], plazas = [], ph0 = rnd() * 6.283;
+  for (const P of PLAZA) {
+    let best = null, bestS = 1e9;
+    for (const dist of [.16, .19, .23, .27, .32, .38, .45]) { for (let k = 0; k < 24; k++) {
+      const th = ph0 + k * .2618 + dist * 7, d = offset(site, Math.cos(th) * dist, Math.sin(th) * dist), i = g.info(...d);
+      if (!i.land || slots.some(q => angle(q, d) < P.r + .04) || deps.some(q => angle(q.d, d) < P.r + .04) || plazas.some(q => angle(q.d, d) < q.r + P.r + .03)) continue;
+      // terrain le plus plat possible, entièrement émergé, et pas trop loin du feu de camp
+      let wet = 0, sl = slopeAt(g, d); for (let j = 0; j < 6; j++) { const e = offset(d, Math.cos(j * 1.047) * P.r, Math.sin(j * 1.047) * P.r); if (!g.info(...e).land) wet++; else sl = Math.max(sl, slopeAt(g, e) * .6); }
+      if (wet > 1) continue;
+      let sea = 0; for (let j = 1; j < 8; j++) { const t = j / 8; if (!g.info(...norm([site[0] * (1 - t) + d[0] * t, site[1] * (1 - t) + d[1] * t, site[2] * (1 - t) + d[2] * t])).land) sea++; }
+      if (sea > 1) continue; // l'allée ne traverse pas la mer
+      const sc = sl + wet * 1.5 + dist * 2.5;
+      if (sc < bestS) { bestS = sc; best = {d, r: P.r, unlock: P.unlock, dist}; }
+    } if (best && bestS < 1.6 + best.dist * 2.5) break; }
+    if (best) { const road = [], n = Math.ceil(best.dist / .02), d = best.d; for (let k2 = 0; k2 <= n; k2++) { const t = k2 / n; road.push(norm([site[0] * (1 - t) + d[0] * t, site[1] * (1 - t) + d[1] * t, site[2] * (1 - t) + d[2] * t])); } best.road = road; plazas.push(best); }
+  }
   // un village : des rues qui serpentent depuis le centre, des maisons de part et d'autre
   const village = (center, nStreets, maxSteps, extra, r0 = 0) => {
     const houses = [], streets = []; const {E, N} = tangent(center);
@@ -329,7 +347,7 @@ export function settlementPlan(p) {
   }
   cands.sort((a, b) => b.score - a.score);
   for (const c of cands) { if (annexes.length >= 4) break; if (annexes.some(o => angle(o.center, c.d) < .3)) continue; const v = village(c.d, 2 + Math.floor(rnd() * 2), 7); if (v.houses.length < 6) continue; v.road = c.road; v.unlock = 4 + annexes.length * 4.5; annexes.push(v); }
-  S = {main, annexes};
+  S = {main, annexes, plazas};
   if (SETTLE.size > 10) SETTLE.delete(SETTLE.keys().next().value);
   SETTLE.set(key, S); return S;
 }
@@ -341,7 +359,34 @@ export function settlementView(p, pop) {
     const reach = new Map(); for (const h of hs) reach.set(h.street, Math.max(reach.get(h.street) || 0, h.step));
     v.streets.forEach((line, i) => { const k = reach.get(i); if (k) out.streets.push(line.slice(0, k + 1)); });
   };
-  take(S.main, Math.round(3 + Math.max(0, pop - 1.5) * 6));
+  take(S.main, Math.round(pop < 1 ? 2 + pop * 1.7 : 3.7 + (pop - 1) * 5.5)); // quelques foyers au départ, puis le village s'étend
   for (const a of S.annexes) if (pop >= a.unlock) { take(a, Math.round(4 + (pop - a.unlock) * 4)); out.roads.push(a.road); }
+  for (const pl of S.plazas) if (((p.b && p.b.gov) || 0) >= pl.unlock) out.streets.push(pl.road);
   return out;
+}
+
+// ---------- espèce indigène : chaque planète a ses habitants (forme, démarche, appendices) ----------
+// Purement descriptif et déterministe : planet.js en tire une géométrie de quelques dizaines de triangles.
+const pickW = (r, opts) => { let t = r() * opts.reduce((a, o) => a + o[1], 0); for (const o of opts) if ((t -= o[1]) <= 0) return o[0]; return opts[0][0]; };
+export function speciesOf(p) {
+  const r = srng((p.seed * 2654435761 + 977) >>> 0); r(); r();
+  const legs = pickW(r, [[2, 38], [0, 20], [4, 16], [6, 12], [3, 10]]);
+  const gait = legs === 0 ? (r() < .6 ? 'hover' : 'slug') : legs === 2 ? (r() < .28 ? 'hop' : 'walk') : 'scuttle';
+  const flat = legs >= 4 || gait === 'slug'; // corps horizontal
+  const body = flat ? pickW(r, [['orb', 3], ['box', 2], ['drop', 2]]) : pickW(r, [['drop', 3], ['orb', 3], ['box', 2], ['cone', 2], ['tall', 2]]);
+  const head = pickW(r, [['round', 4], ['big', 2], ['flat', 2], ['cone', 2], ['stalk', 1.5], ['none', flat ? 1 : 2]]);
+  const eyes = pickW(r, [[2, 5], [1, 3], [3, 2]]);
+  const arms = legs === 2 || (legs === 0 && gait === 'hover') ? pickW(r, [[0, 4], [2, 5], [4, 1]]) : 0;
+  const extras = []; const pool = [['antennae', 4], ['horns', 3], ['crest', 2], ['ears', 2], ['tail', flat ? 3 : 1.5], ['orb', 1.2], [null, 3]];
+  for (let i = 0, n = r() < .35 ? 2 : 1; i < n; i++) { const e = pickW(r, pool); if (e && !extras.includes(e)) extras.push(e); }
+  const s = {legs, gait, flat, body, head, eyes, arms, extras,
+    bodyH: .024 + r() * .02, bodyW: .75 + r() * .55, legLen: legs ? .016 + r() * .022 : 0, hue: (r() - .5) * .08, size: .85 + r() * .4};
+  const L = {0: gait === 'hover' ? 'flottants' : 'rampants', 2: gait === 'hop' ? 'sauteurs' : 'bipèdes', 3: 'tripodes', 4: 'quadrupèdes', 6: 'hexapodes'}[legs];
+  const E = {antennae: 'à antennes', horns: 'cornus', crest: 'à crête', ears: 'à grandes oreilles', tail: 'à queue', orb: 'à orbe flottant'};
+  const adj = [L, head === 'big' ? 'macrocéphales' : null, eyes === 1 ? 'cyclopes' : null, extras.includes('horns') ? 'cornus' : null].filter(Boolean);
+  const cmp = [head === 'stalk' ? 'à long cou' : null, eyes === 3 ? 'à trois yeux' : null, arms === 4 ? 'à quatre bras' : null, ...extras.filter(e => e !== 'horns').map(e => E[e])].filter(Boolean).slice(0, 3);
+  const nm = adj.join(' ') + (cmp.length ? ' ' + (cmp.length > 1 ? cmp.slice(0, -1).join(', ') + ' et ' + cmp.at(-1) : cmp[0]) : '');
+  s.name = nm[0].toUpperCase() + nm.slice(1);
+  s.key = [legs, gait, body, head, eyes, arms, extras.join('+'), s.bodyH.toFixed(3), s.bodyW.toFixed(2), s.legLen.toFixed(3), s.size.toFixed(2)].join('|');
+  return s;
 }
