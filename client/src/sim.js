@@ -1,9 +1,9 @@
 // ===== Simulation : économie, constructions, recherche, flottes, combats, PvE, IA, diplomatie =====
-import {PT, BLD, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, STARS, CAP_MOVE, AI_LEVELS, TUR} from './data.js';
+import {PT, BLD, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, STARS, CAP_MOVE, AI_LEVELS, TUR, MINE_UP} from './data.js';
 const LV = f => AI_LEVELS[f.lvl] || AI_LEVELS.normal;
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, addShips, setOwner, touchOwnership, planetRates, popMax, qSlots,
   bCost, bTime, bReq, projReq, techCap, techCost, techTime, shipCost, shipReq, canPay, pay, bioOk, range, colonyCap, spdM, atkM, hpM,
-  rnd, ri, pick, clamp, d3, esc, dur, log, bus, startEmpire, art, ecoCap, ecoLoad, vitGrow, foodOf, stamNow, stamMax, STAM_MS, depF, depSites, newFaction, worldOpen, startOk, waitCap, aiPseudo, spawnMenaces} from './state.js';
+  rnd, ri, pick, clamp, d3, esc, dur, log, bus, startEmpire, art, ecoCap, ecoLoad, vitGrow, foodOf, stamNow, stamMax, STAM_MS, depF, depSites, newFaction, worldOpen, startOk, waitCap, aiPseudo, spawnMenaces, stamMs, mineYieldK} from './state.js';
 
 const G = () => st.G;
 export const fn = id => esc(F(id).name);
@@ -157,7 +157,7 @@ export function mineClick(f, p, k, si) {
   p.stam = s - 1; p.stamAt = now;
   const ty = PT[p.type], L = k === 'M' ? (p.b.mine || 0) : (p.b.raf || 0);
   const base = k === 'M' ? (2 + .8 * L) * ty.rich.M : (.6 + .4 * L) * ty.rich.C; // moins par coup : il faut cliquer davantage
-  const y = Math.max(k === 'M' ? 1 : 0, Math.round(base * richS * depF(p, k) * (.8 + Math.random() * .5)));
+  const y = Math.max(k === 'M' ? 1 : 0, Math.round(base * richS * depF(p, k) * mineYieldK(f) * (.8 + Math.random() * .5)));
   if (p.rsv[k] <= 0) return 'Ce gisement est épuisé.';
   p.rsv[k] = Math.max(0, p.rsv[k] - y * 2); f.res[k] += y;
   p.vit = Math.max(0, p.vit - (k === 'M' ? .03 : .05));
@@ -167,8 +167,8 @@ export function mineClick(f, p, k, si) {
 // une flotte posée sur une planète libre remplit sa soute ; ce qu'elle trouve dépend de sa composition
 export const fleetCargo = ships => SK.reduce((a, k) => a + (ships[k] || 0) * (SHIP[k].cargo || 0), 0);
 const cargoUsed = fl => fl.cargo ? fl.cargo.M + fl.cargo.C + fl.cargo.S + (fl.cargo.E || 0) : 0;
-export const fleetStamMax = fl => Math.round(Math.min(80, 15 + 3 * shipCount(fl.ships)));
-export function fleetStam(fl) { const now = Date.now(), m = fleetStamMax(fl); if (fl.stam == null) { fl.stam = m; fl.stamAt = now; } return Math.min(m, fl.stam + (now - (fl.stamAt || now)) / STAM_MS); }
+export const fleetStamMax = fl => Math.round(Math.min(60, 6 + 2 * shipCount(fl.ships)) + 2 * ((F(fl.owner).mu || {}).cap || 0));
+export function fleetStam(fl) { const now = Date.now(), m = fleetStamMax(fl); if (fl.stam == null) { fl.stam = m; fl.stamAt = now; } return Math.min(m, fl.stam + (now - (fl.stamAt || now)) / stamMs(F(fl.owner))); }
 // trouvailles : plus il y a de sondes (scanners), plus on repère de veines rares et d'objets anciens
 function rareRoll(fl, f, units, p) {
   const scan = 1 + (fl.ships.son || 0) * .6, rich = PT[p.type].rich.C + .3;
@@ -207,9 +207,15 @@ export function fleetMineClick(f, fl, k, si) {
   if (p.rsv[k] <= 0) return 'Ce gisement est épuisé.';
   fl.stam = s - 1; fl.stamAt = now;
   const ty = PT[p.type], base = (k === 'M' ? 2 * ty.rich.M : .7 * ty.rich.C) * (1 + Math.sqrt(fleetCargo(fl.ships)) / 25);
-  const y = Math.round(extract(fl, p, base * (site ? site.rich : 1) * (.8 + Math.random() * .5), k));
+  const y = Math.round(extract(fl, p, base * (site ? site.rich : 1) * mineYieldK(f) * (.8 + Math.random() * .5), k));
   if (y > 0 && SIMF.ai) rareRoll(fl, f, y * 3, p);
   return y;
+}
+// améliorations de l'extraction manuelle (empire entier, achat immédiat)
+export function mineUpgrade(f, k) {
+  const U = MINE_UP[k]; if (!U) return 'Amélioration inconnue';
+  f.mu = f.mu || {cd: 0, yld: 0, cap: 0}; const L = f.mu[k] || 0; if (L >= U.max) return 'Niveau maximum atteint.';
+  const c = U.cost(L); if (!canPay(f, c)) return 'Ressources insuffisantes'; pay(f, c); f.mu[k] = L + 1; return null;
 }
 export function recallFleet(f, fl) { if (!fl || fl.owner !== f.id || !fl.land) return 'Aucune flotte posée.'; fl.land = false; sendHome(fl); return null; }
 function unload(fl, f, p) {
@@ -803,6 +809,7 @@ export function dispatch(fid, type, a = {}) {
     case 'capmove': return moveCapital(f, a.pid);
     case 'turret': return buildTurrets(f, pl, a.n);
     case 'unqueue': return unqueue(f, pl, a.i | 0);
+    case 'mineup': return mineUpgrade(f, a.k);
     case 'raid': return callRaid(f, +a.zid);
     case 'raidjoin': return joinRaid(f, +a.rid, +a.from, a.ships || {});
     case 'turup': return upgradeTurrets(f, pl);

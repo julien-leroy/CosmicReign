@@ -1,5 +1,5 @@
 // ===== État du monde, formules, génération, sauvegarde =====
-import {PT, STARS, BLD, PROJ, TECH, SHIP, SK, ZT, ARTS, AIS, SYL1, SYL2, ROMAN, LOAD, GSIZES, AI_LEVELS, AI_MAX, DOCS, PSEUDOS} from './data.js';
+import {PT, STARS, BLD, PROJ, TECH, SHIP, SK, ZT, ARTS, AIS, SYL1, SYL2, ROMAN, LOAD, GSIZES, AI_LEVELS, AI_MAX, DOCS, PSEUDOS, MINE_UP} from './data.js';
 import {depositSites, colonySite, wealthOf} from './terrain.js';
 import {galaxyShape, sample} from './gshape.js';
 const gaussR = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(6.283 * v); };
@@ -93,9 +93,12 @@ export const vitProd = p => p.vit >= 40 ? 1 : p.vit >= 10 ? .5 + .5 * (p.vit - 1
 export const vitGrow = p => p.vit >= 50 ? 1 : Math.max(0, p.vit / 50);
 // gisements visibles à la surface : placés selon la géologie (voir terrain.js)
 export function depSites(p) { return depositSites(p, p.res0 ? p.res0.C : 0); }
-export function stamMax(p) { return Math.round(Math.min(120, 30 + 8 * p.pop)); }
-export function stamNow(p) { const now = Date.now(); const m = stamMax(p); if (p.stam == null) { p.stam = m; p.stamAt = now; } return Math.min(m, p.stam + (now - (p.stamAt || now)) / STAM_MS); }
-export const STAM_MS = 1500; // un coup de pioche récupéré toutes les 1,5 s
+const MU = (f, k) => (f && f.mu && f.mu[k]) || 0;
+export const stamMs = f => MINE_UP.cd.v(MU(f, 'cd')) * 1000;              // un coup de pioche récupéré toutes les 5 s au départ
+export const mineYieldK = f => MINE_UP.yld.v(MU(f, 'yld'));
+export function stamMax(p) { const f = p.owner ? F(p.owner) : null; return MINE_UP.cap.v(MU(f, 'cap')) + Math.min(10, Math.floor(p.pop / 2)); }
+export function stamNow(p) { const now = Date.now(); const m = stamMax(p); if (p.stam == null) { p.stam = m; p.stamAt = now; } return Math.min(m, p.stam + (now - (p.stamAt || now)) / stamMs(p.owner ? F(p.owner) : null)); }
+export const STAM_MS = 5000;
 
 export function planetRates(p) {
   const f = F(p.owner), Lv = k => p.b[k] || 0, ty = PT[p.type], star = STARS[SY(p.sys).star];
@@ -159,7 +162,7 @@ function genName(used) {
 }
 
 export function newFaction(id, name, color, ai, doc) {
-  return {id, name, color, ai, doc, npc: false, joined: !ai, st: 0, res: {M: 500, E: 350, C: 120, S: 0, X: 0},
+  return {id, name, color, ai, doc, npc: false, joined: !ai, st: 0, res: {M: 500, E: 350, C: 120, S: 0, X: 0}, mu: {cd: 0, yld: 0, cap: 0},
     tech: {pro: 0, ind: 0, bio: 0, adm: 0, arm: 0, bli: 0, log: 0}, rq: null, goals: {}, stats: {pve: 0, conq: 0, repel: 0, raids: 0, titan: 0, hits: 0}, capMoveT: -1e9, arts: [], rel: {}, att: {}, warT: {}, peaceT: {},
     vassalOf: null, trib: .15, capital: null, human: !ai, log: [], offers: [], joinT: 0, rate: {M: 0, E: 0, C: 0, S: 0}, up: 0, short: false,
     aiT: rnd(0, 20), dipT: rnd(60, 300), tgt: null, lastOffer: 0, intel: {}};

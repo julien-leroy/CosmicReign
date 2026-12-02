@@ -1,10 +1,10 @@
 import {planetLook, FEATS, speciesOf, wealthOf} from './terrain.js';
 import {SET, QUALS, saveSettings} from './settings.js';
 // ===== Interface : barre du haut, panneaux, tiroirs, départ, tutoriel =====
-import {RES, RN, PT, STARS, BLD, BORDER, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, DOCS, SPEEDS, PCOLORS, GSIZES, TUR} from './data.js';
+import {RES, RN, PT, STARS, BLD, BORDER, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, DOCS, SPEEDS, PCOLORS, GSIZES, TUR, MINE_UP} from './data.js';
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates, popMax, workers, habOf, qSlots, waitCap, bCost, bTime, bReq, projReq,
   techCap, techCost, techTime, shipCost, shipReq, canPay, range, colonyCap, bioOk, esc, fmt, dur, d3, clamp, bus, log, save, wipeSave,
-  generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites, foodOf, startWhy, startRisk, worldOpen, freeWorlds} from './state.js';
+  generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites, foodOf, startWhy, startRisk, worldOpen, freeWorlds, stamMs} from './state.js';
 import {startBuild, cancelBuild, startProj, startResearch, queueShips, launch, travelTime, inRange, maxShield, zonePower, defPower, zoneMult,
   rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, capCost, CAP_CD, dispatch, OFFER, score, fleetCargo, fleetStam, fleetStamMax, turretStats, GOALS, openRaids, canJoinRaid, raidWindow} from './sim.js';
 import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt, saveCam, restoreCam} from './galaxy.js';
@@ -196,7 +196,7 @@ function renderPlanetPanel() {
   </div>
   <div class="row" data-tip="food"><span>Vivres</span><span><b style="color:${fc}">${food.toFixed(1)} M nourris</b> <span class="mut sm">pour ${p.pop.toFixed(1)} M</span>${p.strike ? ' <span class="chip" style="--c:#ff5a5f">Grève</span>' : ''}${fed < 1 ? ' <span class="chip" style="--c:#ff5a5f">Famine</span>' : ''}</span></div>
   <div class="row" data-tip="prod"><span>Production /h</span><span>${['M', 'E', 'C', 'S'].map(k => `<span class="r ${k}">${fmt(ph(r[k]))}</span>`).join(' ')}</span></div>
-  <div class="row" data-tip="stam" id="tg-stam"><span>Extraction manuelle</span><span><b>${Math.floor(sn)}</b> / ${sm} coups</span></div>${bar(Math.floor(sn) / sm, '#ffd36a')}`;
+  <div class="row" data-tip="stam" id="tg-stam"><span>Extraction manuelle</span><span><b>${Math.floor(sn)}</b> / ${sm} coups · ${fmtS(stamMs(me) / 1000)} <button class="btn sm" data-act="mineups" title="Améliorer l’extraction manuelle">Améliorer</button></span></div>${bar(Math.floor(sn) / sm, '#ffd36a')}`;
   const ms = maxShield(p); if (ms) h += `<div class="row"><span>Bouclier</span><span>${fmt(p.shield)} / ${fmt(ms)}</span></div>`;
   { // tourelles : construction à l'unité, amélioration par niveau
     const t = turretStats(p), L = p.turL || 0, mx = TUR.max(p), q = p.tq ? p.tq.n : 0, upc = TUR.up(L), canUp = L + 1 <= TUR.lvlMax(p);
@@ -324,10 +324,23 @@ function drTech() {
   }
   return h;
 }
+const fmtS = v => (v < 1.05 ? '1' : v.toFixed(1).replace('.', ',').replace(',0', '')) + ' s';
+function mineUpHTML(me) {
+  const mu = me.mu || {};
+  let h = `<h3 id="mineups">Extraction manuelle</h3><p class="mut sm">Améliorations valables pour tout l’empire. Les premiers niveaux ne coûtent presque rien, les derniers coûtent une fortune.</p>`;
+  for (const k in MINE_UP) {
+    const U = MINE_UP[k], L = mu[k] || 0, max = L >= U.max, v = U.v(L), nv = max ? v : U.v(L + 1), c = max ? null : U.cost(L);
+    const fv = x => k === 'cd' ? fmtS(x) : k === 'yld' ? '×' + x.toFixed(2).replace('.', ',').replace(/,?0+$/, '') : x + ' coups';
+    h += `<div class="bld"><div class="fh"><b>${U.n} <span class="lv">niv. ${L}/${U.max}</span></b>${max ? '<span class="chip" style="--c:#4fe39a">Maximum</span>' : `<button class="btn sm" data-act="mineup" data-v="${k}" ${canPay(me, c) ? '' : 'disabled'}>Améliorer</button>`}</div>
+      <small>${U.d.replace('{v}', fv(v))}</small><small>${max ? '' : `Niveau ${L + 1} : ${fv(nv)} · ${costHTML(me, c)}`}</small></div>`;
+  }
+  return h;
+}
 function drEmpire() {
   const me = F('me'), mine = owned('me').slice().sort((a, b) => (b.id === me.capital) - (a.id === me.capital));
   let h = `<div class="fh"><span class="fn" style="--c:${me.color}">${esc(me.name)}</span><span class="chip" style="--c:${me.color}">${DOCS[me.doc].n}</span></div><p class="mut">${DOCS[me.doc].d}</p>`;
   h += `<div class="row"><span>Colonies gérables</span><b>${mine.length} / ${colonyCap(me)}</b></div><small class="mut">3 + Administration + Centre administratif de la capitale + artefacts.</small>`;
+  h += mineUpHTML(me);
   if (protectedMe()) h += `<div class="hint">Protection des nouveaux arrivants : les autres empires ne peuvent pas vous attaquer avant ${rt(36 * H - (G().t - F('me').joinT))}, tant que vous avez moins de 6 planètes et que vous n’attaquez personne.</div>`;
   h += `<h3>Planètes</h3><div class="list">` + mine.map(p => `<button data-act="open" data-v="${p.id}"><span>${me.capital === p.id ? '◆ ' : ''}${esc(p.name)}<br><small>${PT[p.type].n} · ${p.pop.toFixed(1)} M hab.</small></span><span style="text-align:right"><small>${p.q.length ? BLD[p.q[0].k].n + ' · ' + rt(p.q[0].t) : '<span class="warnc">file libre</span>'}</small></span></button>`).join('') + `</div>`;
   h += `<h3>Artefacts (${me.arts.length}/${Object.keys(ARTS).length})</h3>`;
@@ -534,7 +547,7 @@ function act(b) {
     case 'home': if (me.capital != null) goPlanet(me.capital); break;
     case 'help': showHelp(); break;
     case 'close': GX.sel = null; break;
-    case 'sheet': document.body.classList.toggle('sheet-full'); break;
+    case 'sheet': { const B = document.body.classList; if (B.contains('sheet-min')) B.remove('sheet-min'); else B.toggle('sheet-full'); break; }
     case 'crumb': UI.ptab = v; document.body.classList.add('sheet-full'); break;
     case 'open': UI.drawer = null; goPlanet(+v); break;
     case 'locate': UI.drawer = null; if (UI.view !== 'map') goMap(); GX.sel = {k: 'p', id: +v}; focusOn({k: 'p', id: +v}, 260); break;
@@ -544,6 +557,8 @@ function act(b) {
     case 'turup': { const r = doAction('turup', {pid: P0.id}); if (r) toast(r); break; }
     case 'build': err(doAction('build', {pid: P0.id, k: v})); focusBuilding(v); break;
     case 'unqueue': err(doAction('unqueue', {pid: P0.id, i: +v})); break;
+    case 'mineup': err(doAction('mineup', {k: v})); last.drawer = null; break;
+    case 'mineups': UI.drawer = 'empire'; renderAll(true); setTimeout(() => { const e = document.getElementById('mineups'); if (e) e.scrollIntoView({behavior: 'smooth', block: 'start'}); }, 60); break;
     case 'raidcall': err(doAction('raid', {zid: +v})); break;
     case 'raidjoin': { const p = P(+b.dataset.p), k = +b.dataset.r, s = {}; for (const x of MIL) s[x] = Math.floor((p.ships[x] || 0) * k); err(doAction('raidjoin', {rid: +v, from: p.id, ships: s})); break; }
     case 'zview': UI.drawer = null; goMap(); GX.sel = {k: 'z', id: +v}; focusOn({k: 'z', id: +v}, 220); break;
@@ -569,10 +584,42 @@ function act(b) {
   renderAll();
 }
 // cliquer sur la fiche d'une planète (hors bouton) la sélectionne et centre la carte dessus
-document.addEventListener('pointerdown', e => { if (e.button !== 0 || UI.view !== 'map' || e.target.closest('[data-act]')) return; const r = e.target.closest('[data-pick]'); if (!r) return; GX.sel = {k: 'p', id: +r.dataset.pick}; focusOn(GX.sel, 140); renderAll(); });
+// feuille du bas (téléphone) : on la tire par la poignée vers le haut (plein écran) ou vers le bas (rangée, la planète en entier)
+{
+  let D = null;
+  document.addEventListener('pointerdown', e => { const g = e.target.closest && e.target.closest('.grab'); if (!g || e.pointerType === 'mouse') return; const sh = g.parentElement; D = {y: e.clientY, sh, h: sh.getBoundingClientRect().height, moved: false}; sh.classList.add('drag'); }, true);
+  document.addEventListener('pointermove', e => { if (!D) return; const dy = e.clientY - D.y; if (Math.abs(dy) > 10) D.moved = true; if (D.moved) { D.sh.style.maxHeight = Math.max(30, D.h - dy) + 'px'; } });
+  const end = e => {
+    if (!D) return; const dy = e.clientY - D.y, B = document.body.classList; D.sh.classList.remove('drag'); D.sh.style.maxHeight = '';
+    if (D.moved) { UI.lastTouch = performance.now(); TAP = null;
+      if (dy > 50) { if (B.contains('sheet-full')) B.remove('sheet-full'); else B.add('sheet-min'); }
+      else if (dy < -50) { if (B.contains('sheet-min')) B.remove('sheet-min'); else B.add('sheet-full'); } }
+    D = null;
+  };
+  document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
+}
+// remet la feuille en avant (après un appui sur un élément de la scène)
+function sheetUp() { document.body.classList.remove('sheet-min'); }
+// au doigt, on n'agit qu'au relâcher et seulement si le doigt n'a pas bougé : faire défiler un panneau ne déclenche plus rien
+let TAP = null;
+const mouseLike = e => e.pointerType === 'mouse' || !e.pointerType;
+document.addEventListener('pointerdown', e => { TAP = mouseLike(e) ? null : {x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId}; if (mouseLike(e)) press(e); }, true);
+document.addEventListener('pointerup', e => { if (mouseLike(e) || !TAP || TAP.id !== e.pointerId) return; const ok = Math.hypot(e.clientX - TAP.x, e.clientY - TAP.y) < 10 && performance.now() - TAP.t < 800; TAP = null; if (ok) press(e); }, true);
+document.addEventListener('pointercancel', () => { TAP = null; }, true);
+// au doigt, le navigateur ne doit pas transformer l'appui en clic fantôme sur un bouton déjà traité
+document.addEventListener('click', e => { if (e.detail !== 0 && e.target.closest && e.target.closest('[data-act]') && UI.lastTouch && performance.now() - UI.lastTouch < 600) { e.preventDefault(); e.stopPropagation(); } }, true);
+function press(e) {
+  if (e.button !== 0 && mouseLike(e)) return;
+  if (!mouseLike(e)) UI.lastTouch = performance.now();
+  const b = e.target.closest('[data-act]');
+  if (b) { if (!b.disabled && G()) { if (mouseLike(e)) e.preventDefault(); act(b); } return; }
+  pressCard(e);
+}
+function pressCard(e) {
+  if (UI.view === 'map') { const r = e.target.closest('[data-pick]'); if (!r) return; GX.sel = {k: 'p', id: +r.dataset.pick}; focusOn(GX.sel, 140); renderAll(); return; }
 // cliquer sur la fiche d'un bâtiment (hors bouton) ramène la caméra dessus
-document.addEventListener('pointerdown', e => { if (e.button !== 0 || UI.view !== 'planet' || e.target.closest('[data-act]')) return; const r = e.target.closest('[data-b]'); if (r) focusBuilding(r.dataset.b); else if (e.target.closest('.proj, [data-p]')) focusBuilding(null); });
-document.addEventListener('pointerdown', e => { if (e.button !== 0) return; const b = e.target.closest('[data-act]'); if (b && !b.disabled && G()) { e.preventDefault(); act(b); } });
+  if (UI.view === 'planet') { const r = e.target.closest('[data-b]'); if (r) focusBuilding(r.dataset.b); else if (e.target.closest('.proj, [data-p]')) focusBuilding(null); }
+}
 document.addEventListener('click', e => { if (e.detail !== 0) return; const b = e.target.closest('[data-act]'); if (b && !b.disabled && G()) act(b); });
 addEventListener('keydown', e => {
   if (!G() || e.target.tagName === 'INPUT' || UI.modalOpen) return;
@@ -588,6 +635,7 @@ addEventListener('keydown', e => {
 // ---------- carte : événements ----------
 bus.on('pick', o => {
   if (!o) { if (!GX.target && UI.mode !== 'choose') GX.sel = null; renderAll(); return; }
+  sheetUp();
   // un premier clic sélectionne (la caméra se centre dessus), un second clic sur la même planète l'ouvre
   const again = o.k === 'p' && GX.sel && GX.sel.k === 'p' && GX.sel.id === o.id;
   if (UI.mode === 'choose') { if (again) { goPlanet(o.id); return; } GX.sel = o; renderAll(); return; }
@@ -618,7 +666,7 @@ bus.on('phover', (h, x, y) => {
   else tip.innerHTML = `<b>${BLD[h.id].n}</b> · niveau ${p.b[h.id] || 0}<br><span class="mut">${BLD[h.id].d}</span>${p.owner === 'me' ? '<br>Cliquez pour l’améliorer.' : ''}`;
   tip.style.display = 'block'; tip.style.left = (x + 16) + 'px'; tip.style.top = (y + 14) + 'px';
 });
-bus.on('pclick', h => { if (h.k === 'b' && P(PV.pid).owner === 'me') { UI.ptab = h.id === 'cha' ? 'y' : 'b'; renderAll(); const el = document.getElementById('bld-' + h.id); if (el) { el.scrollIntoView({block: 'center', behavior: 'smooth'}); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1200); } } });
+bus.on('pclick', h => { sheetUp(); if (h.k === 'b' && P(PV.pid).owner === 'me') { UI.drawer = null; UI.ptab = h.id === 'cha' ? 'y' : 'b'; renderAll(true); const el = document.getElementById('bld-' + h.id); if (el) { el.scrollIntoView({block: 'center', behavior: 'smooth'}); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1200); } } });
 bus.on('modal', m => modal(m));
 bus.on('toast', m => toast(m));
 bus.on('mined', () => renderAll());
@@ -778,7 +826,7 @@ function tipHTML(key) {
   if (k === 'rsv') return `<b>Gisements de ${esc(p.name)}</b><div class="tr"><span>Métal</span><b>${fmt(p.rsv.M)} / ${fmt(p.res0.M)}</b></div><div class="tr"><span>Cristaux</span><b>${fmt(p.rsv.C)} / ${fmt(p.res0.C)}</b></div><p class="mut">Les mines, les raffineries et l’extraction manuelle puisent dans ces réserves, qui ne se renouvellent pas. Sous 30 %, le rendement chute ; sous 10 %, le sous-sol éventré abîme l’écosystème. Il faudra coloniser ailleurs, voire déménager la capitale.</p>`;
   if (k === 'prod') return `<b>Production de ${esc(p.name)}</b><p>Par heure réelle, après main-d’œuvre (${Math.round(planetRates(p).eff * 100)} %), écosystème (${Math.round(vitProd(p) * 100)} %) et épuisement des gisements (métal ${Math.round(depF(p, 'M') * 100)} %, cristaux ${Math.round(depF(p, 'C') * 100)} %).</p>`;
   if (k === 'cargo') return `<b>Soute</b><p>Capacité de chargement de la flotte : Sonde 15, Chasseur 25, Frégate 120, Vaisseau colonial 300, Croiseur 350, Cuirassé 900.</p><p>Une Expédition minière se pose sur une planète libre, extrait seule et vous laisse miner à la main. Les Sondes repèrent les veines rares (science) et les objets anciens ; les gros vaisseaux ramènent de plus beaux échantillons.</p><p class="mut">La cargaison est créditée quand la flotte revient sur une de vos planètes.</p>`;
-  if (k === 'stam') return `<b>Extraction manuelle</b><p>Cliquez sur les filons de métal (dorés) ou les gisements de cristaux (cyan) dans la vue de la planète pour mettre vos équipes au travail. Faites tourner le globe : d’autres filons, parfois bien plus riches, sont dispersés à sa surface.</p><p class="mut">${stamMax(p)} coups au maximum (plus avec la population), 1 coup récupéré toutes les 1,5 seconde. Chaque coup vide le gisement et abîme un peu l’écosystème.</p>`;
+  if (k === 'stam') return `<b>Extraction manuelle</b><p>Cliquez sur les filons de métal (dorés) ou les gisements de cristaux (cyan) dans la vue de la planète pour mettre vos équipes au travail. Faites tourner le globe : d’autres filons, parfois bien plus riches, sont dispersés à sa surface.</p><p class="mut">${stamMax(p)} coups au maximum (plus avec la population), 1 coup récupéré toutes les ${fmtS(stamMs(me) / 1000)}. Chaque coup vide le gisement et abîme un peu l’écosystème. Améliorez la cadence, le rendement et la réserve depuis le bouton « Améliorer » ou le menu Empire.</p>`;
   return '';
 }
 let tipEl = null;

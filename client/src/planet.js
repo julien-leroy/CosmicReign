@@ -12,6 +12,14 @@ import {Q} from './settings.js';
 const THREE = window.THREE;
 export const PV = {pid: null, hover: null, open: false, t0: 0, emerge: false, mouse: {x: 0, y: 0}};
 const RP = 5;                       // rayon de la planète
+// bruit simplex 3D (Ashima / Stefan Gustavson, domaine public) pour les nuages animés
+const SNOISE = `vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;} vec4 mod289(vec4 x){return x-floor(x*(1.0/289.0))*289.0;} vec4 permute(vec4 x){return mod289(((x*34.0)+1.0)*x);} vec4 taylorInvSqrt(vec4 r){return 1.79284291400159-0.85373472095314*r;}
+float snoise(vec3 v){ const vec2 C=vec2(1.0/6.0,1.0/3.0); const vec4 D=vec4(0.0,0.5,1.0,2.0); vec3 i=floor(v+dot(v,C.yyy)); vec3 x0=v-i+dot(i,C.xxx); vec3 g=step(x0.yzx,x0.xyz); vec3 l=1.0-g; vec3 i1=min(g.xyz,l.zxy); vec3 i2=max(g.xyz,l.zxy);
+ vec3 x1=x0-i1+C.xxx; vec3 x2=x0-i2+C.yyy; vec3 x3=x0-D.yyy; i=mod289(i); vec4 p=permute(permute(permute(i.z+vec4(0.0,i1.z,i2.z,1.0))+i.y+vec4(0.0,i1.y,i2.y,1.0))+i.x+vec4(0.0,i1.x,i2.x,1.0));
+ float n_=0.142857142857; vec3 ns=n_*D.wyz-D.xzx; vec4 j=p-49.0*floor(p*ns.z*ns.z); vec4 x_=floor(j*ns.z); vec4 y_=floor(j-7.0*x_); vec4 x=x_*ns.x+ns.yyyy; vec4 y=y_*ns.x+ns.yyyy; vec4 h=1.0-abs(x)-abs(y);
+ vec4 b0=vec4(x.xy,y.xy); vec4 b1=vec4(x.zw,y.zw); vec4 s0=floor(b0)*2.0+1.0; vec4 s1=floor(b1)*2.0+1.0; vec4 sh=-step(h,vec4(0.0)); vec4 a0=b0.xzyw+s0.xzyw*sh.xxyy; vec4 a1=b1.xzyw+s1.xzyw*sh.zzww;
+ vec3 p0=vec3(a0.xy,h.x); vec3 p1=vec3(a0.zw,h.y); vec3 p2=vec3(a1.xy,h.z); vec3 p3=vec3(a1.zw,h.w); vec4 norm=taylorInvSqrt(vec4(dot(p0,p0),dot(p1,p1),dot(p2,p2),dot(p3,p3))); p0*=norm.x; p1*=norm.y; p2*=norm.z; p3*=norm.w;
+ vec4 m=max(0.6-vec4(dot(x0,x0),dot(x1,x1),dot(x2,x2),dot(x3,x3)),0.0); m=m*m; return 42.0*dot(m*m,vec4(dot(p0,x0),dot(p1,x1),dot(p2,x2),dot(p3,x3))); }`;
 const BS = .72;                      // échelle des bâtiments
 let R = null;
 const texCache = new Map();
@@ -36,8 +44,8 @@ function requestPaint(p, W, H, cb) {
 function texFrom(arr, W, H) { const t = new THREE.DataTexture(arr, W, H, THREE.RGBAFormat); t.flipY = true; t.wrapS = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t; }
 function applyPaint(p, r) { // le worker ne sert plus qu'aux nuages
   if (!R || PV.pid !== p.id) return;
-  const old = R.clouds.material.uniforms.map.value;
-  R.clouds.visible = r.air; if (r.air) { const t = texFrom(r.cld, r.CW, r.CH); t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; R.clouds.material.uniforms.map.value = t; }
+  const old = R.cloudTexMat.uniforms.map.value;
+  R.clouds.visible = r.air; if (r.air) { const t = texFrom(r.cld, r.CW, r.CH); t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; R.cloudTexMat.uniforms.map.value = t; }
   if (old) old.dispose();
 }
 // hauteur de la surface dans une direction (pour poser bâtiments et filons)
@@ -68,6 +76,24 @@ function glowTex() { const c = document.createElement('canvas'); c.width = c.hei
 
 // ---------- placement sur la surface ----------
 const V3 = d => new THREE.Vector3(d[0], d[1], d[2]);
+// occupation du sol : chaque objet posé réserve un disque (rayon en unités de scène) ; les suivants l'évitent
+function makeOcc() {
+  const m = new Map(), C = .6, K = (x, y, z) => `${Math.floor(x / C)},${Math.floor(y / C)},${Math.floor(z / C)}`;
+  const at = d => { const v = V3(d).normalize().multiplyScalar(RP); return v; };
+  return {
+    add(d, r) { const v = at(d), k = K(v.x, v.y, v.z); if (!m.has(k)) m.set(k, []); m.get(k).push({v, r}); },
+    hit(d, r) {
+      const v = at(d), cx = Math.floor(v.x / C), cy = Math.floor(v.y / C), cz = Math.floor(v.z / C);
+      for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) for (let k = -2; k <= 2; k++) {
+        const L = m.get(`${cx + i},${cy + j},${cz + k}`); if (!L) continue;
+        for (const o of L) if (o.v.distanceTo(v) < o.r + r) return true;
+      }
+      return false;
+    }
+  };
+}
+// rayon d'emprise au sol d'un modèle (moitié de sa plus grande largeur horizontale), mis en cache
+function footR(o) { if (o.userData.foot == null) { const b = new THREE.Box3().setFromObject(o), sz = b.getSize(new THREE.Vector3()); o.userData.foot = Math.max(sz.x, sz.z) / 2; } return o.userData.foot; }
 function placeAt(obj, p, d, lift = 0) {
   const up = V3(d).normalize(); obj.position.copy(up).multiplyScalar(surfR(p, d) + lift);
   obj.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up); return up;
@@ -188,7 +214,7 @@ function ensureBiome(bio) {
     .then(() => { BIO_LOADING.delete(bio); if (R) { R.decoFor = null; R.sig = null; } });
   return false;
 }
-addEventListener('cr-quality', () => { if (R) { R.decoFor = null; R.sig = null; R.terrFor = null; } });
+addEventListener('cr-quality', () => { if (R) { R.decoFor = null; R.sig = null; R.terrFor = null; if (PV.pid != null) buildMotes(P(PV.pid)); } });
 // matériaux glTF (PBR) → Lambert, comme le reste de la scène : couleurs fidèles sans carte d'environnement
 function toLambert(m) {
   if (Array.isArray(m)) return m.map(toLambert);
@@ -278,9 +304,9 @@ function buildPlaza(p, plan, group, accent) {
   // les places successives
   const stone = new THREE.MeshLambertMaterial({color: '#e2dccd'}), pave = new THREE.MeshLambertMaterial({color: '#d3cbb9', polygonOffset: true, polygonOffsetFactor: -3}), edgeM = new THREE.MeshLambertMaterial({color: '#9c937f', polygonOffset: true, polygonOffsetFactor: -3});
   const lampAt = d => { const lg = new THREE.Group(), post = new THREE.CylinderGeometry(.006, .008, .12, 5); post.translate(0, .06, 0); lg.add(new THREE.Mesh(post, new THREE.MeshLambertMaterial({color: '#3a3f4c'}))); const lamp = new THREE.Mesh(new THREE.SphereGeometry(.014, 8, 6), new THREE.MeshBasicMaterial({color: '#ffe3a6'})); lamp.position.y = .125; lg.add(lamp); at(lg, 0, d); };
-  R.plazaDs = settlementPlan(p).plazas.map(x => x.d);
+  R.plazaDs = settlementPlan(p).plazas.map(x => x.d); R.occ.add(site, .2);
   settlementPlan(p).plazas.forEach((pl, i) => {
-    if (L < pl.unlock) return; const tier = i + 1, d = pl.d, rad = pl.r * RP * .9, around = (a, k) => offset(d, Math.cos(a) * rad * k / RP, Math.sin(a) * rad * k / RP);
+    if (L < pl.unlock) return; const tier = i + 1, d = pl.d, rad = pl.r * RP * .9, around = (a, k) => offset(d, Math.cos(a) * rad * k / RP, Math.sin(a) * rad * k / RP); R.occ.add(d, rad + .03);
     flat(new THREE.CircleGeometry(rad, 48), pave, .014, d); flat(new THREE.RingGeometry(rad, rad + .03, 48), edgeM, .015, d);
     const PM = C['plaza' + tier];
     if (PM) { const m = PM.clone(true); placeAt(m, p, d, 0); face(m, d); group.add(m); }
@@ -307,6 +333,7 @@ function buildFields(p, SV, group) {
       const h = hs[Math.floor(r() * hs.length)], c = V3(v.center), dir = V3(h.d).sub(c.clone().multiplyScalar(V3(h.d).dot(c))).normalize(), d0 = V3(h.d).addScaledVector(dir, .05 + r() * .03).normalize(), d = [d0.x, d0.y, d0.z];
       if (!g.info(...d).land || slopeOk(g, d) === false) continue;
       if (!far(d, SV.houses.map(x => x.d), .03) || !far(d, Object.values(plan.slots).map(x => x.d), .085) || !far(d, fields.map(f => f.d), .05) || V3(d).angleTo(V3(plan.site)) < .1) continue;
+      if (R.occ && R.occ.hit(d, .13)) continue; if (R.occ) R.occ.add(d, .13);
       fields.push({d, yaw: r() * 3.14, crop: Math.floor(r() * crops.length)});
     }
   }
@@ -331,6 +358,7 @@ function buildRoads(p, SV, group) {
     }
   };
   for (const l of SV.streets) strip(l, .05); for (const l of SV.roads) strip(l, .07);
+  if (R.occ) for (const l of [...SV.streets, ...SV.roads]) for (let i = 0; i < l.length; i++) R.occ.add(l[i], .045);
   if (!idx.length) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
   const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({color: col, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2})); group.add(m);
 }
@@ -456,15 +484,17 @@ function buildDeco(p) {
   if (Q().flora <= 0) return; // qualité Économie : pas de végétation
   if (!ensureBiome(R.look && R.look.biome)) { R.decoFor = null; return; } // modèles en cours de chargement
   const bio = R.look && R.look.biome, bl = DECOM.biomes[bio], fl = bl && bl.length ? bl : DECOM.flora[p.type] || [], rk = bl && bl.length ? [] : DECOM.rocks; if (!fl.length && !rk.length) return;
-  const ds = decoSites(p), keep = p.owner ? clamp(p.vit / 100, .05, 1) : 1, dummy = new THREE.Object3D();
+  const dens = Q().flora, ds = decoSites(p, Math.max(1, dens)), keep = p.owner ? clamp(p.vit / 100, .05, 1) : 1, dummy = new THREE.Object3D();
   const scatter = (models, list, sink, filter) => instScatter(deco, p, models, list.filter(filter), sink);
   const tint = (R.look && R.look.flora && (!bl || bio === 'alien')) ? new THREE.Color(...R.look.flora) : null;
   const flT = !tint ? fl : fl.map(m => { const c = m.clone(true); c.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.lerp(tint, .55); } }); return c; });
   // contraste avec le sol vu du ciel : la végétation est légèrement assombrie
   const flD = flT.map(m => { const c = m.clone(true); c.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.multiplyScalar(.78); } }); return c; });
-  const dens = Q().flora; // densité de végétation selon la qualité
-  if (fl.length) scatter(flD, ds.flora, -.03, (f, i) => f.v <= keep && (dens >= 1 || ((i * .6180339) % 1) < dens));
-  if (rk.length) scatter(rk, ds.rocks, -.06, () => true);
+  // chaque plante et chaque rocher réserve sa place : plus rien ne se chevauche (bâtiments, maisons, routes, champs, filons, autres arbres)
+  ds.flora.forEach((f, i) => { if (f.m == null) f.m = i; }); ds.rocks.forEach((f, i) => { if (f.m == null) f.m = i; });
+  const occ = R.occ || makeOcc(), roomy = (models, f, i, k) => { const rad = footR(models[(f.m ?? i) % models.length]) * f.s * k; if (occ.hit(f.d, rad)) return false; occ.add(f.d, rad); return true; };
+  if (rk.length) scatter(rk, ds.rocks, -.06, (f, i) => roomy(rk, f, i, .8));
+  if (fl.length) scatter(flD, ds.flora, -.03, (f, i) => f.v <= keep && (dens >= 1 || ((i * .6180339) % 1) < dens) && roomy(flD, f, i, .62));
 }
 // rovers qui circulent entre les bâtiments
 function buildRovers(p, plan, group) {
@@ -583,10 +613,44 @@ export function initPlanet(canvas) {
         float rim=1.0-clamp(dot(normalize(vN),normalize(camPos-vW)),0.0,1.0); float keep=mix(1.0-fade,1.0,smoothstep(.25,.72,rim));
         gl_FragColor=vec4(c,m*keep*(.25+.75*smoothstep(-.3,.2,dot(normalize(vN),sunDir)))); }`});
   const clouds = new THREE.Mesh(new THREE.SphereGeometry(RP * 1.25, 96, 64), cloudMat); scene.add(clouds);
+  // nuages animés calculés par la carte graphique (qualités Équilibrée et Splendeur) : formes nettes en aplats, dérive lente,
+  // éclairs dans les masses épaisses côté nuit ; une seconde couche de cirrus plus haute en Splendeur
+  const cloudFrag = kind => SNOISE + `
+    uniform vec3 sunDir; uniform vec3 color; uniform vec3 camPos; uniform float fade; uniform float t; uniform float cov; uniform float seed; uniform float oct; uniform float storm; uniform vec3 tint;
+    varying vec3 vO; varying vec3 vN; varying vec3 vW;
+    float fbm(vec3 p){ float f=0.0, a=.5; for(int i=0;i<6;i++){ if(float(i)>=oct) break; f+=a*snoise(p); p=p*2.07+vec3(3.1,1.7,5.3); a*=.5; } return f; }
+    void main(){
+      vec3 d=normalize(vO); vec3 N=normalize(vN); float sl=dot(N,sunDir);
+      ${kind ? `
+      vec3 w=vec3(snoise(d*1.1+seed+t*.004),snoise(d*1.1+seed+9.0),0.0)*.4;
+      float n=fbm(d*vec3(1.4,6.5,1.4)+w+vec3(t*.03,0.0,seed))*.5+.5;
+      float e=fwidth(n)*.9+1e-4; float m=smoothstep(.62-e,.62+e,n)*smoothstep(.95,.4,abs(d.y));
+      vec3 c=mix(color,tint,.35)*(.25+clamp(sl*1.1+.2,0.0,1.0)*.9);
+      float rim=1.0-clamp(dot(N,normalize(camPos-vW)),0.0,1.0); float keep=mix(1.0-fade,1.0,smoothstep(.25,.72,rim));
+      gl_FragColor=vec4(c,m*.42*keep*(.2+.8*smoothstep(-.3,.2,sl)));` : `
+      vec3 w=vec3(snoise(d*1.3+seed),snoise(d*1.3+seed+7.0),snoise(d*1.3+seed+13.0))*.38;
+      float band=.06*cos(d.y*9.0);
+      float n=fbm(d*vec3(1.5,2.3,1.5)+w+vec3(t*.012,t*.003,seed))*.5+.5+band;
+      float th=1.0-cov, e=fwidth(n)*.8+1e-4;
+      float m=smoothstep(th-e,th+e,n), m2=smoothstep(th+.09-e,th+.09+e,n), m3=smoothstep(th+.2-e,th+.2+e,n);
+      float l=clamp(sl*1.1+.15,0.0,1.0);
+      vec3 c=mix(color,tint,.25)*mix(.84,1.0,m2)*(.12+l*.95);
+      // éclairs : quelques cellules d'orage s'allument côté nuit, dans les nuages épais
+      float night=smoothstep(.12,-.3,sl); vec3 cell=floor(d*16.0+seed); float h=fract(sin(dot(cell,vec3(12.9898,78.233,37.719))+floor(t*2.5)*3.7)*43758.5453);
+      float fl=step(1.0-.006*storm,h)*m3*night*(.55+.45*sin(t*47.0+h*30.0));
+      c+=vec3(.75,.82,1.0)*fl*1.8;
+      float rim=1.0-clamp(dot(N,normalize(camPos-vW)),0.0,1.0); float keep=mix(1.0-fade,1.0,smoothstep(.25,.72,rim));
+      gl_FragColor=vec4(c,(m*.9*(.25+.75*smoothstep(-.3,.2,sl))+fl*.6)*keep);`}
+    }`;
+  const cloudVert = 'varying vec3 vO; varying vec3 vN; varying vec3 vW; void main(){ vO=position; vN=normalize(mat3(modelMatrix)*normal); vW=(modelMatrix*vec4(position,1.0)).xyz; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }';
+  const CU = cloudMat.uniforms, procU = {sunDir: CU.sunDir, color: CU.color, camPos: CU.camPos, fade: CU.fade, t: {value: 0}, cov: {value: .5}, seed: {value: 0}, oct: {value: 5}, storm: {value: 1}, tint: {value: new THREE.Color('#ffffff')}};
+  const procMat = new THREE.ShaderMaterial({transparent: true, depthWrite: false, extensions: {derivatives: true}, uniforms: procU, vertexShader: cloudVert, fragmentShader: cloudFrag(0)});
+  const cirrus = new THREE.Mesh(new THREE.SphereGeometry(RP * 1.33, 96, 64), new THREE.ShaderMaterial({transparent: true, depthWrite: false, extensions: {derivatives: true}, uniforms: procU, vertexShader: cloudVert, fragmentShader: cloudFrag(1)}));
+  cirrus.visible = false; scene.add(cirrus);
   const atmoMat = new THREE.ShaderMaterial({
     uniforms: {col: {value: new THREE.Color('#8ab8f0')}, sunDir: {value: new THREE.Vector3(1, 0, 0)}, k: {value: 1}},
     vertexShader: 'varying vec3 vNv; varying vec3 vNw; void main(){ vNv=normalize(normalMatrix*normal); vNw=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-    fragmentShader: 'uniform vec3 col; uniform vec3 sunDir; uniform float k; varying vec3 vNv; varying vec3 vNw; void main(){ float i=pow(clamp(.78-dot(vNv,vec3(0.,0.,1.)),0.,1.),2.6); float s=clamp(dot(vNw,sunDir)+.35,0.,1.); gl_FragColor=vec4(col*i*(.2+s)*k,1.0); }',
+    fragmentShader: 'uniform vec3 col; uniform vec3 sunDir; uniform float k; varying vec3 vNv; varying vec3 vNw; void main(){ float i=pow(clamp(.78-dot(vNv,vec3(0.,0.,1.)),0.,1.),2.6); float sd=dot(vNw,sunDir); float s=clamp(sd+.35,0.,1.); float term=exp(-pow((sd-.02)*4.5,2.0)); vec3 c=mix(col,vec3(1.0,.55,.32),term*.35); gl_FragColor=vec4(c*i*(.2+s+term*.15)*k,1.0); }',
     side: THREE.BackSide, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false
   });
   const atmo = new THREE.Mesh(new THREE.SphereGeometry(RP * 1.42, 64, 48), atmoMat); scene.add(atmo);
@@ -602,7 +666,7 @@ export function initPlanet(canvas) {
   const deco = new THREE.Group(); scene.add(deco);
   const fxG = new THREE.Group(); scene.add(fxG);
   const sibs = new THREE.Group(); scene.add(sibs);
-  R = {fxG, renderer, scene, cam, ctl, planet, planetMat, clouds, atmo, atmoMat, shield, shieldMat, sun, amb, sunSprite, colony, orbit, deco, rovers: [], sibs, glow, ray: new THREE.Raycaster(), hits: [], lightsCnv: document.createElement('canvas'), smoke: []};
+  R = {fxG, renderer, scene, cam, ctl, planet, planetMat, clouds, cloudTexMat: cloudMat, cloudProc: procMat, cirrus, atmo, atmoMat, shield, shieldMat, sun, amb, sunSprite, colony, orbit, deco, rovers: [], sibs, glow, ray: new THREE.Raycaster(), hits: [], lightsCnv: document.createElement('canvas'), smoke: []};
   R.lightsTex = new THREE.CanvasTexture(R.lightsCnv); R.lightsTex.generateMipmaps = false; R.lightsTex.minFilter = THREE.LinearFilter; window.__CRP = R;
   loadModels().then(n => { if (n) console.log(`${n} modèle(s) 3D chargé(s)`); });
   const fx = document.createElement('div'); fx.id = 'pfx'; document.body.appendChild(fx); R.fx = fx;
@@ -664,7 +728,7 @@ function buildDeps(p, accent) {
     const halo = new THREE.Mesh(new THREE.RingGeometry(.44, .5, 40), new THREE.MeshBasicMaterial({color: col, transparent: true, opacity: .35, depthWrite: false, side: THREE.DoubleSide})); halo.rotation.x = -Math.PI / 2; halo.position.y = .04; g.add(halo); g.userData.halo = halo;
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(.03, .09, 1.6, 8, 1, true), new THREE.MeshBasicMaterial({color: col, transparent: true, opacity: .22, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide}));
     beam.position.y = .8; g.add(beam); g.userData.beam = beam;
-    g.scale.setScalar(s0 * .9); const up = placeAt(g, p, site.d);
+    g.scale.setScalar(s0 * .9); const up = placeAt(g, p, site.d); if (R.occ) R.occ.add(site.d, .5 * s0);
     g.userData.hit = {k: 'dep', id: k, s: idx}; g.userData.up = up;
     R.colony.add(g); R.hits.push(g); R.deps[idx] = g;
   });
@@ -702,11 +766,14 @@ function buildColony(p) {
   const {colony, orbit} = R, f = p.owner ? F(p.owner) : null, accent = f ? f.color : '#9aa3b5';
   for (const grp of [colony, orbit]) while (grp.children.length) grp.remove(grp.children[0]);
   R.hits = []; R.anim = []; R.blds = []; R.deps = {}; R.rovers = []; R.fire = R.fireGlow = R.plazaRing = null;
+  R.occ = makeOcc(); R.decoFor = null; // le décor est replanté autour de la nouvelle colonie
   if (!p.owner) { buildDeps(p, accent); buildLanded(p); return; }
   const plan = cityPlan(p), keys = Object.keys(plan.slots).filter(k => (p.b[k] || 0) > 0 || p.q.some(q => q.k === k));
   keys.forEach((k, i) => {
     const L = p.b[k] || 1, building = !p.b[k] || p.q.some(q => q.k === k), m = !p.b[k] && DECOM.site.frame ? Object.assign(DECOM.site.frame.clone(true), {userData: {anim: []}}) : buildingMesh(k, L, accent);
-    const s = BS * (1 + Math.min(L, 20) * .03); m.scale.setScalar(s);
+    let s = BS * (1 + Math.min(L, 20) * .03); m.scale.setScalar(s);
+    // les bâtiments grandissent avec leur niveau, sans déborder sur la parcelle voisine
+    { const fr = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3()); const rad = Math.max(fr.x, fr.z) / 2; if (rad > .34) { s *= .34 / rad; m.scale.setScalar(s); } m.userData.s0 = s; R.occ.add(plan.slots[k].d, Math.min(rad, .34) + .02); }
     if (building && !DECOM.site.crane) { const sc = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.6, 1.2), mats().scaf); sc.position.y = .8; m.add(sc); const bl = new THREE.Mesh(new THREE.SphereGeometry(.06, 6, 4), new THREE.MeshBasicMaterial({color: '#ffb347'})); bl.position.y = 1.65; bl.userData.blink = true; m.add(bl); }
     if (p.vit < 12) m.traverse(o => { if (o.material && o.material.color && !o.userData.win) { o.material = o.material.clone(); o.material.color.multiplyScalar(.45); } });
     const cell = plan.slots[k]; placeAt(m, p, cell.d);
@@ -715,9 +782,13 @@ function buildColony(p) {
     colony.add(m); R.hits.push(m); R.blds.push(m); R.anim.push(...m.userData.anim);
   });
   // village organique : maisons le long des rues, hameaux annexes et routes quand la population grandit
-  const r = rng(p.seed + 21), HM = DECOM.houses, SV = settlementView(p, p.pop), n = SV.houses.length; R.appear = [];
-  buildPlaza(p, plan, colony, accent); buildRoads(p, SV, colony); buildFields(p, SV, colony); buildPeople(p, SV, plan, colony);
-  const items = SV.houses.map((h, i) => ({d: h.d, t: h.t, r: (r() < .5 ? 0 : Math.PI) + (r() - .5) * .25, s: .8 + r() * .35, m: Math.floor(r() * 99), x: r()}));
+  const r = rng(p.seed + 21), HM = DECOM.houses, SV = settlementView(p, p.pop); R.appear = [];
+  buildPlaza(p, plan, colony, accent);
+  const hr = (HM.small.length ? footR(HM.small[0]) : .08) * .9;
+  const items = SV.houses.map((h, i) => ({d: h.d, t: h.t, r: (r() < .5 ? 0 : Math.PI) + (r() - .5) * .25, s: .8 + r() * .35, m: Math.floor(r() * 99), x: r()}))
+    .filter(f => { const rad = hr * f.s; if (R.occ.hit(f.d, rad)) return false; R.occ.add(f.d, rad); return true; });
+  const n = items.length;
+  buildRoads(p, SV, colony); buildFields(p, SV, colony); buildPeople(p, SV, plan, colony);
   if (n && HM.small.length) {
     if (PV.emerge) { // fondation : les premières maisons sortent de terre une à une
       items.forEach((f, i) => { const src = HM.small[f.m % HM.small.length], o = src.clone(true); placeAt(o, p, f.d, -.01); o.rotateY(yawAlong(o, f.t) + f.r); o.userData.s = f.s; o.userData.at = 1.2 + i * 1.1; o.scale.setScalar(.001); colony.add(o); R.appear.push(o); });
@@ -746,7 +817,7 @@ function buildColony(p) {
     const g = gen(p), c = (plan.slots.gov || Object.values(plan.slots)[0] || {d: siteOf(p)}).d, n = Math.min(p.tur, 24), Lm = (p.turL || 0) >= 4 ? 10 : (p.turL || 0) >= 2 ? 5 : 1;
     for (let i = 0; i < n; i++) {
       const a = i / n * 6.283 + .4; let d = null;
-      for (const rr of [.3, .24, .36, .19]) { const t = offset(c, Math.cos(a) * rr, Math.sin(a) * rr); if (g.info(...t).land) { d = t; break; } }
+      for (const rr of [.3, .24, .36, .42, .19, .5]) for (const da of [0, .15, -.15, .3, -.3]) { if (d) break; const t = offset(c, Math.cos(a + da) * rr, Math.sin(a + da) * rr); if (g.info(...t).land && !R.occ.hit(t, .12)) { d = t; R.occ.add(t, .12); } }
       if (!d) continue;
       const m = buildingMesh('def', Lm, accent); m.scale.setScalar(BS * (.5 + (p.turL || 0) * .04)); placeAt(m, p, d);
       m.userData.hit = {k: 'b', id: 'def'}; colony.add(m); R.anim.push(...(m.userData.anim || []));
@@ -819,11 +890,15 @@ function setTerrain(p) {
   R.terr = t; R.terrFor = p.id; R.planet.geometry = t.geo; R.look = t.look; return true;
 }
 export function openPlanet(pid, emerge) {
+  if (PV.open && R.cam) R.lastLen = R.cam.position.length();
   const p = P(pid); PV.pid = pid; PV.open = true; PV.t0 = performance.now(); PV.emerge = !!emerge;
   R.renderer.domElement.style.display = 'block';
   // maillage low poly (en cache) puis nuages peints dans le worker
   const ty = PT[p.type]; setTerrain(p);
   R.clouds.visible = false; const ckey = p.id + ':' + p.seed + ':' + p.type;
+  { const U = R.cloudProc.uniforms; U.cov.value = {oce: .47, jar: .42, ter: .4, tox: .5, gla: .36, des: .2}[p.type] ?? .34; U.storm.value = {oce: 1.6, jar: 1, ter: 1, tox: 2.2, gla: .2, des: .3}[p.type] ?? .5;
+    U.seed.value = (p.seed % 997) * .37; U.tint.value.set({tox: '#d8e07a', des: '#e8c9a0', gla: '#dfefff'}[p.type] || '#ffffff'); }
+  buildMotes(p);
   if (PAINT.has(ckey)) applyPaint(p, PAINT.get(ckey)); else requestPaint(p, 512, 256, r => { PAINT.set(ckey, r); if (PAINT.size > 8) PAINT.delete(PAINT.keys().next().value); applyPaint(p, r); });
   const LK = planetLook(p); R.look = LK; R.atmoBase = LK.atmo ? new THREE.Color(...LK.atmo) : null;
   R.atmo.visible = !!R.atmoBase; if (R.atmoBase) R.atmoMat.uniforms.col.value.copy(R.atmoBase);
@@ -839,10 +914,32 @@ export function openPlanet(pid, emerge) {
   frameColony(emerge ? 2.2 : 1);
   R.resize();
 }
+// particules d'ambiance près du sol : lucioles la nuit, pollen le jour, neige sur les mondes glacés, cendres sur les volcans
+function buildMotes(p) {
+  if (R.motes) { R.scene.remove(R.motes); R.motes.geometry.dispose(); R.motes = null; }
+  const fx = Q().fx || 0; if (!fx || p.type === 'gaz' || p.type === 'ast') return;
+  const n = Math.round(900 * fx), r = rng(p.seed + 999), site = siteOf(p), pos = [], ph = [];
+  for (let i = 0; i < n; i++) { const d = offset(site, (r() - .5) * 1.4, (r() - .5) * 1.4), h = surfR(p, d) + .05 + r() * .7; pos.push(d[0] * h, d[1] * h, d[2] * h); ph.push(r()); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('ph', new THREE.Float32BufferAttribute(ph, 1));
+  const kind = p.type === 'gla' ? 2 : p.type === 'vol' ? 3 : p.type === 'des' ? 4 : 1, col = {1: '#fff3a8', 2: '#ffffff', 3: '#ff8a3c', 4: '#f0d6a0'}[kind];
+  const m = new THREE.ShaderMaterial({transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: {t: {value: 0}, col: {value: new THREE.Color(col)}, kind: {value: kind}, sunDir: {value: new THREE.Vector3(1, 0, 0)}, scale: {value: innerHeight}},
+    vertexShader: `attribute float ph; uniform float t; uniform float kind; uniform vec3 sunDir; uniform float scale; varying float vA;
+      void main(){ vec3 up=normalize(position); vec3 e=normalize(cross(up,vec3(0.0,1.0,0.0)+.001)); vec3 n=cross(up,e);
+        float sp = kind==2.0 ? .12 : kind==3.0 ? .2 : .05; float y = kind==2.0 ? -mod(t*sp+ph*3.0,1.0)*.6 : kind==3.0 ? mod(t*sp+ph*3.0,1.0)*.7 : 0.0;
+        vec3 p=position+e*sin(t*.6+ph*40.0)*.08+n*cos(t*.5+ph*23.0)*.08+up*y;
+        float day=clamp(dot(up,sunDir)*2.0+.5,0.0,1.0);
+        vA = kind==1.0 ? mix((.5+.5*sin(t*3.0+ph*60.0))*1.0,.35,day) : kind==2.0 ? .75 : kind==3.0 ? (1.0-mod(t*sp+ph*3.0,1.0)) : .4;
+        vec4 mv=modelViewMatrix*vec4(p,1.0); gl_PointSize=(kind==1.0 ? mix(5.0,2.5,day) : 3.5)*scale/600.0*(6.0/-mv.z); gl_Position=projectionMatrix*mv; }`,
+    fragmentShader: 'uniform vec3 col; varying float vA; void main(){ float d=length(gl_PointCoord-.5); float a=smoothstep(.5,.0,d); gl_FragColor=vec4(col*a*vA,a*vA); }'});
+  R.motes = new THREE.Points(g, m); R.motes.frustumCulled = false; R.scene.add(R.motes);
+}
 // caméra : toujours en orbite autour du centre de la planète
 function frameColony(k = 1) {
   R.ctl.target.set(0, 0, 0); R.cam.up.set(0, 1, 0); R.fly = null; R.ctl.vx = R.ctl.vy = 0; R.ctl.zoomTo = null;
   const d = V3(siteOf(P(PV.pid))), {N} = tangent(siteOf(P(PV.pid)));
+  // on garde le niveau de zoom de la dernière visite (sauf à la fondation, qui part de loin)
+  if (k === 1 && R.lastLen) k = clamp(R.lastLen / 13.24, (RP + .8) / 13.24, 3);
   R.cam.position.copy(d).multiplyScalar(13 * k).addScaledVector(V3(N), -2.5 * k); R.ctl.update();
 }
 // recentre la caméra sur un bâtiment (ou sur la ville pour un projet, sur le chantier spatial pour un vaisseau)
@@ -879,7 +976,7 @@ export function planetView(mode) {
   flyTo(V3(s.d), clamp(R.cam.position.length(), RP + 4, RP + 8)); PV.focusSite = s.i;
   return `${k === 'M' ? 'Filon de métal' : 'Gisement de cristaux'} ${n + 1}/${list.length} · richesse ×${s.rich}`;
 }
-export function closePlanet() { PV.open = false; if (R) R.renderer.domElement.style.display = 'none'; }
+export function closePlanet() { if (R && PV.open) R.lastLen = R.cam.position.length(); PV.open = false; if (R) R.renderer.domElement.style.display = 'none'; }
 export function planetScreen(k) { // position écran d'un bâtiment (pour le tutoriel)
   const o = R && R.blds && R.blds.find(b => b.userData.k === k); if (!o) return null;
   const v = o.getWorldPosition(new THREE.Vector3()).project(R.rcam || R.cam); return {x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight};
@@ -902,6 +999,9 @@ export function renderPlanet(dt) {
   const vit = p.owner ? p.vit / 100 : 1; R.planetMat.uniforms.vit.value = vit;
   for (const f of R.fxAnim || []) f(t);
   if (R.atmo.visible && R.atmoBase) { const base = R.atmoBase.clone(); R.atmoMat.uniforms.col.value.copy(base.lerp(new THREE.Color('#9a7a52'), (1 - vit) * .8)); }
+  { const fx = Q().fx || 0, proc = fx > 0; R.clouds.material = proc ? R.cloudProc : R.cloudTexMat; const U = R.cloudProc.uniforms; U.t.value = t; U.oct.value = fx >= 1 ? 5 : 4;
+    R.cirrus.visible = R.clouds.visible && fx >= 1; R.cirrus.rotation.y = t * .011;
+    if (R.motes) { R.motes.visible = fx > 0 && R.cam.position.length() < RP + 11; R.motes.material.uniforms.t.value = t; R.motes.material.uniforms.sunDir.value.copy(sunDir); } }
   R.clouds.rotation.y = t * .006; if (R.clouds.visible) { R.clouds.material.uniforms.color.value.set(vit < .5 ? '#b8a890' : '#ffffff'); R.clouds.material.uniforms.sunDir.value.copy(sunDir); const cu = R.clouds.material.uniforms; cu.camPos.value.copy((R.rcam || R.cam).position); cu.fade.value = clamp((24 - R.cam.position.length()) / 14, 0, 1) * .9; }
   const em = PV.emerge ? clamp((performance.now() - PV.t0) / 9000, 0, 1) : 1;
   R.planetMat.uniforms.lightK.value = 1.5 * em;
@@ -910,7 +1010,7 @@ export function renderPlanet(dt) {
   mats().win.color.setRGB(.25 + .75 * night, .22 + .63 * night, .15 + .42 * night);
   R.amb.intensity = .22 + .3 * night;
   // apparition des bâtiments
-  for (const b of R.blds) { const a = PV.emerge ? clamp(em * 3.2 - b.userData.idx * .4, 0, 1) : 1; b.visible = a > 0; const s0 = BS * (1 + Math.min(p.b[b.userData.k] || 1, 20) * .03); b.scale.set(s0, s0 * Math.max(.02, a), s0); }
+  for (const b of R.blds) { const a = PV.emerge ? clamp(em * 3.2 - b.userData.idx * .4, 0, 1) : 1; b.visible = a > 0; const s0 = b.userData.s0 || BS; b.scale.set(s0, s0 * Math.max(.02, a), s0); }
   { const now = performance.now() / 1000, es = (performance.now() - PV.t0) / 1000;
     if (R.peopleMesh) R.peopleMesh.visible = R.cam.position.length() < RP + 13; // invisibles de loin : on ne les dessine pas
     if (R.peopleMat) { R.peopleMat.uniforms.time.value = now; R.peopleMat.uniforms.birth.value = PV.emerge ? PV.t0 / 1000 : -1; R.peopleMat.uniforms.sunDir.value.copy(sunDir); }

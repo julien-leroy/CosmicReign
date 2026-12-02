@@ -197,8 +197,8 @@ export function depositSites(p, res0C) {
 
 // ---------- décor : flore et rochers, selon le biome (rien n'est stocké) ----------
 const DECO = new Map(), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-export function decoSites(p) {
-  const key = `${p.id}:${p.seed}:${p.type}`; let r = DECO.get(key); if (r) return r;
+export function decoSites(p, dens = 1) {
+  const key = `${p.id}:${p.seed}:${p.type}:${dens}`; let r = DECO.get(key); if (r) return r;
   const g = gen(p), flora = [], rocks = [];
   if (!g.T.gas) {
     let s = (p.seed * 2654435761) >>> 0 || 7; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
@@ -209,23 +209,23 @@ export function decoSites(p) {
     const HS = (p.owner || p.site) ? [...settlementPlan(p).main.houses, ...settlementPlan(p).annexes.flatMap(a => a.houses)].map(h => h.d) : [];
     const lush = ({jar: 1, ter: .8, oce: .7, tox: .6, vol: .45, gla: .5, des: .5, ast: 0}[p.type] ?? .3) * BD;
     for (const d0 of fib()) {
-      const d = offset(d0, (rnd() - .5) * .05, (rnd() - .5) * .05), inf = g.info(...d); if (rnd() > .5) continue;
+      const d = offset(d0, (rnd() - .5) * .05, (rnd() - .5) * .05), inf = g.info(...d); if (rnd() > Math.min(.95, .5 * dens)) continue;
       if (!inf.land || Math.acos(Math.min(1, dot(d, site))) < cityR + .03) continue;
       if (deps.some(q => dot(q.d, d) > .996)) continue;
       const sl = slopeAt(g, d), x = rnd();
       // flore : terrains doux, humides, tempérés (ou adaptés au type)
       const fit = lush * (.45 + inf.moist * .9) * (p.type === 'gla' || p.type === 'vol' ? 1 : Math.max(0, .35 + inf.temp)) * (sl < 1.6 ? 1 : .2);
-      if (x < fit * .6) { // bosquets : chaque graine de flore donne un petit groupe (forêts denses, oasis, touffes)
-        const k = 1 + Math.floor(rnd() * CL);
+      if (x < fit * .6 * (dens > 1 ? 1.6 : 1)) { // bosquets : chaque graine de flore donne un petit groupe (forêts denses, oasis, touffes)
+        const k = 1 + Math.floor(rnd() * CL * Math.min(2, dens));
         for (let j = 0; j < k; j++) {
-          const q = j ? offset(d, (rnd() + rnd() - 1) * .05, (rnd() + rnd() - 1) * .05) : d;
+          const sp = .05 * Math.min(2.2, dens), q = j ? offset(d, (rnd() + rnd() - 1) * sp, (rnd() + rnd() - 1) * sp) : d;
           if (j && (!g.info(...q).land || Math.acos(Math.min(1, dot(q, site))) < cityR + .03 || HS.some(h => dot(h, q) > .9995))) continue;
           flora.push({d: q, s: .7 + rnd() * .7, v: rnd(), r: rnd() * 6.283});
         }
       }
       // rochers : pentes, hauteurs, déserts et astéroïdes
       else if (x > 1 - (.01 + Math.min(.05, sl * .012 + Math.max(0, inf.alt) * .04) + (p.type === "des" || p.type === "ast" ? .03 : 0))) rocks.push({d, s: .6 + rnd() * .9, v: rnd(), r: rnd() * 6.283});
-      if (flora.length > 1200 && rocks.length > 120) break;
+      if (flora.length > 1200 * dens && rocks.length > 120) break;
     }
   }
   const CAP = {forest: 750, autumn: 650, boreal: 700, tropical: 550, snow: 380, desert: 200, dead: 260, alien: 340}[planetLook(p).biome] ?? 150;

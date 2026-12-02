@@ -143,6 +143,13 @@ export const AI_LEVELS = {
   brutal: {n: 'Impitoyable', d: 'Presque toujours connectée, une guerre quasi permanente.', eco: 1.35, think: 90, aggr: 1.9, war: 1.05, sessions: 10}
 };
 export const AI_MAX = {large: 10, medium: 6, small: 4};
+// extraction manuelle : trois améliorations d'empire, presque gratuites au début, exponentielles ensuite
+// cadence : un coup de pioche récupéré toutes les 5 s au départ, 1 s au maximum (niveau 10, très cher)
+export const MINE_UP = {
+  cd: {n: 'Cadence d’extraction', d: 'Vos équipes récupèrent plus vite : un coup de pioche toutes les {v}.', max: 10, v: L => Math.max(1, 5 * Math.pow(.85, L)), cost: L => ({M: Math.round(40 * Math.pow(2.3, L)), E: Math.round(25 * Math.pow(2.3, L))})},
+  yld: {n: 'Outils d’extraction', d: 'Chaque coup rapporte davantage : rendement {v}.', max: 12, v: L => 1 + .25 * L, cost: L => ({M: Math.round(60 * Math.pow(2, L)), C: Math.round(10 * Math.pow(2, L))})},
+  cap: {n: 'Équipes d’extraction', d: 'Plus de coups en réserve par planète : {v} de base, plus un par tranche de 2 M d’habitants (10 au plus).', max: 15, v: L => 6 + 4 * L, cost: L => ({M: Math.round(30 * Math.pow(1.9, L)), E: Math.round(20 * Math.pow(1.9, L))})}
+};
 // tourelles de défense : construites à l'unité, améliorées par niveau (le niveau maximum suit la Défense orbitale)
 export const TUR = {n: 'Tourelle', d: 'Tire sur les flottes qui attaquent la planète et encaisse une partie des coups.', cost: {M: 150, E: 60, C: 25}, t: 120, atk: 10, hp: 40,
   max: p => 3 + 2 * (p.b.def || 0) + (p.proj && p.proj.bastion ? 6 : 0), lvlMax: p => 1 + (p.b.def || 0), up: L => ({M: Math.round(400 * Math.pow(1.7, L)), E: Math.round(300 * Math.pow(1.7, L)), C: Math.round(120 * Math.pow(1.7, L))}), upT: L => Math.round(300 * Math.pow(1.5, L)), k: L => 1 + .3 * L};

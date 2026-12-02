@@ -17,6 +17,15 @@ function radialTex(stops, size = 64) {
   const gr = g.createRadialGradient(h, h, 0, h, h, h); stops.forEach(([o, a]) => gr.addColorStop(o, `rgba(255,255,255,${a})`));
   g.fillStyle = gr; g.fillRect(0, 0, size, size); return new THREE.CanvasTexture(c);
 }
+function glintTex(size = 128) { // étoile à quatre aigrettes
+  const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d'), h = size / 2;
+  const gr = g.createRadialGradient(h, h, 0, h, h, h * .35); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.25, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, size, size);
+  for (const [w, l] of [[size * .018, h], [size * .01, h * .62]]) for (const a of [0, Math.PI / 2, ...(l < h ? [Math.PI / 4, -Math.PI / 4] : [])]) {
+    g.save(); g.translate(h, h); g.rotate(a); const lg = g.createLinearGradient(-l, 0, l, 0); lg.addColorStop(0, 'rgba(255,255,255,0)'); lg.addColorStop(.5, 'rgba(255,255,255,.9)'); lg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = lg; g.fillRect(-l, -w / 2, l * 2, w); g.restore();
+  }
+  const t = new THREE.CanvasTexture(c); t.minFilter = THREE.LinearMipmapLinearFilter; return t;
+}
 function ringTex() {
   const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
   g.strokeStyle = '#fff'; g.lineWidth = 4; g.beginPath(); g.arc(32, 32, 25, 0, 6.283); g.stroke();
@@ -55,6 +64,46 @@ function fogTex(seed, res, sharp = 1) {
     const i = (x + y * res) * 4; d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = a * 255;
   }
   g.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(c); t.minFilter = THREE.LinearMipmapLinearFilter; return t;
+}
+// brumes calculées par la carte graphique : bruit simplex fractal à déformation de domaine, en haute résolution (net, sans grain)
+// styles : 0 volutes, 1 filaments (crêtes), 2 nœuds lumineux, 3 poussière (bords plus francs)
+const SIMPLEX3 = `vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;} vec4 mod289(vec4 x){return x-floor(x*(1.0/289.0))*289.0;} vec4 permute(vec4 x){return mod289(((x*34.0)+1.0)*x);} vec4 taylorInvSqrt(vec4 r){return 1.79284291400159-0.85373472095314*r;}
+float snoise(vec3 v){ const vec2 C=vec2(1.0/6.0,1.0/3.0); const vec4 D=vec4(0.0,0.5,1.0,2.0); vec3 i=floor(v+dot(v,C.yyy)); vec3 x0=v-i+dot(i,C.xxx); vec3 g=step(x0.yzx,x0.xyz); vec3 l=1.0-g; vec3 i1=min(g.xyz,l.zxy); vec3 i2=max(g.xyz,l.zxy);
+ vec3 x1=x0-i1+C.xxx; vec3 x2=x0-i2+C.yyy; vec3 x3=x0-D.yyy; i=mod289(i); vec4 p=permute(permute(permute(i.z+vec4(0.0,i1.z,i2.z,1.0))+i.y+vec4(0.0,i1.y,i2.y,1.0))+i.x+vec4(0.0,i1.x,i2.x,1.0));
+ float n_=0.142857142857; vec3 ns=n_*D.wyz-D.xzx; vec4 j=p-49.0*floor(p*ns.z*ns.z); vec4 x_=floor(j*ns.z); vec4 y_=floor(j-7.0*x_); vec4 x=x_*ns.x+ns.yyyy; vec4 y=y_*ns.x+ns.yyyy; vec4 h=1.0-abs(x)-abs(y);
+ vec4 b0=vec4(x.xy,y.xy); vec4 b1=vec4(x.zw,y.zw); vec4 s0=floor(b0)*2.0+1.0; vec4 s1=floor(b1)*2.0+1.0; vec4 sh=-step(h,vec4(0.0)); vec4 a0=b0.xzyw+s0.xzyw*sh.xxyy; vec4 a1=b1.xzyw+s1.xzyw*sh.zzww;
+ vec3 p0=vec3(a0.xy,h.x); vec3 p1=vec3(a0.zw,h.y); vec3 p2=vec3(a1.xy,h.z); vec3 p3=vec3(a1.zw,h.w); vec4 norm=taylorInvSqrt(vec4(dot(p0,p0),dot(p1,p1),dot(p2,p2),dot(p3,p3))); p0*=norm.x; p1*=norm.y; p2*=norm.z; p3*=norm.w;
+ vec4 m=max(0.6-vec4(dot(x0,x0),dot(x1,x1),dot(x2,x2),dot(x3,x3)),0.0); m=m*m; return 42.0*dot(m*m,vec4(dot(p0,x0),dot(p1,x1),dot(p2,x2),dot(p3,x3))); }`;
+let FOGQ = null;
+function fogTexGPU(renderer, seed, res, style) {
+  if (!FOGQ) {
+    const mat = new THREE.ShaderMaterial({uniforms: {seed: {value: 0}, style: {value: 0}, oct: {value: 6}}, depthTest: false, depthWrite: false,
+      vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.0,1.0); }',
+      fragmentShader: SIMPLEX3 + `
+        uniform float seed; uniform float style; uniform float oct; varying vec2 vUv;
+        float fbm(vec3 p){ float f=0.0, a=.5; for(int i=0;i<9;i++){ if(float(i)>=oct) break; f+=a*snoise(p); p=p*2.03+vec3(1.7,9.2,3.1); a*=.5; } return f; }
+        float ridge(vec3 p){ float f=0.0, a=.5; for(int i=0;i<9;i++){ if(float(i)>=oct) break; f+=a*(1.0-abs(snoise(p))); p=p*2.11+vec3(4.1,2.3,7.7); a*=.5; } return f; }
+        void main(){
+          vec2 q=(vUv-.5)*2.0; vec3 p=vec3(q*1.5,seed);
+          vec3 w=vec3(fbm(p*.6+vec3(seed*1.3,0.,0.)),fbm(p*.6+vec3(0.,seed*.7+4.,0.)),0.)*.9;
+          float n = style<.5 ? fbm(p+w)*.5+.5 : style<1.5 ? pow(ridge(p*.9+w*.6),3.0)*1.25 : style<2.5 ? fbm(p*1.3+w)*.5+.5 : fbm(p*1.2+w)*.5+.5;
+          float det = fbm(p*3.0+w)*.5+.5;
+          float r=length(q), fall=smoothstep(1.0,.35,r); fall*=fall;
+          float lo = style<.5 ? .38 : style<1.5 ? .42 : style<2.5 ? .52 : .46, hi = style>2.5 ? lo+.16 : lo+.42;
+          float a=smoothstep(lo,hi,n)*fall;
+          if(style>1.5&&style<2.5) a*=.55+.9*smoothstep(.55,.85,det);
+          // structure interne : la lumière varie dans la brume (plus de relief une fois colorée)
+          float b = style>2.5 ? 1.0 : .7+.35*det+.35*smoothstep(.62,.95,n);
+          gl_FragColor=vec4(vec3(b),clamp(a,0.,1.));
+        }`});
+    FOGQ = {mat, scene: new THREE.Scene(), cam: new THREE.Camera()};
+    FOGQ.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat));
+  }
+  const rt = new THREE.WebGLRenderTarget(res, res, {minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, depthBuffer: false});
+  FOGQ.mat.uniforms.seed.value = seed; FOGQ.mat.uniforms.style.value = style; FOGQ.mat.uniforms.oct.value = res >= 1024 ? 6 : res >= 512 ? 5 : 4;
+  const prev = renderer.getRenderTarget(); renderer.setRenderTarget(rt); renderer.render(FOGQ.scene, FOGQ.cam); renderer.setRenderTarget(prev);
+  rt.texture.anisotropy = renderer.capabilities.getMaxAnisotropy ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 1;
+  return rt.texture;
 }
 // points scintillants à taille variable
 function twinkleMat(map, additive = true) {
@@ -157,7 +206,12 @@ function buildDisc(G) {
   const D = R.disc, q = Q(), S = galaxyShape(G.gseed);
   while (D.children.length) { const c = D.children.pop(); if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); }
   R.mats = R.mats.filter(m => !m.userData.disc);
-  if (!R.fog || R.fogRes !== q.fogRes) { R.fogRes = q.fogRes; R.fog = [fogTex(7, q.fogRes), fogTex(91, q.fogRes, 1.3), fogTex(1234, q.fogRes, .8), fogTex(555, q.fogRes, 1.6)]; }
+  if (!R.fog || R.fogRes !== q.fogRes) {
+    if (R.fog) for (const t of R.fog) t.dispose();
+    R.fogRes = q.fogRes;
+    try { R.fog = [[3.1, 0], [7.7, 1], [12.3, 0], [19.9, 2], [27.4, 1], [33.3, 3]].map(([sd, st_]) => fogTexGPU(R.renderer, sd, q.fogRes, st_)); }
+    catch (e) { R.fog = [fogTex(7, 256), fogTex(91, 256, 1.3), fogTex(1234, 256, .8), fogTex(555, 256, 1.6), fogTex(9, 256), fogTex(77, 256, 1.6)]; }
+  }
   let seed = (G.gseed || 1) >>> 0; const r = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296, R_ = (a, b) => a + (b - a) * r();
   const g = () => { let u = 0, v = 0; while (!u) u = r(); while (!v) v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(6.283 * v); };
   const pos = [], col = [], size = [], ph = [];
@@ -181,15 +235,26 @@ function buildDisc(G) {
   };
   const F = R.fog, hazeC = ['#3a4fae', '#5a3f9e', '#2f6a9a', '#7a4a8a'], nebC = ['#ff4fa0', '#4f7dff', '#36d6c8', '#8f5cff', '#ff9a4a', '#5fb8ff', '#ff6a6a'];
   // grande brume diffuse qui suit les bras
-  for (let i = 0, n = Math.round(150 * q.fog); i < n; i++) { const p = sample(S, r, g, r() < .85 ? 'arm' : 'spur'); spr(F[i % 4], hazeC[i % hazeC.length], R_(.08, .15), p.x, g() * 4, p.z, R_(90, 240), R_(.45, .8), R_(0, 6.28)); }
+  const haze = [F[0], F[2]], wisp = [F[1], F[4]], knot = F[3], dust = F[5];
+  for (let i = 0, n = Math.round(120 * q.fog); i < n; i++) { const p = sample(S, r, g, r() < .85 ? 'arm' : 'spur'); spr(haze[i % 2], hazeC[i % hazeC.length], R_(.07, .13), p.x, g() * 4, p.z, R_(90, 240), R_(.45, .8), R_(0, 6.28)); }
+  // filaments lumineux qui dessinent les bras (nets, fins)
+  for (let i = 0, n = Math.round(60 * q.fog); i < n; i++) { const p = sample(S, r, g, r() < .8 ? 'arm' : 'spur'); spr(wisp[i % 2], nebC[(i * 3) % nebC.length], R_(.08, .16), p.x, g() * 3, p.z, R_(70, 170), R_(.4, .7), R_(0, 6.28)); }
   // nébuleuses le long des bras
-  for (let i = 0, n = Math.round(170 * q.fog); i < n; i++) { const p = sample(S, r, g, r() < .7 ? 'arm' : 'spur'); spr(F[(i + 1) % 4], nebC[(i * 7) % nebC.length], R_(.08, .2), p.x, g() * 5, p.z, R_(30, 110), R_(.5, .9), R_(0, 6.28)); }
+  for (let i = 0, n = Math.round(170 * q.fog); i < n; i++) { const p = sample(S, r, g, r() < .7 ? 'arm' : 'spur'); spr(i % 3 ? haze[i % 2] : knot, nebC[(i * 7) % nebC.length], R_(.08, .2), p.x, g() * 5, p.z, R_(30, 110), R_(.5, .9), R_(0, 6.28)); }
   // régions de formation d'étoiles : les amas brillent de nébuleuses vives
-  for (const c of S.clumps) { const hue = c.hue < .5 ? ['#ff4f8f', '#ff7ab0', '#ffb0d0'] : ['#5fd0ff', '#36d6c8', '#a8f0ff']; for (let j = 0, n = Math.max(1, Math.round((3 + c.k * 3) * q.fog)); j < n; j++) spr(F[j % 4], hue[j % 3], R_(.1, .24) * c.k, c.x + g() * c.rad * .4, g() * 3, c.z + g() * c.rad * .4, c.rad * R_(1.2, 2.6), R_(.6, 1), R_(0, 6.28), true, 2); }
+  for (const c of S.clumps) { const hue = c.hue < .5 ? ['#ff4f8f', '#ff7ab0', '#ffb0d0'] : ['#5fd0ff', '#36d6c8', '#a8f0ff']; for (let j = 0, n = Math.max(1, Math.round((3 + c.k * 3) * q.fog)); j < n; j++) spr(j % 2 ? knot : haze[0], hue[j % 3], R_(.1, .24) * c.k, c.x + g() * c.rad * .4, g() * 3, c.z + g() * c.rad * .4, c.rad * R_(1.2, 2.6), R_(.6, 1), R_(0, 6.28), true, 2); }
+  // nœuds de formation d'étoiles : petits, vifs et nets, avec leurs jeunes étoiles
+  for (const c of S.clumps) {
+    const hue = c.hue < .5 ? ['#ff5c9a', '#ff9ac4'] : ['#6fe0ff', '#b4f4ff'];
+    for (let j = 0, n = Math.round((4 + c.k * 5) * q.fog); j < n; j++) spr(knot, hue[j % 2], R_(.25, .5), c.x + g() * c.rad * .35, g() * 2, c.z + g() * c.rad * .35, R_(6, 18), R_(.7, 1), R_(0, 6.28), true, 2);
+  }
+  // étoiles brillantes à aigrettes, semées dans les bras
+  if (!R.glint) R.glint = glintTex(Math.min(256, q.spriteRes * 2));
+  for (let i = 0, n = Math.round(90 * q.stars); i < n; i++) { const p = sample(S, r, g, r() < .7 ? 'arm' : 'clump'), c = r() < .5 ? '#cfe2ff' : r() < .5 ? '#fff1d6' : '#ffc6e0'; spr(R.glint, c, R_(.5, .95), p.x, g() * 3, p.z, R_(5, 11), 1, R_(0, .8), true, 5); }
   // couloirs de poussière sombres, sur le bord intérieur des bras
   for (let i = 0, n = Math.round(150 * q.fog); i < n; i++) {
     const ai = Math.floor(r() * S.arms.length), A = S.arms[ai], rr = R_(Math.max(60, A.r0), A.rmax - 20), a = shapeArm(S, ai, rr) - R_(.1, .2);
-    spr(F[(i + 2) % 4], '#000000', R_(.3, .55), Math.cos(a) * rr, g() * 2, Math.sin(a) * rr, R_(28, 80), R_(.35, .65), a + 1.57, false, 3);
+    spr(dust, '#000000', R_(.3, .55), Math.cos(a) * rr, g() * 2, Math.sin(a) * rr, R_(28, 80), R_(.35, .65), a + 1.57, false, 3);
   }
   // cœur lumineux (étiré par la barre)
   for (const [k, o, c] of [[420, .32, '#ffb070'], [210, .55, '#ffcf99'], [80, .9, '#fff4e0']]) spr(R.glow, c, o, 0, 0, 0, k, S.bar ? .75 : 1, S.bar ? -S.bar.ang : 0, true, 4);
@@ -226,7 +291,7 @@ export function buildGalaxy() {
   R.zones = G.zones.map(z => {
     const g = new THREE.Group(), col = ZT[z.tier - 1].col, layers = [];
     for (let i = 0; i < 3; i++) {
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({map: R.clouds[i], color: col, transparent: true, opacity: .55, depthWrite: false, blending: THREE.AdditiveBlending}));
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({map: R.fog ? R.fog[[3, 0, 1][i]] : R.clouds[i], color: col, transparent: true, opacity: R.fog ? [.85, .55, .45][i] : .55, depthWrite: false, blending: THREE.AdditiveBlending}));
       const k = (16 + z.tier * 5) * (1 - i * .18); s.scale.set(k, k, 1); s.material.rotation = i * 2; g.add(s); layers.push(s);
     }
     const core = new THREE.Sprite(new THREE.SpriteMaterial({map: R.glow, color: col, transparent: true, opacity: .9, depthWrite: false, blending: THREE.AdditiveBlending}));

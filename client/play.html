@@ -169,14 +169,19 @@ code{background:rgba(255,255,255,.07);padding:1px 5px;border-radius:4px;font-siz
  .rc{min-width:auto}.rc b{font-size:14.5px}.rc small{font-size:10px;white-space:nowrap}
  #status{flex:1 1 100%;justify-content:flex-start;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:6px}
  /* navigation : barre d'onglets en bas, à portée de pouce */
- #nav{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;background:rgba(8,12,26,.96);border-top:1px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom));z-index:7}
- #nav .btn{flex-direction:column;gap:2px;min-height:50px;border:0;background:none;font-size:10.5px;padding:4px 0;border-radius:10px;position:relative;color:var(--mute)}
+ #nav{position:fixed;left:0;right:0;bottom:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;background:rgba(8,12,26,.96);border-top:1px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom));z-index:7}
+ #nav .btn{flex-direction:column;gap:2px;min-height:50px;border:0;background:none;font-size:9.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:4px 0;border-radius:10px;position:relative;color:var(--mute)}
  #nav .btn.on{background:color-mix(in srgb,var(--me) 16%,transparent);color:var(--ink)}
  #nav .btn svg{width:21px;height:21px}
  #nav .badge{position:absolute;top:3px;right:calc(50% - 20px)}
  /* panneaux contextuels : feuille en bas de l'écran, réduite par défaut, agrandie d'un appui sur la poignée */
  #side,#pside{top:auto;bottom:var(--navh);left:0;right:0;width:auto;border-radius:18px 18px 0 0;border-width:1px 0 0;max-height:36vh;padding:0 14px 14px;transition:max-height .25s ease}
  body.sheet-full #side,body.sheet-full #pside{max-height:calc(100% - var(--toph) - var(--navh) - 6px)}
+ /* feuille rangée : seule la poignée dépasse, la planète occupe tout l'écran */
+ body.sheet-min #side,body.sheet-min #pside{max-height:30px;overflow:hidden}
+ body.sheet-min #crumb{display:none}
+ .grab{touch-action:none}
+ #side.drag,#pside.drag{transition:none}
  .grab{display:flex;justify-content:center;align-items:center;position:sticky;top:0;width:calc(100% + 28px);margin:0 -14px 2px;height:26px;border:0;background:var(--panel);cursor:pointer;z-index:2}
  .grab i{width:44px;height:5px;border-radius:3px;background:rgba(200,215,255,.35)}
  .tabs{top:26px}
