@@ -87,6 +87,16 @@ sudo certbot --nginx -d cosmic-reign.julienfluenceur.online   # certificat HTTPS
 
 Le DNS du domaine (enregistrement A) doit pointer vers l'adresse IP du serveur.
 
+Avec **Caddy** à la place de nginx (HTTPS automatique), dans le `Caddyfile` :
+
+```
+cosmic-reign.julienfluenceur.online {
+    reverse_proxy localhost:9500
+}
+```
+
+`npm start` seul ne compile rien : après un `git clone` ou un `git pull`, lancez `npm run build` (ou `npm run serve`, qui compile puis démarre). Si la compilation signale « vite: not found », installez aussi les dépendances de développement : `npm install --include=dev`.
+
 ## Architecture
 
 ```

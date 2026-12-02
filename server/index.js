@@ -13,6 +13,11 @@ const HOST = process.env.HOST || '0.0.0.0';
 const DB_PATH = process.env.DB_PATH || path.join(root, 'data', 'cosmicreign.sqlite');
 const MAX_UNIVERSES = Number(process.env.MAX_UNIVERSES || 30);
 const DIST = path.join(root, 'dist');
+import fs from 'node:fs';
+if (!fs.existsSync(path.join(DIST, 'index.html'))) {
+  console.error('\nLe site et le jeu ne sont pas encore compilés (dossier dist/ absent).\nLancez « npm run build » puis « npm start », ou directement « npm run serve ».\n');
+  process.exit(1);
+}
 
 const db = openDb(DB_PATH);
 console.log(`${Uni.loadAll(db)} univers chargé(s).`);
