@@ -20,70 +20,6 @@
   }
  ],
  "mine": "mine.glb",
- "farm": [
-  {
-   "parts": [
-    {
-     "file": "ferme/grange.glb",
-     "size": 1
-    }
-   ],
-   "minL": 1,
-   "size": 0.95
-  },
-  {
-   "parts": [
-    {
-     "file": "ferme/grange.glb",
-     "size": 1
-    },
-    {
-     "file": "ferme/ble.glb",
-     "size": 0.62,
-     "at": [
-      0.92,
-      0.05
-     ]
-    }
-   ],
-   "minL": 4,
-   "size": 1.15
-  },
-  {
-   "parts": [
-    {
-     "file": "ferme/grange.glb",
-     "size": 1
-    },
-    {
-     "file": "ferme/ble.glb",
-     "size": 0.62,
-     "at": [
-      0.92,
-      0.05
-     ]
-    },
-    {
-     "file": "ferme/mais.glb",
-     "size": 0.62,
-     "at": [
-      -0.92,
-      0.05
-     ]
-    },
-    {
-     "file": "ferme/potager.glb",
-     "size": 0.75,
-     "at": [
-      0,
-      0.95
-     ]
-    }
-   ],
-   "minL": 8,
-   "size": 1.35
-  }
- ],
  "rec": {
   "file": "maisons/tour.glb",
   "size": 0.85
@@ -676,6 +612,24 @@
      "size": 0.1
     }
    ]
+  },
+  "farm": {
+   "tractor": {
+    "file": "ferme/grange.glb",
+    "size": 0.15
+   },
+   "ble": {
+    "file": "ferme/ble.glb",
+    "size": 0.19
+   },
+   "mais": {
+    "file": "ferme/mais.glb",
+    "size": 0.19
+   },
+   "potager": {
+    "file": "ferme/potager.glb",
+    "size": 0.19
+   }
   }
  },
  "gx": {

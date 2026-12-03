@@ -122,6 +122,15 @@ function buildingMesh(k, L, accent) {
       if (L >= 10) add(new THREE.Mesh(new THREE.SphereGeometry(.75, 20, 10, 0, 6.283, 0, Math.PI / 2), M.glass));
       break;
     }
+    case 'farm': { // grange rouge à toit en bâtière, silo dès le niveau 3, second silo au niveau 8
+      const red = new THREE.MeshLambertMaterial({color: '#d9573c', emissive: '#3a120a'}), white = new THREE.MeshLambertMaterial({color: '#fff6e6', emissive: '#2a2620'}), roof = new THREE.MeshLambertMaterial({color: '#7a5a4a', emissive: '#1c120c'}), grey = new THREE.MeshLambertMaterial({color: '#dfe3ea', emissive: '#22252a'});
+      add(box(.78, .46, .56, red)); add(box(.8, .05, .58, white), 0, .44, 0);
+      const tri = new THREE.Shape([new THREE.Vector2(-.33, 0), new THREE.Vector2(.33, 0), new THREE.Vector2(0, .28)]), rg = new THREE.ExtrudeGeometry(tri, {depth: .86, bevelEnabled: false}); rg.translate(0, 0, -.43); rg.rotateY(Math.PI / 2); add(new THREE.Mesh(rg, roof), 0, .46, 0);
+      add(box(.22, .3, .02, white), 0, 0, .285); add(box(.17, .25, .022, red), 0, 0, .286); add(box(.1, .1, .02, white), 0, .52, .2);
+      if (L >= 3) { const s = new THREE.Mesh(new THREE.CylinderGeometry(.13, .13, .9, 14), grey); s.position.y = .45; add(s, .55, 0, -.1); const dm = new THREE.Mesh(new THREE.SphereGeometry(.13, 14, 7, 0, 6.283, 0, Math.PI / 2), roof); add(dm, .55, .9, -.1); }
+      if (L >= 8) { const s = new THREE.Mesh(new THREE.CylinderGeometry(.11, .11, .75, 14), grey); s.position.y = .375; add(s, .55, 0, .2); const dm = new THREE.Mesh(new THREE.SphereGeometry(.11, 14, 7, 0, 6.283, 0, Math.PI / 2), roof); add(dm, .55, .75, .2); }
+      break;
+    }
     case 'mine': {
       add(cyl(.04, .3, 1.1, M.metal, 4)); add(new THREE.Mesh(new THREE.TorusGeometry(.17, .03, 6, 16), M.metal), 0, 1.15, 0); anim.push(['spinZ', g.children[1], 2]);
       add(cyl(0, .35, .3, M.rock, 7), .55, 0, .1); add(box(.4, .14, .14, M.dark), .3, .05, -.2);
@@ -191,7 +200,7 @@ function stationMesh(L, accent) {
 //   "pro": {"parts": [{"file": "pad.glb"}, {"file": "fusee.glb", "on": "top", "scale": .5}]}   assemblage
 //   options : size (taille), rotY (degrés). "deco": {flora: {type: [...]}, rocks: [...], rovers: [...]}
 // Tout modèle absent garde sa forme procédurale.
-const MODELS = {}, DECOM = {flora: {}, rocks: [], rovers: [], houses: {big: [], small: [], extra: []}, site: {}, camp: {}, biomes: {}, crops: {}};
+const MODELS = {}, DECOM = {flora: {}, rocks: [], rovers: [], houses: {big: [], small: [], extra: []}, site: {}, camp: {}, biomes: {}, crops: {}, farm: {}};
 const MODEL_SIZE = {station: 2.6, depM: 1.1, depC: 1.1, son: .35, col: .75, chs: .4, fre: .55, cro: .75, cui: 1};
 const SHIPK = new Set(['son', 'col', 'chs', 'fre', 'cro', 'cui']);
 function normalize(o, size) {
@@ -257,6 +266,7 @@ export async function loadModels() {
     // végétation et cultures : chargées à la demande, seulement pour le biome affiché (et pas du tout en qualité Économie)
     DECO_MAN = deco; MANY = many;
     if (deco.camp) for (const k in deco.camp) { const l = await many([deco.camp[k].file], deco.camp[k].size); if (l[0]) DECOM.camp[k] = l[0]; }
+    if (deco.farm) for (const k in deco.farm) { const l = await many([deco.farm[k].file], deco.farm[k].size); if (l[0]) DECOM.farm[k] = l[0]; }
     if (deco.site) for (const k in deco.site) { const l = await many([deco.site[k].file], deco.site[k].size); if (l[0]) DECOM.site[k] = l[0]; }
     if (deco.houses) for (const k of ['big', 'small', 'extra']) DECOM.houses[k] = await many(deco.houses[k], k === 'small' ? .16 : .22);
   }
@@ -349,6 +359,58 @@ function buildFields(p, SV, group) {
   byCrop.forEach((items, k) => { if (items.length) instScatter(group, p, [crops[k]], items, 0); });
 }
 const slopeOk = () => true;
+// ---------- la ferme : des parcelles cultivées qui gagnent du terrain à chaque niveau ----------
+// niveau 1 : un petit potager près de la grange ; ensuite blé et maïs s'étendent en damier (2 parcelles par niveau, jusqu'à 40)
+let FURROW = null;
+function furrowTex() {
+  if (FURROW) return FURROW; const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  g.fillStyle = '#8a6a48'; g.fillRect(0, 0, 64, 64); for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? '#6e5236' : '#7b5c3e'; g.fillRect(0, i * 8, 64, 5); }
+  g.strokeStyle = 'rgba(40,28,16,.5)'; g.lineWidth = 2; g.strokeRect(1, 1, 62, 62); FURROW = new THREE.CanvasTexture(c); return FURROW;
+}
+function buildFarm(p, plan, group, SV) {
+  R.plots = []; R.tractor = null; const L = p.b.farm || 0, slot = plan.slots.farm; if (!L || !slot) return;
+  const g = gen(p), c = slot.d, r = rng(p.seed + 4242), yaw = r() * 3.14, ca = Math.cos(yaw), sa = Math.sin(yaw), step = .225 / RP, want = Math.min(40, 2 * L - 1);
+  const houses = SV.houses.map(h => V3(h.d)), site = V3(plan.site), cands = [];
+  for (let i = -7; i <= 7; i++) for (let j = -7; j <= 7; j++) {
+    const rr = Math.hypot(i, j); if (rr < 1.4) continue; // la grange
+    const x = i * step, y = j * step, d = offset(c, x * ca - y * sa, x * sa + y * ca), v = V3(d);
+    cands.push({d, i, j, s: rr - v.angleTo(site) * 6 + r() * .3}); // au plus près de la grange, en s'écartant du centre du village
+  }
+  cands.sort((a, b) => a.s - b.s);
+  for (const k of cands) {
+    if (R.plots.length >= want) break;
+    if (!g.info(...k.d).land || R.occ.hit(k.d, .1) || houses.some(h => h.angleTo(V3(k.d)) < .032) || V3(k.d).angleTo(site) < .09) continue;
+    R.occ.add(k.d, .1); R.plots.push({d: k.d, yaw, crop: R.plots.length < 2 ? 'potager' : (Math.abs(k.i) + Math.abs(k.j)) % 3 === 0 ? 'mais' : r() < .12 ? 'jachere' : (k.i + k.j) % 2 ? 'ble' : 'mais'});
+  }
+  if (!R.plots.length) return;
+  // sol labouré (une seule InstancedMesh), puis cultures
+  const pg = new THREE.PlaneGeometry(.205, .205); pg.rotateX(-Math.PI / 2);
+  const soil = new THREE.InstancedMesh(pg, new THREE.MeshLambertMaterial({map: furrowTex(), polygonOffset: true, polygonOffsetFactor: -2}), R.plots.length), dm = new THREE.Object3D();
+  R.plots.forEach((pl, i) => { placeAt(dm, p, pl.d, .004); dm.rotateY(yaw); dm.updateMatrix(); soil.setMatrixAt(i, dm.matrix); }); group.add(soil);
+  const F_ = DECOM.farm;
+  for (const k of ['potager', 'ble', 'mais']) { const items = R.plots.filter(pl => pl.crop === k).map(pl => ({d: pl.d, r: yaw, s: .96 + r() * .08})); if (items.length && F_[k]) instScatter(group, p, [F_[k]], items, 0); }
+  // le tracteur parcourt les champs le jour, rentre à la grange la nuit
+  if (L >= 2 && F_.tractor && R.plots.length >= 3) {
+    const o = F_.tractor.clone(true); group.add(o);
+    const {E, N} = tangent(c), ang = d => { const v = V3(d).sub(V3(c)); return Math.atan2(v.dot(V3(N)), v.dot(V3(E))); };
+    const path = R.plots.filter(pl => pl.crop !== 'potager').slice(0, 14).sort((a, b) => ang(a.d) - ang(b.d)).map(pl => pl.d);
+    R.tractor = {o, path: path.length >= 2 ? path : R.plots.map(pl => pl.d), home: offset(c, -.16 / RP * sa, .16 / RP * ca), t: r() * 10};
+  }
+}
+// poussière de pioche sur les filons où travaillent les mineurs, le jour
+function mineDust(p, sunDir) {
+  if (!R.mineSpots || !R.mineSpots.length || !Q().fx || !R.peopleMesh) return;
+  for (const d of R.mineSpots) if (V3(d).dot(sunDir) > .12 && Math.random() < .035) { const a = Math.random() * 6.283, v = V3(offset(d, Math.cos(a) * .014, Math.sin(a) * .014)); smoke(v.multiplyScalar(surfR(p, [v.x, v.y, v.z]) + .01), .22); }
+}
+function moveTractor(p, t, sunDir) {
+  const T = R.tractor; if (!T || !T.o.parent) return;
+  const day = V3(T.home).dot(sunDir) > .05, n = T.path.length;
+  let a, b, k;
+  if (day) { const u = (t * .12 + T.t) % n; const i = Math.floor(u); k = u - i; a = T.path[i]; b = T.path[(i + 1) % n]; k = k < .25 ? 0 : (k - .25) / .75; } // une pause sur chaque parcelle, puis il roule à la suivante
+  else { a = b = T.home; k = 0; }
+  const v = V3(a).lerp(V3(b), k).normalize(), d = [v.x, v.y, v.z]; placeAt(T.o, p, d, .002);
+  if (a !== b) { const tv = V3(b).sub(V3(a)); T.o.rotateY(yawAlong(T.o, [tv.x, tv.y, tv.z]) + Math.PI / 2); }
+}
 function buildRoads(p, SV, group) {
   const pos = [], idx = [], L = R.look, col = L ? new THREE.Color(...L.rock).lerp(new THREE.Color(...L.sand), .5) : new THREE.Color('#8a7a62');
   const strip = (line, w) => {
@@ -433,23 +495,33 @@ const GAIT = {walk: 0, hop: 1, hover: 2, scuttle: 3, slug: 4}, GAIT_SPEED = {wal
 // habitants : de vraies routines. Chacun part de chez lui, va travailler (et entre dans le bâtiment), pêche au bord de l'eau,
 // part explorer au-delà de la ville, discute sur la place (bulles en langage alien), puis rentre ; la nuit, la plupart dorment.
 // rôles : 0 flâneur (place), 1 travailleur (entre dans un bâtiment), 2 pêcheur, 3 explorateur, 4-5 bavards (une paire)
+// routine des habitants, réglée sur l'heure locale (le soleil fait le tour de la planète en 4 minutes) :
+// la nuit à la maison ; le matin on part au travail (champs, filons, bâtiments, pêche, exploration) ; le soir on rentre,
+// les bavards se retrouvent sur la place en fin de journée. aP.y = durée du trajet (fraction de journée)
+// rôles (aQ.z) : 0 flâneur · 1 ouvrier d'un bâtiment · 2 pêcheur · 3 explorateur · 4/5 bavards · 6 fermier · 7 mineur
 const ROUTE_GLSL = `attribute vec3 aA; attribute vec3 aB; attribute vec4 aP; attribute vec3 aF; attribute vec3 aQ; uniform float time; uniform vec3 sunDir;
   vec3 rotAx(vec3 v, vec3 k, float a){ return v*cos(a)+cross(k,v)*sin(a)+k*dot(k,v)*(1.0-cos(a)); }
   void route(out vec3 pos, out vec3 fw, out float mv, out float vis, out float act){
-    float R=aQ.z; float u=fract(time*aP.y+aP.x);
-    float g=.26, h=R>2.5&&R<3.5?.6:(R>3.5?.72:.66), k=.93; float t, dir=1.0; act=0.0;
-    if(u<g) t=u/g; else if(u<h){ t=1.0; act=1.0; } else if(u<k){ t=1.0-(u-h)/(k-h); dir=-1.0; } else t=0.0;
+    float R=aQ.z; float th=atan(sunDir.x,sunDir.z), az=atan(aA.x,aA.z);
+    float tau=fract((th-az)/6.28318+.5+(aP.x-.5)*.07);                     // heure locale : 0 minuit, .5 midi
+    float dw=aP.y, w0=.27, w1=.71;
+    if(R>2.5&&R<3.5){ w0=.23; w1=.74; }                                     // les explorateurs partent tôt
+    else if(R>3.5&&R<5.5){ w0=.42; w1=.83; }                               // les bavards : l'après-midi et la soirée sur la place
+    else if(R<.5){ w0=.33; w1=.79; }
+    else if(R>1.5&&R<2.5){ w0=.25; w1=.68; }
+    float t, dir=1.0; act=0.0;
+    if(tau<w0) t=0.0; else if(tau<w0+dw) t=(tau-w0)/dw; else if(tau<w1){ t=1.0; act=1.0; } else if(tau<w1+dw){ t=1.0-(tau-w1)/dw; dir=-1.0; } else t=0.0;
     t=t*t*(3.0-2.0*t)*.25+t*.75; mv=step(.002,t)*step(t,.998)*(1.0-act);
     pos=mix(aA,aB,t); vec3 up=normalize(pos);
     vec3 f=(aB-aA)*dir; if(act>.5) f=aF-aB;
+    if(act>.5&&R>5.5&&R<6.5){ float s=sin(time*.16+aP.x*30.0); pos=mix(aB,aF,.5+.5*s); f=(aF-aB)*sign(cos(time*.16+aP.x*30.0)+1e-4); mv=.45; up=normalize(pos); } // le fermier remonte ses rangs
     if(act>.5&&R>2.5&&R<3.5) f=rotAx(f,up,sin(time*.6+aP.x*30.0)*1.4); // l'explorateur scrute l'horizon
     f=f-up*dot(f,up); fw=length(f)>1e-8?normalize(f):normalize(cross(up,vec3(.3,1.0,.1)));
-    float door=.012;
-    float inHome=aQ.x*smoothstep(k,k+door,u)*(1.0-smoothstep(1.0-door,1.0,u));
-    float inB=(R>.5&&R<1.5)?smoothstep(g,g+door,u)*(1.0-smoothstep(h-door,h,u)):0.0;
-    float night=smoothstep(-.02,-.24,dot(normalize(aA),sunDir))*aQ.y;
+    float door=.006;
+    float inHome=aQ.x*(1.0-smoothstep(w0-door,w0,tau)*(1.0-smoothstep(w1+dw,w1+dw+door,tau)));
+    float inB=(R>.5&&R<1.5)?smoothstep(w0+dw,w0+dw+door,tau)*(1.0-smoothstep(w1-door,w1,tau)):0.0;
+    float night=smoothstep(-.02,-.24,dot(normalize(aA),sunDir))*aQ.y*(1.0-act);
     vis=(1.0-inHome)*(1.0-inB)*(1.0-night);
-    if(night>.97) pos=aA;
   }`;
 let BUBBLES = null;
 function bubbleAtlas(seed) { // 8 bulles de dialogue, écrites dans une langue alien propre à l'espèce
@@ -480,28 +552,36 @@ function buildPeople(p, SV, plan, group) {
   const geo = new THREE.InstancedBufferGeometry(); for (const k of ['position', 'normal', 'part']) geo.setAttribute(k, SG.geo.attributes[k]); geo.instanceCount = N;
   const A = new Float32Array(N * 3), B = new Float32Array(N * 3), PP = new Float32Array(N * 4), C = new Float32Array(N * 3), FF = new Float32Array(N * 3), QQ = new Float32Array(N * 3), spd = GAIT_SPEED[S.gait];
   const sv = d => { const v = V3(d).multiplyScalar(surfR(p, d)); return [v.x, v.y, v.z]; }, jit = (d, k = .012) => offset(d, (r() - .5) * k, (r() - .5) * k);
-  const talk = [];
+  const talk = [], plots = R.plots || [], dur = (a, b, k = 1) => clamp(V3(a).angleTo(V3(b)) * 1.7 / spd * k, .012, .14);
+  // filons proches de la ville (le premier de métal, le premier de cristaux) : les mineurs vont y taper la roche
+  const mines = (p.type === 'gaz' ? [] : depSites(p)).slice(0, 4).filter(s => V3(s.d).angleTo(V3(site)) < .75);
+  R.mineSpots = mines.map(s => s.d);
   for (let i = 0; i < N; i++) {
     const home = homes[Math.floor(r() * homes.length)], x = r();
-    let role = 0, b, face, len;
-    if (shore.length && x < .13) { const s0 = shore[Math.floor(r() * shore.length)]; role = 2; b = s0.d; face = s0.w; }
-    else if (far.length && x < .13 + (p.b.rec ? Math.min(.3, .08 + .04 * p.b.rec) : 0)) { /* les récolteurs partent explorer la planète */ const f0 = far[Math.floor(r() * far.length)]; role = 3; b = jit(f0.d, .03); face = f0.w; }
-    else if (x < .43 && i + 1 < N) { // une paire de bavards : même rendez-vous, face à face, même horaire
+    let role = 0, b, face, len, cu = 0;
+    if (shore.length && x < (cu += .1)) { const s0 = shore[Math.floor(r() * shore.length)]; role = 2; b = s0.d; face = s0.w; }
+    else if (far.length && p.b.rec && x < (cu += Math.min(.22, .06 + .03 * p.b.rec))) { /* les récolteurs partent explorer la planète */ const f0 = far[Math.floor(r() * far.length)]; role = 3; b = jit(f0.d, .03); face = f0.w; }
+    else if (plots.length && x < (cu += Math.min(.34, .06 + .025 * plots.length))) { // aux champs : chacun remonte un rang de sa parcelle
+      const pl = plots[Math.floor(r() * plots.length)], cy = Math.cos(pl.yaw), sy = Math.sin(pl.yaw), o = (r() - .5) * .03, h = .016;
+      role = 6; b = offset(pl.d, -cy * h - sy * o, -sy * h + cy * o); face = offset(pl.d, cy * h - sy * o, sy * h + cy * o);
+    }
+    else if (mines.length && x < (cu += .13)) { const m0 = mines[Math.floor(r() * mines.length)], a = r() * 6.283, rr = .016 + r() * .01; role = 7; b = offset(m0.d, Math.cos(a) * rr, Math.sin(a) * rr); face = m0.d; }
+    else if (x < (cu += .26) && i + 1 < N) { // une paire de bavards : même rendez-vous, face à face, même horaire
       const c0 = jit((plazas.length ? plazas : ring)[Math.floor(r() * (plazas.length || ring.length))], .03), a = r() * 6.283, o = .0045;
-      talk.push(i, i + 1); const h2 = homes[Math.floor(r() * homes.length)], ph = r(), fq = .004 + r() * .003;
+      talk.push(i, i + 1); const h2 = homes[Math.floor(r() * homes.length)], ph = r();
       for (const [k, sg, hm] of [[i, 1, home], [i + 1, -1, h2]]) {
         const bb = offset(c0, Math.cos(a) * o * sg, Math.sin(a) * o * sg), col = new THREE.Color().setHSL(hsl.h + S.hue + (r() - .5) * .08, clamp(hsl.s + (r() - .5) * .25, .2, 1), clamp(hsl.l + (r() - .5) * .32, .22, .82));
-        A.set(sv(jit(hm)), k * 3); B.set(sv(bb), k * 3); FF.set(sv(c0), k * 3); PP.set([ph, fq * spd, 3.2 + r() * 4.5, .82 + r() * .36], k * 4); C.set([col.r, col.g, col.b], k * 3);
+        A.set(sv(jit(hm)), k * 3); B.set(sv(bb), k * 3); FF.set(sv(c0), k * 3); PP.set([ph, dur(hm, bb), 3.2 + r() * 4.5, .82 + r() * .36], k * 4); C.set([col.r, col.g, col.b], k * 3);
         QQ.set([houses.length ? 1 : 0, r() < .85 ? 1 : 0, sg > 0 ? 4 : 5], k * 3);
       }
       i++; continue;
     }
-    else if (blds.length && x < .7) { role = 1; b = blds[Math.floor(r() * blds.length)]; face = site; }
+    else if (blds.length && x < (cu += .18)) { role = 1; b = blds[Math.floor(r() * blds.length)]; face = site; }
     else { b = (plazas.length && r() < .6 ? jit(plazas[Math.floor(r() * plazas.length)], .05) : ring[Math.floor(r() * ring.length)]); face = site; }
     len = V3(home).angleTo(V3(b));
     const c = new THREE.Color().setHSL(hsl.h + S.hue + (r() - .5) * .08, clamp(hsl.s + (r() - .5) * .25, .2, 1), clamp(hsl.l + (r() - .5) * .32, .22, .82));
     // fréquence du cycle : la marche se fait à vitesse à peu près constante, quelle que soit la distance
-    const fq = clamp(.0055 * spd * .05 / Math.max(.01, len) * (role === 3 ? .55 : 1), .0012, .03);
+    const fq = dur(home, b, role === 3 ? .8 : 1);
     A.set(sv(jit(home)), i * 3); B.set(sv(role === 1 ? b : jit(b, .01)), i * 3); FF.set(sv(face), i * 3);
     PP.set([r(), fq, 3.2 + r() * 4.5, .82 + r() * .36], i * 4); C.set([c.r, c.g, c.b], i * 3);
     QQ.set([houses.length ? 1 : 0, r() < .85 ? 1 : 0, role], i * 3);
@@ -511,17 +591,19 @@ function buildPeople(p, SV, plan, group) {
     vertexShader: ROUTE_GLSL + `attribute vec3 aCol; attribute float part; uniform float birth; uniform float gait; uniform vec4 piv; varying vec3 vC; varying float vL;
       vec2 rot(vec2 v, float a){ float c=cos(a), s=sin(a); return vec2(v.x*c-v.y*s, v.x*s+v.y*c); }
       void main(){ vec3 pos, fw; float mv, vis, act; route(pos, fw, mv, vis, act); vec3 up=normalize(pos); vec3 rt=normalize(cross(up,fw));
-        float R=aQ.z; float fish=(R>1.5&&R<2.5)?act:0.0; float talkOn=R>3.5?act*step(0.0,sin(time*1.1+aP.x*9.0)*(R>4.5?-1.0:1.0)):0.0;
+        float R=aQ.z; float fish=(R>1.5&&R<2.5)?act:0.0; float farmA=(R>5.5&&R<6.5)?act:0.0; float mineA=R>6.5?act:0.0; float talkOn=R>3.5?act*step(0.0,sin(time*1.1+aP.x*9.0)*(R>4.5?-1.0:1.0)):0.0;
         float bk=birth<0.0?1.0:clamp((time-birth-aP.z)/.45,0.0,1.0); float bx=bk-1.0; float sp=(bk>=1.0?1.0:(bk<=0.0?0.0:1.0+3.4*bx*bx*bx+2.4*bx*bx))*aP.w*vis; int g=int(gait+.5); int ip=int(part+.5);
         float ph=time*(g==3?22.0:13.0)+aP.x*40.0; float sw=abs(sin(ph)); float bob=0.0; vec3 q=position;
         if(ip==12&&fish<.5) q=vec3(0.0,piv.y*.6,0.0);
         if(ip==12) q.y+=sin(time*1.6+aP.x*20.0)*.0015*(q.z);
-        if(g==0) bob=sw*.005*mv; else if(g==1){ float h=abs(sin(ph*.5)); bob=h*.022*mv; q.y*=1.0-.14*(1.0-h)*mv; } else if(g==2) bob=.003+sin(time*2.0+aP.x*11.0)*.003; else if(g==3) bob=sw*.0015*mv;
+        if(mineA>.5) bob=-abs(sin(time*3.77+aP.x*7.0*6.283))*.003; else if(farmA>.5) bob=-.004; else if(g==0) bob=sw*.005*mv; else if(g==1){ float h=abs(sin(ph*.5)); bob=h*.022*mv; q.y*=1.0-.14*(1.0-h)*mv; } else if(g==2) bob=.003+sin(time*2.0+aP.x*11.0)*.003; else if(g==3) bob=sw*.0015*mv;
         else { float k=sin(ph*.5)*mv; q.z*=1.0+.14*k; q.y*=1.0-.09*k; }
         if(ip==1||ip==2){ float sg=ip==1?1.0:-1.0; float a=g==0?sin(ph)*.75*mv*sg:g==3?sin(ph)*.5*mv*sg:g==2?sin(time*2.4+aP.x*9.0+sg)*.35:0.0; vec2 yz=rot(vec2(q.y-piv.x,q.z),a); q.y=yz.x+piv.x; q.z=yz.y; }
         if(ip==6||ip==7){ float sg=ip==6?1.0:-1.0; float a=(g==0||g==3)?-sin(ph)*.55*mv*sg:sin(time*1.7+aP.x*5.0+sg)*.2;
           if(fish>.5&&ip==7) a=-.9+sin(time*1.6+aP.x*20.0)*.08;                       // tient la canne
           if(talkOn>.5) a=-.5-.45*abs(sin(time*5.0+aP.x*17.0+sg*1.3));                // gesticule en parlant
+          if(farmA>.5) a=-.75-.35*abs(sin(time*3.4+aP.x*20.0));                          // bine la terre
+          if(mineA>.5){ float u=fract(time*1.2+aP.x*7.0); a=u<.72?mix(-.3,-2.5,u/.72):mix(-2.5,-.3,(u-.72)/.28); } // lève la pioche et frappe la roche
           vec2 yz=rot(vec2(q.y-piv.y,q.z),a); q.y=yz.x+piv.y; q.z=yz.y; }
         if(ip==4) q.x+=sin(time*3.0+aP.x*20.0)*.08*(q.y-piv.z);
         if(ip==9) q.x+=sin(time*4.0+aP.x*13.0)*.45*(piv.w-q.z);
@@ -776,7 +858,7 @@ export function initPlanet(canvas) {
   const fxG = new THREE.Group(); scene.add(fxG);
   const sibs = new THREE.Group(); scene.add(sibs);
   R = {fxG, renderer, scene, cam, ctl, planet, planetMat, clouds, cloudTexMat: cloudMat, cloudProc: procMat, cirrus, atmo, atmoMat, shield, shieldMat, sun, amb, sunSprite, colony, orbit, deco, rovers: [], sibs, glow, ray: new THREE.Raycaster(), hits: [], lightsCnv: document.createElement('canvas'), smoke: []};
-  R.lightsTex = new THREE.CanvasTexture(R.lightsCnv); R.lightsTex.generateMipmaps = false; R.lightsTex.minFilter = THREE.LinearFilter; window.__CRP = R;
+  R.lightsTex = new THREE.CanvasTexture(R.lightsCnv); R.lightsTex.generateMipmaps = false; R.lightsTex.minFilter = THREE.LinearFilter; window.__CRP = R; window.__CR_FOCUS = k => focusBuilding(k);
   loadModels().then(n => { if (n) console.log(`${n} modèle(s) 3D chargé(s)`); });
   const fx = document.createElement('div'); fx.id = 'pfx'; document.body.appendChild(fx); R.fx = fx;
   const resize = () => { const w = innerWidth, h = innerHeight; if (window.CR_QUAL) renderer.setPixelRatio(window.CR_QUAL.dpr); renderer.setSize(w, h, false); cam.aspect = w / h; const side = w > 900 ? 430 : 0; if (side) cam.setViewOffset(w, h, side / 2, 0, w, h); else cam.setViewOffset(w, h, 0, h * .15, w, h); /* téléphone : la planète remonte au-dessus du panneau */ cam.updateProjectionMatrix(); };
@@ -903,6 +985,7 @@ function buildColony(p) {
   });
   // village organique : maisons le long des rues, hameaux annexes et routes quand la population grandit
   const r = rng(p.seed + 21), HM = DECOM.houses, SV = settlementView(p, p.pop); R.appear = [];
+  buildFarm(p, plan, colony, SV);
   buildPlaza(p, plan, colony, accent);
   const hr = (HM.small.length ? footR(HM.small[0]) : .08) * .9;
   const items = SV.houses.map((h, i) => ({d: h.d, t: h.t, r: (r() < .5 ? 0 : Math.PI) + (r() - .5) * .25, s: .8 + r() * .35, m: Math.floor(r() * 99), x: r()}))
@@ -1144,6 +1227,7 @@ export function renderPlanet(dt) {
   // l'étoile tourne autour de la planète : cycle jour/nuit de 4 minutes
   const th = ((Date.now() / 1000) / 240 + (p.seed % 1000) / 1000) * 6.283;
   const sunDir = new THREE.Vector3(Math.sin(th), .32, Math.cos(th)).normalize(); if (window.__CR_SUN) sunDir.copy(window.__CR_SUN).normalize();
+  moveTractor(p, t, sunDir); mineDust(p, sunDir);
   R.sun.position.copy(sunDir).multiplyScalar(100); R.sunSprite.position.copy(sunDir).multiplyScalar(900);
   R.planetMat.uniforms.sunDir.value.copy(sunDir); R.atmoMat.uniforms.sunDir.value.copy(sunDir);
   R.planetMat.uniforms.camPos.value.copy((R.rcam || R.cam).position); R.planetMat.uniforms.time.value = t;
