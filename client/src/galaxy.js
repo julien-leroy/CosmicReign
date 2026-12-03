@@ -89,7 +89,7 @@ function fogTexGPU(renderer, seed, res, style) {
           float n = style<.5 ? fbm(p+w)*.5+.5 : style<1.5 ? pow(ridge(p*.9+w*.6),3.0)*1.25 : style<2.5 ? fbm(p*1.3+w)*.5+.5 : fbm(p*1.2+w)*.5+.5;
           float det = fbm(p*3.0+w)*.5+.5;
           float r=length(q), fall=smoothstep(1.0,.35,r); fall*=fall;
-          float lo = style<.5 ? .38 : style<1.5 ? .42 : style<2.5 ? .52 : .46, hi = style>2.5 ? lo+.16 : lo+.42;
+          float lo = style<.5 ? .4 : style<1.5 ? .42 : style<2.5 ? .52 : .46, hi = style>2.5 ? lo+.12 : lo+.28;
           float a=smoothstep(lo,hi,n)*fall;
           if(style>1.5&&style<2.5) a*=.55+.9*smoothstep(.55,.85,det);
           // structure interne : la lumière varie dans la brume (plus de relief une fois colorée)
@@ -137,7 +137,9 @@ export function initGalaxy(canvas) {
   }, {passive: false});
   const qr = Q().spriteRes, glow = radialTex([[0, 1], [.15, .7], [.4, .18], [1, 0]], qr);
   const soft = radialTex([[0, .9], [.3, .35], [1, 0]], qr);
-  R = {renderer, scene, cam, ctl, glow, soft, ring: ringTex(), clouds: [cloudTex(7), cloudTex(91, 40, .16), cloudTex(1234, 22, .26)], detail: new Map(), fleets: new Map(), v: new THREE.Vector3(), focus: null, fx: [], mats: []};
+  // point d'étoile net : cœur plein, bord court (plus de flou sur les étoiles du disque)
+  const sharp = radialTex([[0, 1], [.2, .95], [.3, .5], [.42, .08], [.5, 0], [1, 0]], Math.max(64, qr));
+  R = {renderer, scene, cam, ctl, glow, soft, sharp, ring: ringTex(), clouds: [cloudTex(7), cloudTex(91, 40, .16), cloudTex(1234, 22, .26)], detail: new Map(), fleets: new Map(), v: new THREE.Vector3(), focus: null, fx: [], mats: []};
   R.cloud = R.clouds[0]; window.__CRG = R;
   // --- ciel lointain : étoiles, nébuleuses de fond, galaxies lointaines ---
   {
@@ -184,8 +186,22 @@ export function initGalaxy(canvas) {
   const pts = new Map(); let pd = null;
   const pdist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
   canvas.addEventListener('pointerdown', e => { pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); if (pts.size === 2) { pd = pdist(); R.ctl.enabled = false; down = null; } });
-  canvas.addEventListener('pointermove', e => { if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); if (pts.size === 2 && pd) { const d = pdist(), off = R.focus ? R.focus.off : R.cam.position.clone().sub(R.ctl.target); off.setLength(clamp(off.length() * pd / Math.max(1, d), R.ctl.minDistance, R.ctl.maxDistance)); if (!R.focus) R.cam.position.copy(R.ctl.target).add(off); pd = d; } });
-  const pup = e => { pts.delete(e.pointerId); if (pts.size < 2) { pd = null; R.ctl.enabled = true; } };
+  // deux doigts : l'écart pince (zoom), le déplacement commun fait glisser la carte (comme une carte sur téléphone)
+  let pm = null; const pmid = () => { const [a, b] = [...pts.values()]; return {x: (a.x + b.x) / 2, y: (a.y + b.y) / 2}; };
+  canvas.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); if (pts.size !== 2 || !pd) return;
+    const d = pdist(), m = pmid(); R.focus = null;
+    const off = R.cam.position.clone().sub(R.ctl.target); off.setLength(clamp(off.length() * pd / Math.max(1, d), R.ctl.minDistance, R.ctl.maxDistance)); pd = d;
+    if (pm) {
+      const dx = m.x - pm.x, dy = m.y - pm.y, L = off.length(), k = L * 2 * Math.tan(R.cam.fov * Math.PI / 360) / innerHeight;
+      const right = new THREE.Vector3().setFromMatrixColumn(R.cam.matrixWorld, 0); right.y = 0; right.normalize();
+      const fwd = off.clone().negate(); fwd.y = 0; if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1).applyQuaternion(R.cam.quaternion).setY(0); fwd.normalize();
+      const mv = right.multiplyScalar(-dx * k).addScaledVector(fwd, dy * k);
+      R.ctl.target.add(mv); const lim = (st.G.R || 430) * 1.3; if (R.ctl.target.length() > lim) R.ctl.target.setLength(lim);
+    }
+    pm = m; R.cam.position.copy(R.ctl.target).add(off);
+  });
+  const pup = e => { pts.delete(e.pointerId); if (pts.size < 2) { pd = null; pm = null; R.ctl.enabled = true; } };
   canvas.addEventListener('pointerup', pup); canvas.addEventListener('pointercancel', pup);
   canvas.addEventListener('pointerdown', e => { if (pts.size > 1) return; down = {x: e.clientX, y: e.clientY, b: e.button}; });
   canvas.addEventListener('pointermove', e => { GX.mouse = {x: e.clientX, y: e.clientY}; const h = pickAt(e.clientX, e.clientY); GX.hover = h; canvas.style.cursor = h ? 'pointer' : ''; bus.emit('hover', h, e.clientX, e.clientY); });
@@ -228,9 +244,17 @@ function buildDisc(G) {
     if (S.bar && r() < .5) { const p = sample(S, r, g, 'bar'); x = p.x; z = p.z; rr = Math.hypot(x, z); }
     push(x, g() * 26 * Math.max(.15, 1 - rr / 130), z, warm.clone().multiplyScalar(R_(.5, 1)), R_(2.5, 7));
   }
-  { const m = twinkleMat(R.glow); m.userData.disc = 1; R.mats.push(m); const pts = new THREE.Points(pointsGeo(pos, col, size, ph), m); pts.renderOrder = 0; D.add(pts); }
+  { const m = twinkleMat(R.sharp); m.userData.disc = 1; R.mats.push(m); const pts = new THREE.Points(pointsGeo(pos, col, size, ph), m); pts.renderOrder = 0; D.add(pts); }
+  // poussière d'étoiles : une multitude de petits points nets qui dessinent les bras (bien définis, sans halo)
+  { pos.length = col.length = size.length = ph.length = 0;
+    for (let i = 0, n = Math.round(45000 * q.stars); i < n; i++) {
+      const p = sample(S, r, g, r() < .8 ? 'arm' : undefined), rr = Math.hypot(p.x, p.z), y = g() * (3 + 6 * Math.max(0, 1 - rr / 560));
+      const c = p.kind === 'clump' ? (r() < .5 ? pink : young) : rr < 90 ? warm.clone().lerp(white, rr / 90) : r() < .6 ? blue : white;
+      push(p.x + g() * 3, y, p.z + g() * 3, c.clone().multiplyScalar(R_(.45, 1)), R_(1.1, 2.4));
+    }
+    const m = twinkleMat(R.sharp); m.userData.disc = 1; R.mats.push(m); const pts = new THREE.Points(pointsGeo(pos, col, size, ph), m); pts.renderOrder = 0; D.add(pts); }
   const spr = (map, color, op, x, y, z, k, kk, rot, add = true, order = 1) => {
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({map, color, transparent: true, opacity: op, depthWrite: false, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending}));
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({map, color, transparent: true, opacity: add && map !== R.glint ? op * .75 : op, depthWrite: false, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending}));
     sp.scale.set(k, k * kk, 1); sp.material.rotation = rot; sp.position.set(x, y, z); sp.renderOrder = order; D.add(sp); return sp;
   };
   const F = R.fog, hazeC = ['#3a4fae', '#5a3f9e', '#2f6a9a', '#7a4a8a'], nebC = ['#ff4fa0', '#4f7dff', '#36d6c8', '#8f5cff', '#ff9a4a', '#5fb8ff', '#ff6a6a'];
