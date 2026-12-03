@@ -106,12 +106,33 @@ function fogTexGPU(renderer, seed, res, style) {
   return rt.texture;
 }
 // points scintillants à taille variable
+// profondeur de champ et brouillard : plus on zoome, plus ce qui est loin du point visé grossit, pâlit et s'efface
+const FOCUS = {pos: {value: new THREE.Vector3()}, zk: {value: 0}, rad: {value: 400}};
 function twinkleMat(map, additive = true) {
   return new THREE.ShaderMaterial({
-    uniforms: {map: {value: map}, scale: {value: innerHeight * .5}, time: {value: 0}},
-    vertexShader: 'attribute float size; attribute float phase; attribute vec3 acol; varying vec3 vC; varying float vA; uniform float scale; uniform float time; void main(){ vC=acol; vA=.72+.28*sin(time*(.6+phase*.9)+phase*31.0); vec4 mv=modelViewMatrix*vec4(position,1.0); gl_PointSize=clamp(size*scale/-mv.z,1.2,120.0); gl_Position=projectionMatrix*mv; }',
+    uniforms: {map: {value: map}, scale: {value: innerHeight * .5}, time: {value: 0}, fpos: FOCUS.pos, zk: FOCUS.zk, rad: FOCUS.rad},
+    vertexShader: `attribute float size; attribute float phase; attribute vec3 acol; varying vec3 vC; varying float vA; uniform float scale; uniform float time; uniform vec3 fpos; uniform float zk; uniform float rad;
+      void main(){ vC=acol; vA=.72+.28*sin(time*(.6+phase*.9)+phase*31.0);
+        vec3 wp=(modelMatrix*vec4(position,1.0)).xyz; float df=distance(wp,fpos);
+        float blur=zk*smoothstep(rad*1.1,rad*4.0,df), fog=zk*smoothstep(rad*1.5,rad*5.0,df);
+        vec4 mv=viewMatrix*vec4(wp,1.0); float ps=clamp(size*scale/-mv.z,1.2,120.0)*(1.0+blur*.6);
+        vA*=(1.0-fog*.96)/(1.0+blur*7.0)*(1.0-zk*(1.0-smoothstep(rad*.2,rad*.75,-mv.z))*.85); gl_PointSize=ps; gl_Position=projectionMatrix*mv; }`,
     fragmentShader: 'uniform sampler2D map; varying vec3 vC; varying float vA; void main(){ vec4 t=texture2D(map,gl_PointCoord); gl_FragColor=vec4(vC*t.a*vA,t.a*vA); }',
     transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending
+  });
+}
+// poussière en mouvement : des nuées de particules qui tournent lentement avec la galaxie (rotation différentielle) et ondulent
+function driftMat(map) {
+  return new THREE.ShaderMaterial({
+    uniforms: {map: {value: map}, scale: {value: innerHeight * .5}, time: {value: 0}, fpos: FOCUS.pos, zk: FOCUS.zk, rad: FOCUS.rad},
+    vertexShader: `attribute float size; attribute float phase; attribute vec3 acol; varying vec3 vC; varying float vA; uniform float scale; uniform float time; uniform vec3 fpos; uniform float zk; uniform float rad;
+      void main(){ vC=acol; float r=length(position.xz), a=atan(position.z,position.x)+time*(.9/(r*.02+1.5))*.02*(.6+phase*.8);
+        vec3 p=vec3(cos(a)*r, position.y+sin(time*.4+phase*20.0)*2.5, sin(a)*r)+vec3(sin(time*.23+phase*9.0),0.0,cos(time*.19+phase*7.0))*4.0;
+        float df=distance(p,fpos), blur=zk*smoothstep(rad*1.1,rad*4.0,df), fog=zk*smoothstep(rad*1.5,rad*5.0,df);
+        vec4 mv=viewMatrix*vec4(p,1.0); vA=(.55+.45*sin(time*(.8+phase)+phase*40.0))*(1.0-fog*.95)/(1.0+blur*7.0)*smoothstep(rad*.3,rad*1.1,-mv.z);
+        gl_PointSize=clamp(size*scale/-mv.z,1.0,9.0)*(1.0+blur*.6); gl_Position=projectionMatrix*mv; }`,
+    fragmentShader: 'uniform sampler2D map; varying vec3 vC; varying float vA; void main(){ vec4 t=texture2D(map,gl_PointCoord); gl_FragColor=vec4(vC*t.a*vA,t.a*vA); }',
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
   });
 }
 function pointsGeo(pos, col, size, phase) {
@@ -259,8 +280,9 @@ function buildDisc(G) {
     const m = twinkleMat(R.sharp); m.userData.disc = 1; R.mats.push(m); const pts = new THREE.Points(pointsGeo(pos, col, size, ph), m); pts.renderOrder = 0; D.add(pts); }
   const spr = (map, color, op, x, y, z, k, kk, rot, add = true, order = 1) => {
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({map, color, transparent: true, opacity: add && map !== R.glint ? op * .75 : op, depthWrite: false, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending}));
-    sp.scale.set(k, k * kk, 1); sp.material.rotation = rot; sp.position.set(x, y, z); sp.renderOrder = order; D.add(sp); return sp;
+    sp.scale.set(k, k * kk, 1); sp.material.rotation = rot; sp.position.set(x, y, z); sp.renderOrder = order; D.add(sp); sp.userData.op = sp.material.opacity; sp.userData.k = k; (R.neb = R.neb || []).push(sp); return sp;
   };
+  R.neb = [];
   const F = R.fog, hazeC = ['#3a4fae', '#5a3f9e', '#2f6a9a', '#7a4a8a'], nebC = ['#ff4fa0', '#4f7dff', '#36d6c8', '#8f5cff', '#ff9a4a', '#5fb8ff', '#ff6a6a'];
   // grande brume diffuse qui suit les bras
   const haze = [F[0], F[2]], wisp = [F[1], F[4]], knot = F[3], dust = F[5];
@@ -279,6 +301,10 @@ function buildDisc(G) {
   // étoiles brillantes à aigrettes, semées dans les bras
   if (!R.glint) R.glint = glintTex(Math.min(256, q.spriteRes * 2));
   for (let i = 0, n = Math.round(90 * q.stars); i < n; i++) { const p = sample(S, r, g, r() < .7 ? 'arm' : 'clump'), c = r() < .5 ? '#cfe2ff' : r() < .5 ? '#fff1d6' : '#ffc6e0'; spr(R.glint, c, R_(.5, .95), p.x, g() * 3, p.z, R_(5, 11), 1, R_(0, .8), true, 5); }
+  // nuées de particules en mouvement le long des bras
+  { pos.length = col.length = size.length = ph.length = 0; const cl = [new THREE.Color('#ff9ad5'), new THREE.Color('#8fd8ff'), new THREE.Color('#ffd9a0'), new THREE.Color('#c9b2ff')];
+    for (let i = 0, n = Math.round(26000 * q.stars); i < n; i++) { const p = sample(S, r, g, r() < .85 ? 'arm' : 'clump'); push(p.x + g() * 6, g() * 4, p.z + g() * 6, cl[i % 4].clone().multiplyScalar(R_(.35, .8)), R_(.7, 1.6)); }
+    const m = driftMat(R.sharp); m.userData.disc = 1; R.mats.push(m); const pts = new THREE.Points(pointsGeo(pos, col, size, ph), m); pts.renderOrder = 1; pts.frustumCulled = false; D.add(pts); }
   // couloirs de poussière sombres, sur le bord intérieur des bras
   for (let i = 0, n = Math.round(150 * q.fog); i < n; i++) {
     const ai = Math.floor(r() * S.arms.length), A = S.arms[ai], rr = R_(Math.max(60, A.r0), A.rmax - 20), a = shapeArm(S, ai, rr) - R_(.1, .2);
@@ -533,6 +559,19 @@ export function camDist() { return R ? R.cam.position.distanceTo(R.ctl.target) :
 
 // ---------- étiquettes ----------
 let pool = [];
+// zoomer dégage l'action : les nappes devant la caméra et autour du point visé s'effacent, le lointain se noie dans le brouillard
+function depthFx() {
+  const camD = R.cam.position.distanceTo(R.ctl.target), zk = clamp((320 - camD) / 260, 0, 1); R.zk = zk;
+  FOCUS.pos.value.copy(R.ctl.target); FOCUS.zk.value = zk; FOCUS.rad.value = Math.max(12, camD);
+  if (!R.neb) return; const cp = R.cam.position, tg = R.ctl.target;
+  for (const sp of R.neb) {
+    const dc = sp.position.distanceTo(cp), dt = sp.position.distanceTo(tg), half = sp.userData.k * .5;
+    const front = clamp((dc - half * .6) / (half * 1.2 + camD * .3), 0, 1);                         // nappe qui enveloppe la caméra ou passe devant
+    const clear = 1 - zk * .85 * (1 - clamp((dt - camD * .25) / (camD * 1.1 + half), 0, 1));        // autour de l'action
+    const fog = 1 - zk * .95 * clamp((dt - camD * 1.5) / (camD * 2.5), 0, 1);                           // brouillard au loin
+    sp.material.opacity = sp.userData.op * (zk > 0 ? front * clear * fog : 1);
+  }
+}
 function labels() {
   const G = st.G, box = document.getElementById('labels'), camD = R.cam.position.distanceTo(R.ctl.target), tg = R.ctl.target;
   if (!pool.length) for (let i = 0; i < 150; i++) { const d = document.createElement('div'); d.className = 'lbl'; d.innerHTML = '<i></i><span></span>'; box.appendChild(d); pool.push(d); }
@@ -554,6 +593,7 @@ function labels() {
     const s = scr(r.x, r.y, r.z); if (!s || s.x < -50 || s.x > innerWidth + 50 || s.y < 0 || s.y > innerHeight) continue;
     const key = Math.round(s.x / 90) + ':' + Math.round(s.y / 18); if (occ.has(key)) continue; occ.add(key);
     const d = pool[i++]; d.style.display = 'flex'; d.style.transform = `translate(${(s.x + 9).toFixed(0)}px,${(s.y - 8).toFixed(0)}px)`;
+    { const far = Math.hypot(r.x - tg.x, r.z - tg.z), o = r.pr >= 6 ? 1 : 1 - (R.zk || 0) * clamp((far - camD * 1.2) / (camD * 2), 0, .9); d.style.opacity = o.toFixed(2); }
     if (d._t !== r.t) { d.lastChild.textContent = r.t; d._t = r.t; }
     d.style.setProperty('--c', r.c || 'transparent'); d.className = 'lbl ' + r.cls;
   }
@@ -589,6 +629,7 @@ export function renderGalaxy(dt) {
   if (G.dirty) refreshOwnership();
   updateDetail(t); fleets();
   for (const m of R.mats) m.uniforms.time.value = t;
+  depthFx();
   G.zones.forEach((z, i) => { const Zr = R.zones[i], cool = z.cd > G.t; Zr.layers.forEach((s, k) => { s.material.opacity = (k === 3 ? .55 : .45) * (cool ? .3 : 1) * (k === 3 ? (.75 + .25 * Math.sin(t * 2 + i)) : 1); if (k < 3) s.material.rotation = t * (.04 + k * .03) * (k % 2 ? -1 : 1) + i; }); });
   // sélection
   if (GX.sel) { const p = objPos(GX.sel); R.selRing.visible = true; R.selRing.position.set(p.x, p.y, p.z); R.selRing.rotation.y = t * .5; const s = GX.sel.k === 'z' ? 2.2 : GX.sel.k === 'p' ? .5 : 1; R.selRing.scale.setScalar(s * (1 + Math.sin(t * 3) * .04)); } else R.selRing.visible = false;
