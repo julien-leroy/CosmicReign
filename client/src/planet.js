@@ -741,20 +741,28 @@ class FreeOrbit {
     const pinch = () => { const [a, b] = [...this.pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
     const two = () => { const [a, b] = [...this.pts.values()]; return {ang: Math.atan2(b.y - a.y, b.x - a.x), my: (a.y + b.y) / 2}; };
     el.addEventListener('contextmenu', e => e.preventDefault());
-    el.addEventListener('pointerdown', e => { this.pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); if (this.pts.size === 2) { this.drag = null; this.pd = pinch(); this.g2 = two(); return; } if (e.pointerType === 'mouse' && e.button === 2) { this.orient = {x: e.clientX, y: e.clientY, id: e.pointerId}; return; } if (e.button !== 0 && e.pointerType === 'mouse') return; this.drag = {x: e.clientX, y: e.clientY, id: e.pointerId}; this.vx = this.vy = 0; });
-    addEventListener('pointermove', e => { if (!this.pts.has(e.pointerId)) return; this.pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); if (this.pts.size === 2 && this.pd) { const d = pinch(), len = this.cam.position.distanceTo(this.target); this.zoomTo = clamp((this.zoomTo || len) * this.pd / Math.max(1, d), this.minDistance, this.maxDistance); this.pd = d;
-      const g = two(); if (this.g2) { let da = g.ang - this.g2.ang; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI; this.roll(da); this.tiltBy((g.my - this.g2.my) * -2.4 / Math.max(300, el.clientHeight)); } this.g2 = g; } });
+    el.addEventListener('pointerdown', e => { this.pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); if (this.pts.size === 2) { this.drag = null; this.pd = pinch(); this.g2 = two(); this.lock = null; this.p0 = this.pd; this.g0 = this.g2; return; } if (e.pointerType === 'mouse' && e.button === 2) { this.orient = {x: e.clientX, y: e.clientY, id: e.pointerId}; return; } if (e.button !== 0 && e.pointerType === 'mouse') return; this.drag = {x: e.clientX, y: e.clientY, id: e.pointerId}; this.vx = this.vy = 0; });
+    // le geste se verrouille sur ce qu'il fait d'abord : pincer (zoom seul), tourner les doigts (pivoter seul) ou glisser à deux doigts (incliner seul), jusqu'au lâcher
+    const wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
+    addEventListener('pointermove', e => { if (!this.pts.has(e.pointerId)) return; this.pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); if (this.pts.size !== 2 || !this.pd) return;
+      const d = pinch(), g = two();
+      if (!this.lock) { const dz = Math.abs(d - this.p0), dr = Math.abs(wrap(g.ang - this.g0.ang)) * d / 2, dt = Math.abs(g.my - this.g0.my);
+        if (Math.max(dz, dr, dt) < 14) return; this.lock = dz >= dr && dz >= dt ? 'zoom' : dr >= dt ? 'roll' : 'tilt'; this.pd = d; this.g2 = g; this.zoomTo = null; return; }
+      if (this.lock === 'zoom') { const len = this.cam.position.distanceTo(this.target); this.zoomTo = clamp((this.zoomTo || len) * this.pd / Math.max(1, d), this.minDistance, this.maxDistance); }
+      else if (this.lock === 'roll') this.roll(wrap(g.ang - this.g2.ang));
+      else this.tiltBy((g.my - this.g2.my) * -2.4 / Math.max(300, el.clientHeight));
+      this.pd = d; this.g2 = g; });
     // clic droit glissé (PC) : horizontal pour pivoter la vue, vertical pour incliner
     addEventListener('pointermove', e => { const o = this.orient; if (!o || o.id !== e.pointerId) return; this.roll((e.clientX - o.x) * 3.2 / Math.max(300, el.clientWidth)); this.tiltBy((e.clientY - o.y) * -2.4 / Math.max(300, el.clientHeight)); o.x = e.clientX; o.y = e.clientY; });
     addEventListener('pointerup', e => { if (this.orient && this.orient.id === e.pointerId) this.orient = null; });
-    const up = e => { this.pts.delete(e.pointerId); if (this.pts.size < 2) this.pd = this.g2 = null; };
+    const up = e => { this.pts.delete(e.pointerId); if (this.pts.size < 2) { this.pd = this.g2 = null; this.lock = null; } };
     addEventListener('pointerup', up); addEventListener('pointercancel', up);
     addEventListener('pointermove', e => { const d = this.drag; if (!d || d.id !== e.pointerId) return; const k = 2.6 / Math.max(300, el.clientHeight) * this.rotateSpeed / .5; this.vx = -(e.clientX - d.x) * k; this.vy = -(e.clientY - d.y) * k; this.apply(this.vx, this.vy); d.x = e.clientX; d.y = e.clientY; });
     addEventListener('pointerup', e => { if (this.drag && this.drag.id === e.pointerId) this.drag = null; });
     // au dézoom maximal, insister encore fait remonter vers la carte galactique (molette ou pincement)
     const out = amt => { const now = performance.now(); if (!this.push || now - this.push.t > 700) this.push = {v: 0, t: now}; this.push.v += amt; this.push.t = now; if (this.push.v > 1) { this.push = null; bus.emit('planetOut'); } };
     el.addEventListener('wheel', e => { if (e.deltaY > 0 && !(R && R.intro) && this.cam.position.distanceTo(this.target) >= this.maxDistance - .08 && (this.zoomTo == null || this.zoomTo >= this.maxDistance - .08)) out(Math.min(.6, Math.abs(e.deltaY) / 260)); }, {passive: true});
-    addEventListener('pointermove', e => { if (this.pts.size !== 2 || !this.pts.has(e.pointerId)) { this.lp = null; return; } const [a, b] = [...this.pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (this.lp && d < this.lp && this.cam.position.distanceTo(this.target) >= this.maxDistance - .08 && !(R && R.intro)) out((this.lp - d) / 120); this.lp = d; });
+    addEventListener('pointermove', e => { if (this.pts.size !== 2 || !this.pts.has(e.pointerId)) { this.lp = null; return; } const [a, b] = [...this.pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (this.lp && this.lock === 'zoom' && d < this.lp && this.cam.position.distanceTo(this.target) >= this.maxDistance - .08 && !(R && R.intro)) out((this.lp - d) / 120); this.lp = d; });
     el.addEventListener('wheel', e => { e.preventDefault(); const len = this.cam.position.distanceTo(this.target); this.zoomTo = clamp((this.zoomTo || len) * Math.exp(Math.sign(e.deltaY) * Math.min(.3, Math.abs(e.deltaY) * .0012 * this.zoomSpeed)), this.minDistance, this.maxDistance); }, {passive: false});
   }
   roll(a) { const d = this.cam.position.clone().sub(this.target).normalize(); this.cam.up.applyAxisAngle(d, a); this.cam.lookAt(this.target); }
