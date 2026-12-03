@@ -769,12 +769,22 @@ export function renderAll(force) {
   if (!G() || !F('me')) return;
   setMusic(UI.view === 'planet' ? 'planet' : 'galaxy');
   if (F('me').rebelUntil > G().t || G().fleets.some(f => f.owner !== 'me' && (f.mis === 'atk' || f.mis === 'pill' || f.mis === 'missile') && f.tk === 'p' && P(f.tid).owner === 'me' && fleetVisible('me', f))) combat(20);
-  watchEvents(); renderTop(); renderSide(); renderPlanetPanel(); renderDrawer(); renderLog(); renderTuto(); renderCrumb(); renderRank();
+  watchEvents(); renderTop(); renderSide(); renderPlanetPanel(); renderDrawer(); renderLog(); renderTuto(); renderCrumb(); renderRank(); renderProt();
   $('#back').hidden = UI.view !== 'planet'; $('#pviews').hidden = UI.view !== 'planet' || UI.mode === 'choose';
 }
 
 // fil d'Ariane des chantiers (téléphone) : constructions et recherche en cours, sans ouvrir le panneau
 // carte galactique : qui mène la galaxie, et où en sont nos liens avec chacun
+// minuteur de protection des nouveaux arrivants, en haut à gauche de la carte galactique (en temps réel, à la seconde)
+function renderProt() {
+  const el = $('#protT'); if (!el) return; const left = G() && F('me') ? protLeft('me') : 0;
+  if (!left || UI.view !== 'map' || UI.mode !== 'play') { el.hidden = true; return; }
+  const s = Math.max(0, Math.round(left / (G().speed || 1))), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = s % 60, p2 = n => String(n).padStart(2, '0');
+  const t = h ? `${h} h ${p2(m)}` : `${m} min ${p2(sec)}`;
+  const html = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M10 2.5 4 5v4.6c0 3.6 2.6 6.6 6 7.9 3.4-1.3 6-4.3 6-7.9V5z"/><path d="m7.3 10 1.9 1.9 3.6-3.8"/></svg><span>Protection</span><b>${t}</b>`;
+  if (el.innerHTML !== html) el.innerHTML = html; el.hidden = false;
+}
+setInterval(() => { try { renderProt(); } catch (e) {} }, 1000);
 function renderRank() {
   const el = $('#rank'); if (!el) return;
   if (UI.view !== 'map' || UI.mode !== 'play' || !F('me') || F('me').capital == null) { el.hidden = true; return; }
