@@ -786,6 +786,7 @@ bus.on('phover', (h, x, y) => {
 });
 bus.on('pclick', h => { sheetUp(); if (h.k === 'b' && P(PV.pid).owner === 'me') { UI.drawer = null; UI.ptab = h.id === 'cha' ? 'y' : 'b'; renderAll(true); const el = document.getElementById('bld-' + h.id); if (el) { el.scrollIntoView({block: 'center', behavior: 'smooth'}); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1200); } } });
 // sortie d'une planète par le dézoom : vignette éclair, puis la carte s'ouvre sur la planète et recule
+bus.on('galaxyIn', pid => { if (UI.view !== 'map' || GX.target) return; GX.sel = {k: 'p', id: pid}; goPlanet(pid); });
 bus.on('planetOut', () => {
   if (UI.view !== 'planet' || UI.outing) return; const pid = PV.pid; UI.outing = true; vignette(true);
   setTimeout(() => { UI.outing = false; goMap(); GX.sel = {k: 'p', id: pid}; riseFrom(pid); vignette(false); renderAll(true); }, 200);

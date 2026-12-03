@@ -127,10 +127,14 @@ export function initGalaxy(canvas) {
   const scene = new THREE.Scene(); scene.background = new THREE.Color(0x020309);
   const cam = new THREE.PerspectiveCamera(50, 1, .05, 9000); cam.position.set(0, 330, 640);
   const ctl = new THREE.OrbitControls(cam, canvas);
-  Object.assign(ctl, {enableDamping: true, dampingFactor: .07, minPolarAngle: .02, maxPolarAngle: Math.PI - .02, minDistance: 1.2, maxDistance: 1500, screenSpacePanning: false, rotateSpeed: .5, zoomSpeed: 1.1, enableZoom: false});
+  Object.assign(ctl, {enableDamping: true, dampingFactor: .07, minPolarAngle: .02, maxPolarAngle: Math.PI - .02, minDistance: 7, maxDistance: 1500, screenSpacePanning: false, rotateSpeed: .5, zoomSpeed: 1.1, enableZoom: false});
   // zoom vers la sélection (ou vers le point visé au centre de l'écran) : la molette rapproche ou éloigne de la cible
+  // au zoom maximal, insister encore fait entrer dans la planète visée (molette ou pincement)
+  const inPush = amt => { const now = performance.now(); if (!R.push || now - R.push.t > 700) R.push = {v: 0, t: now}; R.push.v += amt; R.push.t = now; if (R.push.v > 1) { R.push = null; const pid = aimedPlanet(); if (pid != null) bus.emit('galaxyIn', pid); } };
+  R_inPush = inPush;
   canvas.addEventListener('wheel', e => {
     e.preventDefault(); if (!R) return;
+    if (e.deltaY < 0 && !R.dive && !R.rise && (R.focus ? R.focus.off.length() : R.cam.position.distanceTo(R.ctl.target)) <= ctl.minDistance + .3) inPush(Math.min(.6, Math.abs(e.deltaY) / 260));
     const k = Math.exp(Math.sign(e.deltaY) * Math.min(.35, Math.abs(e.deltaY) * .0016 * ctl.zoomSpeed)), off = (R.focus ? R.focus.off : cam.position.clone().sub(ctl.target));
     const d = clamp(off.length() * k, ctl.minDistance, ctl.maxDistance); off.setLength(d);
     if (!R.focus) cam.position.copy(ctl.target).add(off);
@@ -191,7 +195,7 @@ export function initGalaxy(canvas) {
   canvas.addEventListener('pointermove', e => {
     if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); if (pts.size !== 2 || !pd) return;
     const d = pdist(), m = pmid(); R.focus = null;
-    const off = R.cam.position.clone().sub(R.ctl.target); off.setLength(clamp(off.length() * pd / Math.max(1, d), R.ctl.minDistance, R.ctl.maxDistance)); pd = d;
+    const off = R.cam.position.clone().sub(R.ctl.target); if (d > pd && off.length() <= R.ctl.minDistance + .3 && R_inPush) R_inPush((d - pd) / 120); off.setLength(clamp(off.length() * pd / Math.max(1, d), R.ctl.minDistance, R.ctl.maxDistance)); pd = d;
     if (pm) {
       const dx = m.x - pm.x, dy = m.y - pm.y, L = off.length(), k = L * 2 * Math.tan(R.cam.fov * Math.PI / 360) / innerHeight;
       const right = new THREE.Vector3().setFromMatrixColumn(R.cam.matrixWorld, 0); right.y = 0; right.normalize();
@@ -491,6 +495,14 @@ function riseStep(dt) {
   R.cam.position.copy(R.ctl.target).addScaledVector(D.dir, D.L0 * Math.pow(D.L1 / D.L0, e));
   if (k >= 1) R.rise = null;
   return true;
+}
+// la planète visée : la sélection si c'est une planète, sinon la plus proche du centre de la vue parmi celles affichées
+let R_inPush = null;
+function aimedPlanet() {
+  if (GX.sel && GX.sel.k === 'p') return GX.sel.id;
+  let best = null, bd = 1e9; const v = new THREE.Vector3();
+  for (const [, d] of R.detail) for (const q of d.planets) { q.m.getWorldPosition(v); const dd = v.distanceTo(R.ctl.target); if (dd < bd) { bd = dd; best = q.p.id; } }
+  return bd < 40 ? best : null;
 }
 export function objPos(o) { return o.k === 'z' ? Z(o.id) : o.k === 's' ? SY(o.id) : SY(P(o.id).sys); }
 // la vue de la carte est conservée quand on passe sur une planète puis qu'on revient
