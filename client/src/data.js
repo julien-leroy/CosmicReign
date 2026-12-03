@@ -155,7 +155,7 @@ export const APROJ = {
 export const MINE_UP = {
   cd: {n: 'Cadence d’extraction', d: 'Vos équipes récupèrent plus vite : un coup de pioche toutes les {v}.', max: 10, v: L => Math.max(1, 5 * Math.pow(.85, L)), cost: L => ({M: Math.round(40 * Math.pow(2.3, L)), E: Math.round(25 * Math.pow(2.3, L))})},
   yld: {n: 'Outils d’extraction', d: 'Chaque coup rapporte davantage : rendement {v}.', max: 12, v: L => 1 + .25 * L, cost: L => ({M: Math.round(60 * Math.pow(2, L)), C: Math.round(10 * Math.pow(2, L))})},
-  cap: {n: 'Équipes d’extraction', d: 'Plus de coups en réserve par planète : {v} de base, plus un par tranche de 2 M d’habitants (10 au plus).', max: 15, v: L => 6 + 4 * L, cost: L => ({M: Math.round(30 * Math.pow(1.9, L)), E: Math.round(20 * Math.pow(1.9, L))})}
+  cap: {n: 'Équipes d’extraction', d: 'Plus de coups en réserve par planète : {v} de base, plus un par tranche de 2 M d’habitants (10 au plus).', max: 15, v: L => 10 + 4 * L, cost: L => ({M: Math.round(30 * Math.pow(1.9, L)), E: Math.round(20 * Math.pow(1.9, L))})}
 };
 // tourelles de défense : construites à l'unité, améliorées par niveau (le niveau maximum suit la Défense orbitale)
 export const TUR = {n: 'Tourelle', d: 'Tire sur les flottes qui attaquent la planète et encaisse une partie des coups.', cost: {M: 150, E: 60, C: 25}, t: 120, atk: 10, hp: 40,

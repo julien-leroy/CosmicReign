@@ -3,7 +3,7 @@ import {PT, BLD, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, STARS, CAP_MOVE, AI_LEVELS
 const LV = f => AI_LEVELS[f.lvl] || AI_LEVELS.normal;
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, addShips, setOwner, touchOwnership, planetRates, popMax, qSlots,
   bCost, bTime, bReq, projReq, techCap, techCost, techTime, shipCost, shipReq, canPay, pay, bioOk, range, colonyCap, spdM, atkM, hpM,
-  rnd, ri, pick, clamp, d3, esc, dur, log, bus, startEmpire, art, ecoCap, ecoLoad, vitGrow, foodOf, stamNow, stamMax, STAM_MS, depF, depSites, newFaction, worldOpen, startOk, waitCap, aiPseudo, spawnMenaces, stamMs, mineYieldK, allyKey, allyProj, allyActive} from './state.js';
+  rnd, ri, pick, clamp, d3, esc, dur, log, bus, startEmpire, art, ecoCap, ecoLoad, vitGrow, foodOf, stamNow, stamMax, STAM_MS, depF, depSites, newFaction, worldOpen, startOk, waitCap, aiPseudo, spawnMenaces, stamMs, stamTick, mineYieldK, allyKey, allyProj, allyActive} from './state.js';
 
 const G = () => st.G;
 export const fn = id => esc(F(id).name);
@@ -154,9 +154,9 @@ export function mineClick(f, p, k, si) {
   if (p.owner !== f.id) return null;
   const now = Date.now(); if (p.lastClick && now - p.lastClick < 110) return null; p.lastClick = now;
   const s = stamNow(p); if (s < 1) return 'Vos équipes sont épuisées : elles reprennent des forces.';
-  p.stam = s - 1; p.stamAt = now;
+  p.stam = s - 1; p.stamAt = G().t;
   const ty = PT[p.type], L = k === 'M' ? (p.b.mine || 0) : (p.b.raf || 0);
-  const base = k === 'M' ? (2 + .8 * L) * ty.rich.M : (.6 + .4 * L) * ty.rich.C; // moins par coup : il faut cliquer davantage
+  const base = k === 'M' ? (6 + 1.5 * L) * ty.rich.M : (1.8 + .6 * L) * ty.rich.C; // de quoi avancer vite au début quand on a besoin de matériaux
   const y = Math.max(k === 'M' ? 1 : 0, Math.round(base * richS * depF(p, k) * mineYieldK(f) * (.8 + Math.random() * .5)));
   if (p.rsv[k] <= 0) return 'Ce gisement est épuisé.';
   p.rsv[k] = Math.max(0, p.rsv[k] - y * 2); f.res[k] += y;
@@ -168,7 +168,7 @@ export function mineClick(f, p, k, si) {
 export const fleetCargo = ships => SK.reduce((a, k) => a + (ships[k] || 0) * (SHIP[k].cargo || 0), 0);
 const cargoUsed = fl => fl.cargo ? fl.cargo.M + fl.cargo.C + fl.cargo.S + (fl.cargo.E || 0) : 0;
 export const fleetStamMax = fl => Math.round(Math.min(60, 6 + 2 * shipCount(fl.ships)) + 2 * ((F(fl.owner).mu || {}).cap || 0));
-export function fleetStam(fl) { const now = Date.now(), m = fleetStamMax(fl); if (fl.stam == null) { fl.stam = m; fl.stamAt = now; } return Math.min(m, fl.stam + (now - (fl.stamAt || now)) / stamMs(F(fl.owner))); }
+export function fleetStam(fl) { return stamTick(fl, fleetStamMax(fl), F(fl.owner)); }
 // trouvailles : plus il y a de sondes (scanners), plus on repère de veines rares et d'objets anciens
 function rareRoll(fl, f, units, p) {
   const scan = 1 + (fl.ships.son || 0) * .6, rich = PT[p.type].rich.C + .3;
@@ -205,8 +205,8 @@ export function fleetMineClick(f, fl, k, si) {
   const s = fleetStam(fl); if (s < 1) return 'Vos équipages sont épuisés : ils reprennent des forces.';
   if (cargoUsed(fl) >= fleetCargo(fl.ships) - .5) return 'La soute est pleine : rentrez décharger.';
   if (p.rsv[k] <= 0) return 'Ce gisement est épuisé.';
-  fl.stam = s - 1; fl.stamAt = now;
-  const ty = PT[p.type], base = (k === 'M' ? 2 * ty.rich.M : .7 * ty.rich.C) * (1 + Math.sqrt(fleetCargo(fl.ships)) / 25);
+  fl.stam = s - 1; fl.stamAt = G().t;
+  const ty = PT[p.type], base = (k === 'M' ? 5 * ty.rich.M : 1.6 * ty.rich.C) * (1 + Math.sqrt(fleetCargo(fl.ships)) / 25);
   const y = Math.round(extract(fl, p, base * (site ? site.rich : 1) * mineYieldK(f) * (.8 + Math.random() * .5), k));
   if (y > 0 && SIMF.ai) rareRoll(fl, f, y * 3, p);
   return y;

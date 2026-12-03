@@ -103,7 +103,12 @@ const MU = (f, k) => (f && f.mu && f.mu[k]) || 0;
 export const stamMs = f => MINE_UP.cd.v(MU(f, 'cd')) * 1000;              // un coup de pioche récupéré toutes les 5 s au départ
 export const mineYieldK = f => MINE_UP.yld.v(MU(f, 'yld'));
 export function stamMax(p) { const f = p.owner ? F(p.owner) : null; return MINE_UP.cap.v(MU(f, 'cap')) + Math.min(10, Math.floor(p.pop / 2)); }
-export function stamNow(p) { const now = Date.now(); const m = stamMax(p); if (p.stam == null) { p.stam = m; p.stamAt = now; } return Math.min(m, p.stam + (now - (p.stamAt || now)) / stamMs(p.owner ? F(p.owner) : null)); }
+// l'endurance se compte en temps d'univers (partagé par le serveur et le navigateur) : plus d'écart d'horloge entre les deux
+export function stamTick(o, m, f) {
+  const g = st.G, now = g.t; if (o.stam == null || !(o.stamAt <= now + 1) || o.stamAt > 1e11) { o.stam = m; o.stamAt = now; }
+  return Math.max(0, Math.min(m, o.stam + (now - o.stamAt) / (g.speed || 1) / (stamMs(f) / 1000)));
+}
+export function stamNow(p) { return stamTick(p, stamMax(p), p.owner ? F(p.owner) : null); }
 export const STAM_MS = 5000;
 
 export function planetRates(p) {
