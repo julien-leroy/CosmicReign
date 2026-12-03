@@ -79,9 +79,33 @@ function renderTop() {
   const threats = g.fleets.filter(f => f.owner !== 'me' && (f.mis === 'atk' || f.mis === 'pill' || f.mis === 'missile') && f.tk === 'p' && P(f.tid).owner === 'me' && fleetVisible('me', f)).length;
   const btn = (k, l, ic, cl = '') => `<button class="btn sm ${cl} ${UI.drawer === k ? 'on' : ''}" data-act="drawer" data-v="${k}" title="${l}">${ic}<span class="nl">${l}</span></button>`;
   const goalsN = openRaids().filter(R => !R.members.includes('me') && canJoinRaid('me', R)).length;
-  setHTML($('#nav'), (UI.view === 'planet' ? `<button class="btn sm" data-act="map" title="Carte galactique">${ICON.map}<span class="nl">Carte</span></button>` : `<button class="btn sm" data-act="home" title="Capitale" ${me.capital == null ? 'disabled' : ''}>${ICON.home}<span class="nl">Capitale</span></button>`)
-    + btn('tech', 'Recherche', ICON.tech) + btn('empire', 'Empire', ICON.empire, 'sec') + btn('diplo', 'Diplomatie', ICON.diplo) + `<button class="btn sm sec" data-act="empires" title="Empires de la galaxie">${ICON.web}<span class="nl">Empires</span></button>` + btn('fleets', 'Flottes', ICON.fleets + (threats ? `<em class="badge">${threats}</em>` : '')) + `<button class="btn sm ${UI.msgOpen ? 'on' : ''}" data-act="msgs" title="Messages et événements">${ICON.msg}${(n => n ? `<em class="badge">${n}</em>` : '')(msgBadge())}<span class="nl">Messages</span></button>` + btn('goals', 'Objectifs', ICON.trophy + (goalsN ? `<em class="badge gold">${goalsN}</em>` : ''), 'sec') + `<button class="btn sm" data-act="help" aria-label="Aide">${ICON.help}<span class="nl">Aide</span></button>` + btn('settings', 'Réglages', ICON.gear, 'sec')
-    + btn('more', 'Plus', ICON.more + (goalsN ? `<em class="badge gold">${goalsN}</em>` : ''), 'mob'));
+  const inP = UI.view === 'planet', mineP = inP && PV.pid != null && P(PV.pid).owner === 'me';
+  // en vue planète, le premier bouton ouvre la construction ; la carte (ou la capitale, depuis la carte) passe tout à droite
+  const goBtn = inP ? `<button class="btn sm go" data-act="map" title="Carte galactique">${ICON.map}<span class="nl">Carte</span></button>` : `<button class="btn sm go" data-act="home" title="Capitale" ${me.capital == null ? 'disabled' : ''}>${ICON.home}<span class="nl">Capitale</span></button>`;
+  setHTML($('#nav'), (mineP ? `<button class="btn sm ${!UI.drawer && UI.ptab === 'b' && document.body.classList.contains('sheet-full') ? 'on' : ''}" data-act="bmenu" title="Construction">${ICON.build}<span class="nl">Construire</span></button>` : '')
+    + btn('tech', 'Recherche', ICON.tech) + btn('empire', 'Empire', ICON.empire, 'sec') + btn('diplo', 'Diplomatie', ICON.diplo, mineP ? 'sec' : '') + `<button class="btn sm sec" data-act="empires" title="Empires de la galaxie">${ICON.web}<span class="nl">Empires</span></button>` + btn('fleets', 'Flottes', ICON.fleets + (threats ? `<em class="badge">${threats}</em>` : '')) + `<button class="btn sm ${UI.msgOpen ? 'on' : ''}" data-act="msgs" title="Messages et événements">${ICON.msg}${(n => n ? `<em class="badge">${n}</em>` : '')(msgBadge())}<span class="nl">Messages</span></button>` + btn('goals', 'Objectifs', ICON.trophy + (goalsN ? `<em class="badge gold">${goalsN}</em>` : ''), 'sec') + `<button class="btn sm" data-act="help" aria-label="Aide">${ICON.help}<span class="nl">Aide</span></button>` + btn('settings', 'Réglages', ICON.gear, 'sec')
+    + btn('more', 'Plus', ICON.more + (goalsN ? `<em class="badge gold">${goalsN}</em>` : ''), 'mob') + goBtn);
+}
+
+// exigence « Requiert X n » : mise en avant ; un clic mène à la construction du bâtiment (ou à la recherche) qui manque
+const BLDN = Object.fromEntries(Object.entries(BLD).map(([k, b]) => [b.n, k])), TECHN = Object.fromEntries(Object.entries(TECH).map(([k, t]) => [t.n, k]));
+function needHTML(req, pid, label) {
+  const m = /^Requiert (.+?)(?: (\d+))?$/.exec(req || ''), name = m && m[1];
+  if (name && BLDN[name]) return `<button class="btn sm need" data-act="gobuild" data-v="${BLDN[name]}" ${pid != null ? `data-p="${pid}"` : ''} title="Aller à la construction">${ICON.build}<span>${esc(label || (m[2] ? `${name} ${m[2]}` : name))}</span></button>`;
+  if (name && TECHN[name]) return `<button class="btn sm need" data-act="drawer" data-v="tech" title="Ouvrir la recherche">${ICON.tech}<span>${esc(label || (m[2] ? `${name} ${m[2]}` : name))}</span></button>`;
+  return `<span class="mut sm">${esc(req)}</span>`;
+}
+// aller construire le bâtiment k : sur la planète donnée, sinon celle où il est le plus avancé (à défaut la planète ouverte, puis la capitale)
+function goBuild(k, pid) {
+  const me = F('me'), mine = owned('me');
+  if (pid == null) { const best = mine.slice().sort((a, b) => (b.b[k] || 0) - (a.b[k] || 0) || (b.id === me.capital) - (a.id === me.capital))[0];
+    pid = best && best.b[k] ? best.id : UI.view === 'planet' && PV.pid != null && P(PV.pid).owner === 'me' ? PV.pid : me.capital; }
+  if (pid == null) return;
+  if (UI.view !== 'planet' || PV.pid !== pid) goPlanet(pid);
+  UI.drawer = null; UI.ptab = 'b'; UI.focusB = k; const B = document.body.classList; B.remove('sheet-min'); B.add('sheet-full'); renderAll(true);
+  let n = 0; const go = () => { const el = document.getElementById('bld-' + k); if (!el) { if (++n < 30) setTimeout(go, 100); return; }
+    el.scrollIntoView({block: 'center', behavior: 'smooth'}); el.classList.add('flash'); setTimeout(() => { el.classList.remove('flash'); }, 1600); focusBuilding(k); };
+  setTimeout(go, 60); setTimeout(() => { if (UI.focusB === k) UI.focusB = null; }, 60000);
 }
 
 // ================= PANNEAU LATÉRAL (carte) =================
@@ -339,9 +363,9 @@ function tabBuild(p) {
   for (const k of BORDER) {
     const b = BLD[k], L = p.b[k] || 0, lvl = L + 1, req = bReq(p, k), c = bCost(p, k, lvl), inq = p.q.some(q => q.k === k);
     if (b.cap && me.capital !== p.id) continue;
-    if (!SET.showAll && !nearB(p, k)) { hidB++; continue; }
+    if (!SET.showAll && !nearB(p, k) && UI.focusB !== k) { hidB++; continue; }
     const busy = p.q.length >= qSlots(p) || inq || wq.length, canQ = busy && wq.length < cap, full = busy && !canQ;
-    h += `<div class="bld" data-b="${k}" id="bld-${k}"><div class="fh"><b>${b.n} <span class="lv">${L ? 'niv. ' + L : 'non construit'}</span></b>${req ? `<span class="mut sm">${esc(req)}</span>` : `${inq ? '<span class="chip">En cours</span> ' : ''}${!inq || cap ? `<button class="btn sm ${L || canQ ? '' : 'pri'}" data-act="build" data-v="${k}" ${full || (!canQ && !canPay(me, c)) ? 'disabled' : ''} title="${canQ ? 'Payé au démarrage de la construction' : ''}">${canQ ? 'Mettre en file' : L ? 'Améliorer' : 'Construire'}</button>` : ''}`}</div>
+    h += `<div class="bld" data-b="${k}" id="bld-${k}"><div class="fh"><b>${b.n} <span class="lv">${L ? 'niv. ' + L : 'non construit'}</span></b>${req ? needHTML(req, p.id) : `${inq ? '<span class="chip">En cours</span> ' : ''}${!inq || cap ? `<button class="btn sm ${L || canQ ? '' : 'pri'}" data-act="build" data-v="${k}" ${full || (!canQ && !canPay(me, c)) ? 'disabled' : ''} title="${canQ ? 'Payé au démarrage de la construction' : ''}">${canQ ? 'Mettre en file' : L ? 'Améliorer' : 'Construire'}</button>` : ''}`}</div>
       <small>${b.d}${b.wk ? ` · ${b.wk} M travailleurs/niv.` : ''}${LOADTXT(k)}</small><small>${costHTML(me, c)} · ${rt(bTime(k, lvl))}</small></div>`;
   }
   h += eyeBtn(hidB);
@@ -370,7 +394,7 @@ function tabProj(p) {
     const x = PROJ[k], done = p.proj[k], req = projReq(p, k);
     if (!SET.showAll && !nearP(p, k)) { hidP++; continue; }
     if (x.mega && !megaH) { megaH = true; h += `<h3>Mégastructures</h3><p class="mut sm">Les chantiers de fin de partie. Ils demandent des noyaux exotiques, qu’on n’obtient qu’en abattant les menaces communes lors de raids à plusieurs.</p>`; }
-    h += `<div class="bld" data-p="${k}"><div class="fh"><b>${x.n}</b>${done ? '<span class="chip" style="--c:#4fe39a">Achevé</span>' : req ? `<span class="mut sm">${esc(req)}</span>` : `<button class="btn sm" data-act="proj" data-v="${k}" ${p.pq || !canPay(me, x.base) ? 'disabled' : ''}>Lancer</button>`}</div><small>${x.d}</small>${done ? '' : `<small>${costHTML(me, x.base)} · ${rt(x.t)}</small>`}</div>`;
+    h += `<div class="bld" data-p="${k}"><div class="fh"><b>${x.n}</b>${done ? '<span class="chip" style="--c:#4fe39a">Achevé</span>' : req ? needHTML(req, p.id) : `<button class="btn sm" data-act="proj" data-v="${k}" ${p.pq || !canPay(me, x.base) ? 'disabled' : ''}>Lancer</button>`}</div><small>${x.d}</small>${done ? '' : `<small>${costHTML(me, x.base)} · ${rt(x.t)}</small>`}</div>`;
   }
   if (h.indexOf('class="bld"') < 0 && !SET.showAll) h += `<div class="hint">Aucun projet n’est encore à votre portée : ils se débloquent avec le niveau des bâtiments.</div>`;
   h += eyeBtn(hidP);
@@ -378,14 +402,14 @@ function tabProj(p) {
 }
 function tabYard(p) {
   const me = F('me'); let h = '';
-  if (!p.b.cha) return `<div class="hint">Construisez un Chantier spatial sur cette planète pour produire des vaisseaux.</div>`;
+  if (!p.b.cha) return `<div class="hint">Construisez un Chantier spatial sur cette planète pour produire des vaisseaux.</div><div class="acts">${needHTML('Requiert ' + BLD.cha.n + ' 1', p.id, 'Construire le Chantier spatial')}</div>`;
   if (p.yard.length) h += `<h3>File du chantier</h3>` + p.yard.map((y, i) => `<div class="row"><span>${y.n} × ${SHIP[y.k].n}</span><span>${i === 0 ? rt(y.t / (1 + .25 * (p.b.cha - 1))) + ' / unité' : 'en attente'}</span></div>${i === 0 ? bar(1 - y.t / y.T) : ''}`).join('');
   if (me.short) h += `<div class="hint warn">Pénurie d’énergie : le chantier est à l’arrêt.</div>`;
   let hidS = 0;
   for (const k of SK) {
     if (!SET.showAll && !nearS(me, p, k)) { hidS++; continue; }
     const s = SHIP[k], req = shipReq(me, p, k), c = shipCost(me, p, k), c5 = {}; for (const r in c) c5[r] = c[r] * 5;
-    h += `<div class="bld" data-b="cha"><div class="fh"><b>${mi(k === 'col' ? 'mission-col' : k === 'msl' ? 'mission-atk' : 'ship-' + k)} ${s.n}</b>${req ? `<span class="mut sm">${esc(req)}</span>` : `<span><button class="btn sm" data-act="ship" data-v="${k}" data-n="1" ${canPay(me, c) ? '' : 'disabled'}>+1</button> <button class="btn sm" data-act="ship" data-v="${k}" data-n="5" ${canPay(me, c5) ? '' : 'disabled'}>+5</button></span>`}</div>
+    h += `<div class="bld" data-b="cha"><div class="fh"><b>${mi(k === 'col' ? 'mission-col' : k === 'msl' ? 'mission-atk' : 'ship-' + k)} ${s.n}</b>${req ? needHTML(req, p.id) : `<span><button class="btn sm" data-act="ship" data-v="${k}" data-n="1" ${canPay(me, c) ? '' : 'disabled'}>+1</button> <button class="btn sm" data-act="ship" data-v="${k}" data-n="5" ${canPay(me, c5) ? '' : 'disabled'}>+5</button></span>`}</div>
       <small>${s.d}${s.atk ? ` · attaque ${s.atk} · coque ${s.hp}` : ''}${s.up ? ` · entretien ${s.up * 2} E/h` : ''} · soute ${s.cargo}</small><small>${costHTML(me, c)} · ${rt(s.t)}</small></div>`;
   }
   h += eyeBtn(hidS);
@@ -456,7 +480,7 @@ function raidCard(R) {
 function drMore() {
   const goalsN = openRaids().filter(R => !R.members.includes('me') && canJoinRaid('me', R)).length;
   const it = (act, v, ic, l, d, badge = '') => `<button class="morei" data-act="${act}" ${v ? `data-v="${v}"` : ''}>${ic}<span><b>${l}${badge}</b><small>${d}</small></span></button>`;
-  return `<div class="morel">${it('drawer', 'empire', ICON.empire, 'Empire', 'Planètes, économie, stations')}${it('empires', '', ICON.web, 'Empires de la galaxie', 'Classement et liens entre empires')}${it('drawer', 'goals', ICON.trophy, 'Objectifs et raids', 'Grands objectifs, raids communs', goalsN ? ` <em class="badge gold">${goalsN}</em>` : '')}${it('help', '', ICON.help, 'Aide', 'Le tutoriel et le guide')}${it('drawer', 'settings', ICON.gear, 'Réglages', 'Qualité graphique, affichage')}</div>`;
+  return `<div class="morel">${UI.view === 'planet' ? it('drawer', 'diplo', ICON.diplo, 'Diplomatie', 'Relations, alliances, guerres') : ''}${it('drawer', 'empire', ICON.empire, 'Empire', 'Planètes, économie, stations')}${it('empires', '', ICON.web, 'Empires de la galaxie', 'Classement et liens entre empires')}${it('drawer', 'goals', ICON.trophy, 'Objectifs et raids', 'Grands objectifs, raids communs', goalsN ? ` <em class="badge gold">${goalsN}</em>` : '')}${it('help', '', ICON.help, 'Aide', 'Le tutoriel et le guide')}${it('drawer', 'settings', ICON.gear, 'Réglages', 'Qualité graphique, affichage')}</div>`;
 }
 function drGoals() {
   const me = F('me'), g = G(), done = me.goals || {}; let h = '';
@@ -483,9 +507,9 @@ function drTech() {
     if (!SET.showAll && !nearT(me, k)) { hidT++; lockedBy.add(BLD[TECH[k].bld].n); continue; }
     const t = TECH[k], L = me.tech[k], cap = techCap(me, k), c = techCost(k, L + 1);
     const blocked = cap < L + 1 ? `Requiert ${BLD[t.bld].n} ${L + 1}` : null;
-    h += `<div class="card"><div class="fh"><b>${t.n} <span class="lv">niv. ${L}</span></b>${blocked ? `<span class="mut sm">${esc(blocked)}</span>` : `<button class="btn sm pri" data-act="research" data-v="${k}" ${me.rq || !canPay(me, c) ? 'disabled' : ''}>Rechercher</button>`}</div><small>${t.d}</small><small>${costHTML(me, c)} · ${rt(techTime(k, L + 1))}</small></div>`;
+    h += `<div class="card"><div class="fh"><b>${t.n} <span class="lv">niv. ${L}</span></b>${blocked ? needHTML(blocked) : `<button class="btn sm pri" data-act="research" data-v="${k}" ${me.rq || !canPay(me, c) ? 'disabled' : ''}>Rechercher</button>`}</div><small>${t.d}</small><small>${costHTML(me, c)} · ${rt(techTime(k, L + 1))}</small></div>`;
   }
-  if (hidT) h += `<p class="mut sm">${hidT} recherche${hidT > 1 ? 's' : ''} se débloquer${hidT > 1 ? 'ont' : 'a'} avec : ${[...lockedBy].join(', ')}.</p>`;
+  if (hidT) h += `<p class="mut sm">${hidT} recherche${hidT > 1 ? 's' : ''} se débloquer${hidT > 1 ? 'ont' : 'a'} avec : ${[...lockedBy].map(n => needHTML('Requiert ' + n, null, n)).join(' ')}</p>`;
   h += eyeBtn(hidT);
   return h;
 }
@@ -828,6 +852,8 @@ function act(b) {
     }
     case 'tutoagain': G().tut = 0; UI.drawer = null; break;
     case 'map': goMap(); restoreCam(); break;
+    case 'bmenu': { const B = document.body.classList, open = !UI.drawer && UI.ptab === 'b' && B.contains('sheet-full'); UI.drawer = null; UI.ptab = 'b'; if (open) B.remove('sheet-full'); else { B.remove('sheet-min'); B.add('sheet-full'); setTimeout(() => { const t = document.querySelector('#pside .tabs'); if (t) t.scrollIntoView({block: 'start', behavior: 'smooth'}); }, 60); } break; }
+    case 'gobuild': goBuild(v, b.dataset.p != null ? +b.dataset.p : null); return;
     case 'home': if (me.capital != null) goPlanet(me.capital); break;
     case 'help': showHelp(); break;
     case 'msgs': UI.msgOpen = !UI.msgOpen; saveSettings({msgOpen: UI.msgOpen}); last.mlist = null; break;

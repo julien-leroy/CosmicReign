@@ -456,19 +456,37 @@ function buildTerritory() {
       if (oj === so) continue;
       const arr = lines[so] = lines[so] || [];
       const P1 = [p[0] + (s.x - p[0]) * .04, p[1] + (s.z - p[1]) * .04], Q1 = [q[0] + (s.x - q[0]) * .04, q[1] + (s.z - q[1]) * .04];
-      arr.push(P1[0], -4.4, P1[1], Q1[0], -4.4, Q1[1]);
+      arr.push([P1, Q1]);
     }
   }
+  // station : un anneau orbital incliné (tore) qui tourne lentement autour de l'étoile
   for (const s of G.systems) if (s.sta && F(s.sta.o)) {
-    const ring = new THREE.Mesh(new THREE.RingGeometry(7.5, 8.4, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({color: F(s.sta.o).color, transparent: true, opacity: .8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide}));
-    ring.position.set(s.x, (s.y || 0) - 1, s.z); T.add(ring);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(8, .22, 6, 64), new THREE.MeshBasicMaterial({color: F(s.sta.o).color, transparent: true, opacity: .85, blending: THREE.AdditiveBlending, depthWrite: false}));
+    ring.rotation.x = Math.PI / 2 - .35; ring.position.set(s.x, (s.y || 0), s.z); ring.userData.spin = 1; T.add(ring);
   }
   for (const fid in fills) {
-    for (const gg of fills[fid]) T.add(new THREE.Mesh(gg, new THREE.MeshBasicMaterial({color: F(fid).color, transparent: true, opacity: fid === 'me' ? .1 : .065, depthWrite: false, side: THREE.DoubleSide})));
+    for (const gg of fills[fid]) T.add(new THREE.Mesh(gg, new THREE.MeshBasicMaterial({color: F(fid).color, transparent: true, opacity: fid === 'me' ? .07 : .045, depthWrite: false, side: THREE.DoubleSide})));
   }
+  // frontières en volume : un rideau d'énergie vertical le long de chaque bord, lumineux au pied et qui s'efface vers le haut,
+  // parcouru de lignes de balayage qui montent (le champ de supervision « scanne » l'espace)
   for (const fid in lines) {
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(lines[fid], 3));
-    T.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({color: F(fid).color, transparent: true, opacity: .75, blending: THREE.AdditiveBlending, depthWrite: false})));
+    const pos = [], uv = [], idx = [], H0 = -4.5, HW = fid === 'me' ? 11 : 8; let n = 0, run = 0;
+    for (const [p, q] of lines[fid]) {
+      const L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      pos.push(p[0], H0, p[1], q[0], H0, q[1], q[0], H0 + HW, q[1], p[0], H0 + HW, p[1]);
+      uv.push(run, 0, run + L, 0, run + L, 1, run, 1); run += L;
+      idx.push(n, n + 1, n + 2, n, n + 2, n + 3); n += 4;
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+    const m = new THREE.ShaderMaterial({uniforms: {col: {value: new THREE.Color(F(fid).color)}, time: {value: 0}, op: {value: fid === 'me' ? 1 : .75}},
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform vec3 col; uniform float time, op; varying vec2 vUv;
+        void main(){ float h = vUv.y, base = pow(1.0 - h, 2.2) * .4, edge = smoothstep(.06, .0, h) * .75;
+          float scan = smoothstep(.0, .5, fract(h * 3.0 - time * .35)) * smoothstep(1.0, .9, fract(h * 3.0 - time * .35)) * .22 * (1.0 - h);
+          float ripple = .85 + .15 * sin(vUv.x * .45 - time * 1.6);
+          gl_FragColor = vec4(col * (base + edge + scan) * ripple * op, 1.0); }`,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide});
+    m.userData.wall = 1; T.add(new THREE.Mesh(g, m));
   }
 }
 
@@ -813,6 +831,7 @@ export function renderGalaxy(dt) {
   updateDetail(t); fleets();
   for (const m of R.mats) m.uniforms.time.value = t;
   depthFx(); skyFx(t); liveFx(t, dt);
+  for (const c of R.terr.children) { if (c.material.userData.wall) c.material.uniforms.time.value = t; else if (c.userData.spin) c.rotation.y = Math.sin(t * .4) * .35; }
   G.zones.forEach((z, i) => { const Zr = R.zones[i], cool = z.cd > G.t; Zr.layers.forEach((s, k) => { s.material.opacity = (k === 3 ? .55 : .45) * (cool ? .3 : 1) * (k === 3 ? (.75 + .25 * Math.sin(t * 2 + i)) : 1); if (k < 3) s.material.rotation = t * (.04 + k * .03) * (k % 2 ? -1 : 1) + i; }); });
   // sélection
   if (GX.sel) { const p = objPos(GX.sel); R.selRing.visible = true; R.selRing.position.set(p.x, p.y, p.z); R.selRing.rotation.y = t * .5; const s = GX.sel.k === 'z' ? 2.2 : GX.sel.k === 'p' ? .5 : 1; R.selRing.scale.setScalar(s * (1 + Math.sin(t * 3) * .04)); } else R.selRing.visible = false;
