@@ -90,12 +90,13 @@ function renderTop() {
 
 // exigence « Requiert X n » : mise en avant ; un clic mène à la construction du bâtiment (ou à la recherche) qui manque
 // noms courts pour les pastilles d'exigence
+const LOCK = '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="4" y="9" width="12" height="8.5" rx="2"/><path d="M6.8 9V6.4a3.2 3.2 0 0 1 6.4 0V9"/><path d="M10 12.4v2"/></svg>';
 const SHORTB = {farm: 'Fermes', hab: 'Habitations', rec: 'Récolteurs', mine: 'Mine', cen: 'Centrale', raf: 'Raffinerie', lab: 'Recherche', pro: 'Labo propulsion', ars: 'Arsenal', cha: 'Chantier', def: 'Défense', eco: 'Station éco', gov: 'Administration'};
 const BLDN = Object.fromEntries(Object.entries(BLD).map(([k, b]) => [b.n, k])), TECHN = Object.fromEntries(Object.entries(TECH).map(([k, t]) => [t.n, k]));
 function needHTML(req, pid, label) {
   const m = /^Requiert (.+?)(?: (\d+))?$/.exec(req || ''), name = m && m[1];
-  if (name && BLDN[name]) { const k = BLDN[name], sn = SHORTB[k] || name; return `<button class="btn sm need" data-act="gobuild" data-v="${k}" ${pid != null ? `data-p="${pid}"` : ''} title="${esc(name)} : aller à la construction">${ICON.build}<span>${esc(label || (m[2] ? `${sn} ${m[2]}` : sn))}</span></button>`; }
-  if (name && TECHN[name]) return `<button class="btn sm need" data-act="drawer" data-v="tech" title="Ouvrir la recherche">${ICON.tech}<span>${esc(label || (m[2] ? `${name} ${m[2]}` : name))}</span></button>`;
+  if (name && BLDN[name]) { const k = BLDN[name], sn = SHORTB[k] || name; return `<button class="btn sm need" data-act="gobuild" data-v="${k}" ${pid != null ? `data-p="${pid}"` : ''} title="${esc(name)} : aller à la construction">${LOCK}<span>${esc(label || (m[2] ? `${sn} ${m[2]}` : sn))}</span></button>`; }
+  if (name && TECHN[name]) return `<button class="btn sm need" data-act="drawer" data-v="tech" title="Ouvrir la recherche">${LOCK}<span>${esc(label || (m[2] ? `${name} ${m[2]}` : name))}</span></button>`;
   return `<span class="mut sm">${esc(req)}</span>`;
 }
 // aller construire le bâtiment k : sur la planète donnée, sinon celle où il est le plus avancé (à défaut la planète ouverte, puis la capitale)
