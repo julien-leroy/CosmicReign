@@ -348,15 +348,24 @@ export function settlementPlan(p) {
   // hameaux annexes : terrain plat, si possible côtier, reliés au village par une route praticable
   const annexes = [], cands = [];
   for (const d of fib()) {
-    const a = angle(site, d); if (a < .32 || a > .75) continue; const i = g.info(...d); if (!i.land || slopeAt(g, d) > 1.1) continue;
+    const a = angle(site, d); if (a < .32 || a > 1.05) continue; const i = g.info(...d); if (!i.land || slopeAt(g, d) > 1.1) continue;
     if (deps.some(q => angle(q.d, d) < .12)) continue;
     const road = []; let land = 0; const n = Math.ceil(a / .018);
     for (let k = 0; k <= n; k++) { const t = k / n, q = norm([site[0] * (1 - t) + d[0] * t, site[1] * (1 - t) + d[1] * t, site[2] * (1 - t) + d[2] * t]); road.push(q); if (g.info(...q).land) land++; }
-    if (land / road.length < .85) continue;
-    cands.push({d, road, score: (coastal(g, d, .06) ? 1 : 0) + (1 - slopeAt(g, d)) * .5 + rnd() * .4});
+    cands.push({d, road, land: land / road.length, score: (coastal(g, d, .06) ? 1 : 0) + (1 - slopeAt(g, d)) * .5 + rnd() * .4 - a * .6});
   }
   cands.sort((a, b) => b.score - a.score);
-  for (const c of cands) { if (annexes.length >= 4) break; if (annexes.some(o => angle(o.center, c.d) < .3)) continue; const v = village(c.d, 2 + Math.floor(rnd() * 2), 7); if (v.houses.length < 6) continue; v.road = c.road; v.unlock = 4 + annexes.length * 4.5; annexes.push(v); }
+  // jusqu'à 7 hameaux qui deviennent des bourgs ; chacun est relié par une route au village ou au hameau le plus proche
+  const roadTo = (a, b) => { const n = Math.ceil(angle(a, b) / .018), r = []; let land = 0; for (let k = 0; k <= n; k++) { const t = k / n, q = norm([a[0] * (1 - t) + b[0] * t, a[1] * (1 - t) + b[1] * t, a[2] * (1 - t) + b[2] * t]); r.push(q); if (g.info(...q).land) land++; } return {r, ok: land / r.length}; };
+  for (const c of cands) {
+    if (annexes.length >= 7) break; if (annexes.some(o => angle(o.center, c.d) < .28)) continue;
+    let from = site, best = c.land >= .85 ? c.road : null, bd = best ? angle(site, c.d) : 9;
+    for (const o of annexes) { const dd = angle(o.center, c.d); if (dd < bd) { const t = roadTo(o.center, c.d); if (t.ok >= .85) { best = t.r; bd = dd; from = o.center; } } }
+    if (!best) continue;
+    const v = village(c.d, 2 + Math.floor(rnd() * 2) + (annexes.length >= 3 ? 1 : 0), 7 + annexes.length); if (v.houses.length < 6) continue;
+    v.road = best; annexes.push(v);
+  }
+  annexes.forEach((v, i) => { v.unlock = 3 + i * 3.2; });
   S = {main, annexes, plazas};
   if (SETTLE.size > 10) SETTLE.delete(SETTLE.keys().next().value);
   SETTLE.set(key, S); return S;

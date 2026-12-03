@@ -630,6 +630,10 @@
     "file": "ferme/potager.glb",
     "size": 0.19
    }
+  },
+  "lamp": {
+   "file": "deco/lampadaire.glb",
+   "size": 0.11
   }
  },
  "gx": {

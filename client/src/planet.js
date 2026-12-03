@@ -266,6 +266,7 @@ export async function loadModels() {
     // végétation et cultures : chargées à la demande, seulement pour le biome affiché (et pas du tout en qualité Économie)
     DECO_MAN = deco; MANY = many;
     if (deco.camp) for (const k in deco.camp) { const l = await many([deco.camp[k].file], deco.camp[k].size); if (l[0]) DECOM.camp[k] = l[0]; }
+    if (deco.lamp) { const l = await many([deco.lamp.file], deco.lamp.size); if (l[0]) DECOM.lamp = l[0]; }
     if (deco.farm) for (const k in deco.farm) { const l = await many([deco.farm[k].file], deco.farm[k].size); if (l[0]) DECOM.farm[k] = l[0]; }
     if (deco.site) for (const k in deco.site) { const l = await many([deco.site[k].file], deco.site[k].size); if (l[0]) DECOM.site[k] = l[0]; }
     if (deco.houses) for (const k of ['big', 'small', 'extra']) DECOM.houses[k] = await many(deco.houses[k], k === 'small' ? .16 : .22);
@@ -359,6 +360,43 @@ function buildFields(p, SV, group) {
   byCrop.forEach((items, k) => { if (items.length) instScatter(group, p, [crops[k]], items, 0); });
 }
 const slopeOk = () => true;
+// ---------- bourgs : à mesure que la population grandit et que les bâtiments montent de niveau, les hameaux reçoivent
+// leurs propres bâtiments (copies visuelles, sans effet sur le jeu) : grange et champs, habitations, centrale, laboratoire…
+function buildTowns(p, plan, group, SV, accent) {
+  R.townB = []; const S = settlementPlan(p), g = gen(p), built = Object.keys(plan.slots).filter(k => (p.b[k] || 0) > 0 && !['gov', 'def', 'pro'].includes(k)).sort((a, b) => p.b[b] - p.b[a]);
+  if (!built.length) return;
+  S.annexes.forEach((a, i) => {
+    if (p.pop < a.unlock) return;
+    const n = clamp(1 + Math.floor((p.pop - a.unlock) / 3.5), 1, 4), avoid = [...a.houses.map(h => h.d), ...a.streets.flat(), ...(a.road || [])].map(V3), picks = [];
+    for (let j = 0; j < built.length && picks.length < n; j++) { const k = built[(i + j) % built.length]; if (p.b[k] >= 2 + Math.floor(i / 2) && !picks.includes(k)) picks.push(k); }
+    for (const k of picks) {
+      let d = null; for (const rr of [.07, .09, .11, .13, .16]) { for (let t = 0; t < 14 && !d; t++) { const th = t / 14 * 6.283 + i, q = offset(a.center, Math.cos(th) * rr, Math.sin(th) * rr); if (g.info(...q).land && !R.occ.hit(q, .17) && !avoid.some(h => h.angleTo(V3(q)) < .04)) d = q; } if (d) break; }
+      if (!d) continue;
+      const L = Math.max(1, Math.round(p.b[k] * .6)), m = buildingMesh(k, L, accent); let s = BS * .85 * (1 + Math.min(L, 20) * .03); m.scale.setScalar(s);
+      { const fr = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3()), rad = Math.max(fr.x, fr.z) / 2; if (rad > .28) { s *= .28 / rad; m.scale.setScalar(s); } R.occ.add(d, Math.min(rad, .28) + .02); }
+      placeAt(m, p, d); m.rotateY(i * 1.3 + k.length); m.userData.hit = {k: 'b', id: k}; group.add(m); R.hits.push(m); R.anim.push(...(m.userData.anim || [])); R.townB.push(d);
+      if (k === 'farm') buildFarm(p, plan, group, SV, {d, L, i: i + 1, want: Math.min(14, 1 + 2 * Math.floor(p.b.farm / 2)), avoid});
+    }
+  });
+}
+// ---------- lampadaires : le long des rues les plus anciennes quand la civilisation s'élève (administration ou science) ;
+// ils s'allument à la nuit tombée
+function buildLamps(p, SV, group) {
+  R.lampGlow = null; const lvl = Math.max((p.b.gov || 0) - 1, (p.b.lab || 0) - 1, 0); if (!lvl || !DECOM.lamp) return;
+  const lines = SV.streets.slice(0, 2 + lvl * 2).concat(lvl >= 3 ? SV.roads.slice(0, lvl - 2) : []), items = [], glow = [], g = gen(p);
+  for (const line of lines) for (let i = 1; i < line.length - 1; i += 3) {
+    const d = line[i], a = line[i - 1], b = line[i + 1], t = V3(b).sub(V3(a)).normalize(), side = (i / 3) % 2 ? 1 : -1, px = new THREE.Vector3().crossVectors(V3(d), t).normalize();
+    const q = V3(d).addScaledVector(px, side * .0125).normalize(), qd = [q.x, q.y, q.z]; if (!g.info(...qd).land) continue;
+    items.push({d: qd, t: [t.x, t.y, t.z], r: side > 0 ? Math.PI / 2 : -Math.PI / 2, s: 1});
+    const h = q.clone().multiplyScalar(surfR(p, qd) + .1).addScaledVector(px, -side * .028); glow.push(h.x, h.y, h.z);
+  }
+  if (!items.length) return; instScatter(group, p, [DECOM.lamp], items, 0);
+  const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(glow, 3));
+  const m = new THREE.ShaderMaterial({transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: {sunDir: {value: new THREE.Vector3(1, 0, 0)}, scale: {value: innerHeight}},
+    vertexShader: 'uniform vec3 sunDir; uniform float scale; varying float vN; void main(){ vN=smoothstep(.05,-.15,dot(normalize(position),sunDir)); vec4 mv=modelViewMatrix*vec4(position,1.0); gl_PointSize=vN>.01?clamp(scale*.16/-mv.z,0.0,90.0):0.0; gl_Position=projectionMatrix*mv; }',
+    fragmentShader: 'varying float vN; void main(){ float r=length(gl_PointCoord-.5)*2.0; float a=smoothstep(1.0,.0,r); a=a*a*.7+smoothstep(.25,.0,r)*.8; gl_FragColor=vec4(vec3(1.0,.8,.45)*a*vN*1.5,1.0); }'});
+  const pts = new THREE.Points(gg, m); pts.frustumCulled = false; group.add(pts); R.lampGlow = m;
+}
 // ---------- la ferme : des parcelles cultivées qui gagnent du terrain à chaque niveau ----------
 // niveau 1 : un petit potager près de la grange ; ensuite blé et maïs s'étendent en damier (2 parcelles par niveau, jusqu'à 40)
 let FURROW = null;
@@ -367,10 +405,11 @@ function furrowTex() {
   g.fillStyle = '#8a6a48'; g.fillRect(0, 0, 64, 64); for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? '#6e5236' : '#7b5c3e'; g.fillRect(0, i * 8, 64, 5); }
   g.strokeStyle = 'rgba(40,28,16,.5)'; g.lineWidth = 2; g.strokeRect(1, 1, 62, 62); FURROW = new THREE.CanvasTexture(c); return FURROW;
 }
-function buildFarm(p, plan, group, SV) {
-  R.plots = []; R.tractor = null; const L = p.b.farm || 0, slot = plan.slots.farm; if (!L || !slot) return;
-  const g = gen(p), c = slot.d, r = rng(p.seed + 4242), yaw = r() * 3.14, ca = Math.cos(yaw), sa = Math.sin(yaw), step = .225 / RP, want = Math.min(40, 2 * L - 1);
-  const houses = SV.houses.map(h => V3(h.d)), site = V3(plan.site), cands = [];
+function buildFarm(p, plan, group, SV, at) {
+  const main = !at; if (main) { R.plots = []; R.tractor = null; }
+  const L = at ? at.L : p.b.farm || 0, slot = at ? {d: at.d} : plan.slots.farm; if (!L || !slot) return;
+  const g = gen(p), c = slot.d, r = rng(p.seed + 4242 + (at ? at.i * 97 : 0)), yaw = r() * 3.14, ca = Math.cos(yaw), sa = Math.sin(yaw), step = .225 / RP, want = at ? at.want : Math.min(40, 2 * L - 1), plots = [];
+  const houses = SV.houses.map(h => V3(h.d)), lanes = [...SV.streets.flat(), ...SV.roads.flat()].map(V3), site = V3(plan.site), cands = [];
   for (let i = -7; i <= 7; i++) for (let j = -7; j <= 7; j++) {
     const rr = Math.hypot(i, j); if (rr < 1.4) continue; // la grange
     const x = i * step, y = j * step, d = offset(c, x * ca - y * sa, x * sa + y * ca), v = V3(d);
@@ -378,23 +417,23 @@ function buildFarm(p, plan, group, SV) {
   }
   cands.sort((a, b) => a.s - b.s);
   for (const k of cands) {
-    if (R.plots.length >= want) break;
-    if (!g.info(...k.d).land || R.occ.hit(k.d, .1) || houses.some(h => h.angleTo(V3(k.d)) < .032) || V3(k.d).angleTo(site) < .09) continue;
-    R.occ.add(k.d, .1); R.plots.push({d: k.d, yaw, crop: R.plots.length < 2 ? 'potager' : (Math.abs(k.i) + Math.abs(k.j)) % 3 === 0 ? 'mais' : r() < .12 ? 'jachere' : (k.i + k.j) % 2 ? 'ble' : 'mais'});
+    if (plots.length >= want) break;
+    if (!g.info(...k.d).land || R.occ.hit(k.d, .1) || houses.some(h => h.angleTo(V3(k.d)) < .032) || V3(k.d).angleTo(site) < .09 || lanes.some(h => h.angleTo(V3(k.d)) < .026) || (at && at.avoid.some(h => h.angleTo(V3(k.d)) < .032))) continue;
+    R.occ.add(k.d, .1); plots.push({d: k.d, yaw, crop: plots.length < 2 ? 'potager' : (Math.abs(k.i) + Math.abs(k.j)) % 3 === 0 ? 'mais' : r() < .12 ? 'jachere' : (k.i + k.j) % 2 ? 'ble' : 'mais'});
   }
-  if (!R.plots.length) return;
+  R.plots.push(...plots); if (!plots.length) return;
   // sol labouré (une seule InstancedMesh), puis cultures
   const pg = new THREE.PlaneGeometry(.205, .205); pg.rotateX(-Math.PI / 2);
-  const soil = new THREE.InstancedMesh(pg, new THREE.MeshLambertMaterial({map: furrowTex(), polygonOffset: true, polygonOffsetFactor: -2}), R.plots.length), dm = new THREE.Object3D();
-  R.plots.forEach((pl, i) => { placeAt(dm, p, pl.d, .004); dm.rotateY(yaw); dm.updateMatrix(); soil.setMatrixAt(i, dm.matrix); }); group.add(soil);
+  const soil = new THREE.InstancedMesh(pg, new THREE.MeshLambertMaterial({map: furrowTex(), polygonOffset: true, polygonOffsetFactor: -2}), plots.length), dm = new THREE.Object3D();
+  plots.forEach((pl, i) => { placeAt(dm, p, pl.d, .004); dm.rotateY(yaw); dm.updateMatrix(); soil.setMatrixAt(i, dm.matrix); }); group.add(soil);
   const F_ = DECOM.farm;
-  for (const k of ['potager', 'ble', 'mais']) { const items = R.plots.filter(pl => pl.crop === k).map(pl => ({d: pl.d, r: yaw, s: .96 + r() * .08})); if (items.length && F_[k]) instScatter(group, p, [F_[k]], items, 0); }
+  for (const k of ['potager', 'ble', 'mais']) { const items = plots.filter(pl => pl.crop === k).map(pl => ({d: pl.d, r: yaw, s: .96 + r() * .08})); if (items.length && F_[k]) instScatter(group, p, [F_[k]], items, 0); }
   // le tracteur parcourt les champs le jour, rentre à la grange la nuit
-  if (L >= 2 && F_.tractor && R.plots.length >= 3) {
+  if (main && L >= 2 && F_.tractor && plots.length >= 3) {
     const o = F_.tractor.clone(true); group.add(o);
     const {E, N} = tangent(c), ang = d => { const v = V3(d).sub(V3(c)); return Math.atan2(v.dot(V3(N)), v.dot(V3(E))); };
-    const path = R.plots.filter(pl => pl.crop !== 'potager').slice(0, 14).sort((a, b) => ang(a.d) - ang(b.d)).map(pl => pl.d);
-    R.tractor = {o, path: path.length >= 2 ? path : R.plots.map(pl => pl.d), home: offset(c, -.16 / RP * sa, .16 / RP * ca), t: r() * 10};
+    const path = plots.filter(pl => pl.crop !== 'potager').slice(0, 14).sort((a, b) => ang(a.d) - ang(b.d)).map(pl => pl.d);
+    R.tractor = {o, path: path.length >= 2 ? path : plots.map(pl => pl.d), home: offset(c, -.16 / RP * sa, .16 / RP * ca), t: r() * 10};
   }
 }
 // poussière de pioche sur les filons où travaillent les mineurs, le jour
@@ -508,6 +547,8 @@ const ROUTE_GLSL = `attribute vec3 aA; attribute vec3 aB; attribute vec4 aP; att
     if(R>2.5&&R<3.5){ w0=.23; w1=.74; }                                     // les explorateurs partent tôt
     else if(R>3.5&&R<5.5){ w0=.42; w1=.83; }                               // les bavards : l'après-midi et la soirée sur la place
     else if(R<.5){ w0=.33; w1=.79; }
+    else if(R>7.5&&R<8.5){ w0=.44+aP.x*.1; w1=w0+.16; }                    // pause en milieu de journée
+    else if(R>8.5){ w0=.3; w1=.66; }
     else if(R>1.5&&R<2.5){ w0=.25; w1=.68; }
     float t, dir=1.0; act=0.0;
     if(tau<w0) t=0.0; else if(tau<w0+dw) t=(tau-w0)/dw; else if(tau<w1){ t=1.0; act=1.0; } else if(tau<w1+dw){ t=1.0-(tau-w1)/dw; dir=-1.0; } else t=0.0;
@@ -541,7 +582,7 @@ function bubbleAtlas(seed) { // 8 bulles de dialogue, écrites dans une langue a
 function buildPeople(p, SV, plan, group) {
   R.peopleMesh = null; R.bubbles = null;
   const g = gen(p), site = plan.site, ring = Array.from({length: 8}, (_, i) => offset(site, Math.cos(i * .785) * .045, Math.sin(i * .785) * .045)); // autour du feu / de la place
-  const houses = SV.houses.map(h => h.d), blds = Object.keys(plan.slots).filter(k => p.b[k]).map(k => plan.slots[k].d), plazas = (R.plazaDs || []).filter((d, i) => i === 0 || (p.pop >= 3 * i));
+  const houses = SV.houses.map(h => h.d), blds = Object.keys(plan.slots).filter(k => p.b[k]).map(k => plan.slots[k].d).concat(R.townB || []), plazas = (R.plazaDs || []).filter((d, i) => i === 0 || (p.pop >= 3 * i));
   const homes = houses.length ? houses : ring; if (homes.length + blds.length < 2) return;
   const S = speciesOf(window.__CR_SP ? {seed: window.__CR_SP} : p), SG = speciesGeo(S), r = rng(p.seed + 99), N = Math.min(Q().people, Math.round(8 + p.pop * 12)), base = new THREE.Color(F(p.owner).color), hsl = {}; base.getHSL(hsl);
   const land = d => g.info(...d).land, clearPath = (a, b) => { for (const k of [.25, .5, .75]) { const v = V3(a).lerp(V3(b), k).normalize(); if (!land([v.x, v.y, v.z])) return false; } return true; };
@@ -556,6 +597,9 @@ function buildPeople(p, SV, plan, group) {
   // filons proches de la ville (le premier de métal, le premier de cristaux) : les mineurs vont y taper la roche
   const mines = (p.type === 'gaz' ? [] : depSites(p)).slice(0, 4).filter(s => V3(s.d).angleTo(V3(site)) < .75);
   R.mineSpots = mines.map(s => s.d);
+  // vergers : les arbres proches des villages, cueillis à la belle saison (biomes où poussent de vrais arbres)
+  const SP = settlementPlan(p), centers = [site, ...SP.annexes.filter(a => p.pop >= a.unlock).map(a => a.center)];
+  const fruit = Q().flora > 0 && ['forest', 'autumn', 'tropical', 'boreal'].includes(R.look && R.look.biome) ? decoSites(p, Math.max(1, Q().flora)).flora.filter(f => centers.some(c => V3(c).angleTo(V3(f.d)) < .22 && V3(c).angleTo(V3(f.d)) > .05) && !(R.occ && R.occ.hit(f.d, .03))).slice(0, 24) : [];
   for (let i = 0; i < N; i++) {
     const home = homes[Math.floor(r() * homes.length)], x = r();
     let role = 0, b, face, len, cu = 0;
@@ -566,6 +610,7 @@ function buildPeople(p, SV, plan, group) {
       role = 6; b = offset(pl.d, -cy * h - sy * o, -sy * h + cy * o); face = offset(pl.d, cy * h - sy * o, sy * h + cy * o);
     }
     else if (mines.length && x < (cu += .13)) { const m0 = mines[Math.floor(r() * mines.length)], a = r() * 6.283, rr = .016 + r() * .01; role = 7; b = offset(m0.d, Math.cos(a) * rr, Math.sin(a) * rr); face = m0.d; }
+    else if (fruit.length && x < (cu += .1)) { const t0 = fruit[Math.floor(r() * fruit.length)], a = r() * 6.283; role = 9; b = offset(t0.d, Math.cos(a) * .012, Math.sin(a) * .012); face = t0.d; }
     else if (x < (cu += .26) && i + 1 < N) { // une paire de bavards : même rendez-vous, face à face, même horaire
       const c0 = jit((plazas.length ? plazas : ring)[Math.floor(r() * (plazas.length || ring.length))], .03), a = r() * 6.283, o = .0045;
       talk.push(i, i + 1); const h2 = homes[Math.floor(r() * homes.length)], ph = r();
@@ -577,6 +622,7 @@ function buildPeople(p, SV, plan, group) {
       i++; continue;
     }
     else if (blds.length && x < (cu += .18)) { role = 1; b = blds[Math.floor(r() * blds.length)]; face = site; }
+    else if (r() < .45) { role = 8; const hm = homes[Math.floor(r() * homes.length)]; b = plazas.length && r() < .5 ? jit(plazas[Math.floor(r() * plazas.length)], .06) : jit(hm, .02); face = r() < .5 ? site : home; } // pause : assis devant chez soi ou sur la place
     else { b = (plazas.length && r() < .6 ? jit(plazas[Math.floor(r() * plazas.length)], .05) : ring[Math.floor(r() * ring.length)]); face = site; }
     len = V3(home).angleTo(V3(b));
     const c = new THREE.Color().setHSL(hsl.h + S.hue + (r() - .5) * .08, clamp(hsl.s + (r() - .5) * .25, .2, 1), clamp(hsl.l + (r() - .5) * .32, .22, .82));
@@ -591,18 +637,20 @@ function buildPeople(p, SV, plan, group) {
     vertexShader: ROUTE_GLSL + `attribute vec3 aCol; attribute float part; uniform float birth; uniform float gait; uniform vec4 piv; varying vec3 vC; varying float vL;
       vec2 rot(vec2 v, float a){ float c=cos(a), s=sin(a); return vec2(v.x*c-v.y*s, v.x*s+v.y*c); }
       void main(){ vec3 pos, fw; float mv, vis, act; route(pos, fw, mv, vis, act); vec3 up=normalize(pos); vec3 rt=normalize(cross(up,fw));
-        float R=aQ.z; float fish=(R>1.5&&R<2.5)?act:0.0; float farmA=(R>5.5&&R<6.5)?act:0.0; float mineA=R>6.5?act:0.0; float talkOn=R>3.5?act*step(0.0,sin(time*1.1+aP.x*9.0)*(R>4.5?-1.0:1.0)):0.0;
+        float R=aQ.z; float fish=(R>1.5&&R<2.5)?act:0.0; float farmA=(R>5.5&&R<6.5)?act:0.0; float mineA=(R>6.5&&R<7.5)?act:0.0; float restA=(R>7.5&&R<8.5)?act:0.0; float pickA=R>8.5?act:0.0; float talkOn=(R>3.5&&R<5.5)?act*step(0.0,sin(time*1.1+aP.x*9.0)*(R>4.5?-1.0:1.0)):0.0;
         float bk=birth<0.0?1.0:clamp((time-birth-aP.z)/.45,0.0,1.0); float bx=bk-1.0; float sp=(bk>=1.0?1.0:(bk<=0.0?0.0:1.0+3.4*bx*bx*bx+2.4*bx*bx))*aP.w*vis; int g=int(gait+.5); int ip=int(part+.5);
         float ph=time*(g==3?22.0:13.0)+aP.x*40.0; float sw=abs(sin(ph)); float bob=0.0; vec3 q=position;
         if(ip==12&&fish<.5) q=vec3(0.0,piv.y*.6,0.0);
         if(ip==12) q.y+=sin(time*1.6+aP.x*20.0)*.0015*(q.z);
-        if(mineA>.5) bob=-abs(sin(time*3.77+aP.x*7.0*6.283))*.003; else if(farmA>.5) bob=-.004; else if(g==0) bob=sw*.005*mv; else if(g==1){ float h=abs(sin(ph*.5)); bob=h*.022*mv; q.y*=1.0-.14*(1.0-h)*mv; } else if(g==2) bob=.003+sin(time*2.0+aP.x*11.0)*.003; else if(g==3) bob=sw*.0015*mv;
+        if(restA>.5) bob=-.009*aP.w; else if(pickA>.5) bob=fract(time*.35+aP.x*5.0)<.75?.003:-.006; else if(mineA>.5) bob=-abs(sin(time*3.77+aP.x*7.0*6.283))*.003; else if(farmA>.5) bob=-.004; else if(g==0) bob=sw*.005*mv; else if(g==1){ float h=abs(sin(ph*.5)); bob=h*.022*mv; q.y*=1.0-.14*(1.0-h)*mv; } else if(g==2) bob=.003+sin(time*2.0+aP.x*11.0)*.003; else if(g==3) bob=sw*.0015*mv;
         else { float k=sin(ph*.5)*mv; q.z*=1.0+.14*k; q.y*=1.0-.09*k; }
         if(ip==1||ip==2){ float sg=ip==1?1.0:-1.0; float a=g==0?sin(ph)*.75*mv*sg:g==3?sin(ph)*.5*mv*sg:g==2?sin(time*2.4+aP.x*9.0+sg)*.35:0.0; vec2 yz=rot(vec2(q.y-piv.x,q.z),a); q.y=yz.x+piv.x; q.z=yz.y; }
         if(ip==6||ip==7){ float sg=ip==6?1.0:-1.0; float a=(g==0||g==3)?-sin(ph)*.55*mv*sg:sin(time*1.7+aP.x*5.0+sg)*.2;
           if(fish>.5&&ip==7) a=-.9+sin(time*1.6+aP.x*20.0)*.08;                       // tient la canne
           if(talkOn>.5) a=-.5-.45*abs(sin(time*5.0+aP.x*17.0+sg*1.3));                // gesticule en parlant
           if(farmA>.5) a=-.75-.35*abs(sin(time*3.4+aP.x*20.0));                          // bine la terre
+          if(pickA>.5){ float u=fract(time*.35+aP.x*5.0); a=u<.75?-2.6+.3*sin(time*3.0+sg*1.6+aP.x*9.0):-.4; } // cueille dans l'arbre, puis dépose au panier
+          if(restA>.5) a=.15;                                                             // bras ballants
           if(mineA>.5){ float u=fract(time*1.2+aP.x*7.0); a=u<.72?mix(-.3,-2.5,u/.72):mix(-2.5,-.3,(u-.72)/.28); } // lève la pioche et frappe la roche
           vec2 yz=rot(vec2(q.y-piv.y,q.z),a); q.y=yz.x+piv.y; q.z=yz.y; }
         if(ip==4) q.x+=sin(time*3.0+aP.x*20.0)*.08*(q.y-piv.z);
@@ -985,13 +1033,13 @@ function buildColony(p) {
   });
   // village organique : maisons le long des rues, hameaux annexes et routes quand la population grandit
   const r = rng(p.seed + 21), HM = DECOM.houses, SV = settlementView(p, p.pop); R.appear = [];
-  buildFarm(p, plan, colony, SV);
+  buildFarm(p, plan, colony, SV); buildTowns(p, plan, colony, SV, accent);
   buildPlaza(p, plan, colony, accent);
   const hr = (HM.small.length ? footR(HM.small[0]) : .08) * .9;
   const items = SV.houses.map((h, i) => ({d: h.d, t: h.t, r: (r() < .5 ? 0 : Math.PI) + (r() - .5) * .25, s: .8 + r() * .35, m: Math.floor(r() * 99), x: r()}))
     .filter(f => { const rad = hr * f.s; if (R.occ.hit(f.d, rad)) return false; R.occ.add(f.d, rad); return true; });
   const n = items.length;
-  buildRoads(p, SV, colony); buildFields(p, SV, colony); buildPeople(p, SV, plan, colony);
+  buildRoads(p, SV, colony); buildLamps(p, SV, colony); buildFields(p, SV, colony); buildPeople(p, SV, plan, colony);
   if (n && HM.small.length) {
     if (PV.emerge) { // fondation : les premières maisons sortent de terre une à une
       items.forEach((f, i) => { const src = HM.small[f.m % HM.small.length], o = src.clone(true); placeAt(o, p, f.d, -.01); o.rotateY(yawAlong(o, f.t) + f.r); o.userData.s = f.s; o.userData.at = 1.2 + i * 1.1; o.scale.setScalar(.001); colony.add(o); R.appear.push(o); });
@@ -1227,7 +1275,7 @@ export function renderPlanet(dt) {
   // l'étoile tourne autour de la planète : cycle jour/nuit de 4 minutes
   const th = ((Date.now() / 1000) / 240 + (p.seed % 1000) / 1000) * 6.283;
   const sunDir = new THREE.Vector3(Math.sin(th), .32, Math.cos(th)).normalize(); if (window.__CR_SUN) sunDir.copy(window.__CR_SUN).normalize();
-  moveTractor(p, t, sunDir); mineDust(p, sunDir);
+  moveTractor(p, t, sunDir); mineDust(p, sunDir); if (R.lampGlow) R.lampGlow.uniforms.sunDir.value.copy(sunDir);
   R.sun.position.copy(sunDir).multiplyScalar(100); R.sunSprite.position.copy(sunDir).multiplyScalar(900);
   R.planetMat.uniforms.sunDir.value.copy(sunDir); R.atmoMat.uniforms.sunDir.value.copy(sunDir);
   R.planetMat.uniforms.camPos.value.copy((R.rcam || R.cam).position); R.planetMat.uniforms.time.value = t;
