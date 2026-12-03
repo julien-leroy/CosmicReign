@@ -1,10 +1,10 @@
 import {planetLook, FEATS, speciesOf, wealthOf} from './terrain.js';
 import {SET, QUALS, saveSettings} from './settings.js';
 // ===== Interface : barre du haut, panneaux, tiroirs, départ, tutoriel =====
-import {RES, RN, PT, STARS, BLD, BORDER, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, DOCS, SPEEDS, PCOLORS, GSIZES, TUR, MINE_UP, APROJ, STATION, MIS_N, COLONY, VASSAL} from './data.js';
+import {RES, RN, PT, STARS, BLD, BORDER, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, DOCS, SPEEDS, PCOLORS, GSIZES, TUR, MINE_UP, APROJ, STATION, MIS_N, COLONY, VASSAL, EMBLEMS} from './data.js';
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates, popMax, workers, habOf, qSlots, waitCap, bCost, bTime, bReq, projReq,
   techCap, techCost, techTime, shipCost, shipReq, canPay, range, colonyCap, bioOk, esc, fmt, dur, d3, clamp, bus, log, save, wipeSave,
-  generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites, foodOf, startWhy, startRisk, worldOpen, freeWorlds, stamMs, allyProj} from './state.js';
+  generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites, foodOf, startWhy, startRisk, worldOpen, freeWorlds, stamMs, allyProj, embOf} from './state.js';
 import {startBuild, cancelBuild, startProj, startResearch, queueShips, launch, travelTime, inRange, maxShield, zonePower, defPower, zoneMult,
   rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, fleetSpeed, capCost, CAP_CD, dispatch, OFFER, score, fleetCargo, fleetStam, fleetStamMax, turretStats, GOALS, openRaids, canJoinRaid, raidWindow, atkWait,
   fleetVisible, zoneAt, supOf, supCheck, stationCap, stationsOf, interceptWhy, stationTargets, stationETA, stationReach, staAtkWhy, rebelWait} from './sim.js';
@@ -32,7 +32,10 @@ const GRAB = '<button class="grab" data-act="sheet" aria-label="Agrandir ou réd
 export function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 3500); }
 const costHTML = (f, c) => Object.keys(c).filter(r => c[r]).map(r => `<span class="r ${r}${f && f.res[r] < c[r] ? ' lack' : ''}">${fmt(c[r])}</span>`).join(' ');
 const pips = (n, max, cls = '') => `<span class="pips ${cls}">${Array.from({length: max}, (_, i) => `<i class="${i < n ? 'f' : ''}"></i>`).join('')}</span>`;
-const fspan = id => `<span class="own" style="--c:${F(id).color}">${esc(F(id).name)}</span>`;
+// emblème de l'empire, teinté à sa couleur ; et les petits pictogrammes (ressources, vaisseaux) en masque
+const embI = (f, cls = 'emb') => f ? `<i class="${cls}" style="--c:${f.color};--u:url(icons/emblem-${embOf(f)}.png)" aria-hidden="true"></i>` : '';
+const mi = k => `<i class="mi" style="--u:url(icons/${k}.png)" aria-hidden="true"></i>`;
+const fspan = id => `<span class="own" style="--c:${F(id).color}">${embI(F(id))}${esc(F(id).name)}</span>`;
 const bar = (k, c) => `<div class="bar" style="--c:${c || 'var(--me)'}"><i style="width:${Math.round(clamp(k, 0, 1) * 100)}%"></i></div>`;
 const ICON = {
   msg: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 4.5h13v9h-7l-4 3v-3h-2z"/><path d="M7 8h6M7 10.6h4"/></svg>',
@@ -56,7 +59,7 @@ function renderTop() {
   const me = F('me'), g = G(); if (!me || !me.joined) { $('#top').style.display = UI.mode === 'choose' ? 'flex' : 'none'; }
   else $('#top').style.display = 'flex';
   const r = me.rate || {M: 0, E: 0, C: 0, S: 0};
-  setHTML($('#res'), RES.concat(me.res.X > 0 ? ['X'] : []).map(k => `<div class="rc" data-tip="res:${k}"><b class="r ${k}">${fmt(me.res[k])}</b>${k === 'X' ? '<small>exotiques</small>' : `<small class="${r[k] < 0 ? 'neg' : ''}">${RN[k]} ${r[k] >= 0 ? '+' : ''}${fmt(ph(r[k]))}/h</small>`}</div>`).join('')
+  setHTML($('#res'), RES.concat(me.res.X > 0 ? ['X'] : []).map(k => `<div class="rc" data-tip="res:${k}"><b class="r ${k}"><i class="ri" style="--u:url(icons/res-${k.toLowerCase()}.png)" aria-hidden="true"></i>${fmt(me.res[k])}</b>${k === 'X' ? '<small>exotiques</small>' : `<small class="${r[k] < 0 ? 'neg' : ''}">${RN[k]} ${r[k] >= 0 ? '+' : ''}${fmt(ph(r[k]))}/h</small>`}</div>`).join('')
     + `<div class="rc" data-tip="pop"><b>${owned('me').reduce((a, p) => a + p.pop, 0).toFixed(1)} M</b><small>habitants</small></div>`);
   const n = owned('me').length;
   let s = `<span class="stat" data-tip="cap">Planètes <b>${n}/${colonyCap(me)}</b></span>`;
@@ -217,13 +220,14 @@ function empiresHTML() {
     else if (r === 'alliance') lines += `<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="#3ad1ff" stroke-width="2.4"/>`;
     else if (r === 'guerre') lines += `<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="#ff5a5f" stroke-width="1.8" stroke-dasharray="6 5"/>`;
   }
-  const nodes = fs.map(f => { const [x, y] = XY(f), r = 6 + 14 * Math.sqrt(pw[f.id] / pmax), lab = (f.pseudo || f.name);
-    return `<g><circle cx="${x}" cy="${y}" r="${r.toFixed(1)}" fill="${f.color}" fill-opacity=".28" stroke="${f.color}" stroke-width="${f.id === 'me' ? 3 : 1.5}"/><text x="${x}" y="${(y + r + 12).toFixed(0)}" text-anchor="middle" fill="#e9eef7" font-size="11" font-weight="${f.id === 'me' ? 700 : 500}">${esc(lab.length > 16 ? lab.slice(0, 15) + '…' : lab)}</text></g>`; }).join('');
+  const nodes = fs.map(f => { const [x, y] = XY(f), r = 10 + 14 * Math.sqrt(pw[f.id] / pmax), lab = (f.pseudo || f.name);
+    const e = r * 1.25, mid = 'em' + String(f.id).replace(/\W/g, '');
+    return `<g><circle cx="${x}" cy="${y}" r="${r.toFixed(1)}" fill="${f.color}" fill-opacity=".18" stroke="${f.color}" stroke-width="${f.id === 'me' ? 3 : 1.5}"/><mask id="${mid}"><image href="icons/emblem-${embOf(f)}.png" x="${(x - e / 2).toFixed(1)}" y="${(y - e / 2).toFixed(1)}" width="${e.toFixed(1)}" height="${e.toFixed(1)}"/></mask><rect x="${(x - e / 2).toFixed(1)}" y="${(y - e / 2).toFixed(1)}" width="${e.toFixed(1)}" height="${e.toFixed(1)}" fill="${f.color}" mask="url(#${mid})"/><text x="${x}" y="${(y + r + 12).toFixed(0)}" text-anchor="middle" fill="#e9eef7" font-size="11" font-weight="${f.id === 'me' ? 700 : 500}">${esc(lab.length > 16 ? lab.slice(0, 15) + '…' : lab)}</text></g>`; }).join('');
   const svg = `<svg class="empmap" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Carte des empires et de leurs liens"><defs><marker id="arT" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#4fe39a"/></marker></defs>${lines}${nodes}</svg>
     <div class="emplg"><span><i style="background:#3ad1ff"></i>${iconImg('stat-alliance')}Alliance</span><span><i style="background:#ff5a5f"></i>${iconImg('stat-guerre')}Guerre</span><span><i style="background:#4fe39a"></i>Tutelle (flèche vers le protecteur)</span><span class="mut">Taille : puissance</span></div>`;
   const rows = fs.map(f => ({f, sc: score(f.id)})).sort((a, b) => b.sc - a.sc).map(({f, sc}, i) => {
     const r = f.id === 'me' ? 'Vous' : f.vassalOf === 'me' ? 'Votre protectorat' : F('me').vassalOf === f.id ? 'Votre protecteur' : {guerre: 'Guerre', alliance: 'Alliance', paix: 'Paix'}[rel('me', f.id)] || '';
-    return `<tr><td>${i + 1}</td><td><span class="fn" style="--c:${f.color}">${esc(f.name)}</span>${f.pseudo ? `<br><small class="mut">${esc(f.pseudo)}</small>` : ''}</td><td>${esc(r)}${f.vassalOf && f.vassalOf !== 'me' && F('me').vassalOf !== f.id ? `<br><small class="mut">tutelle de ${esc(F(f.vassalOf).name)}</small>` : ''}</td><td>${owned(f.id).length}</td><td>${stationsOf(f.id).length}</td><td style="min-width:90px">${bar(pw[f.id] / pmax, f.color)}</td><td>${fmt(sc)}</td></tr>`; }).join('');
+    return `<tr><td>${i + 1}</td><td><span class="fn" style="--c:${f.color}">${embI(f)}${esc(f.name)}</span>${f.pseudo ? `<br><small class="mut">${esc(f.pseudo)}</small>` : ''}</td><td>${esc(r)}${f.vassalOf && f.vassalOf !== 'me' && F('me').vassalOf !== f.id ? `<br><small class="mut">tutelle de ${esc(F(f.vassalOf).name)}</small>` : ''}</td><td>${owned(f.id).length}</td><td>${stationsOf(f.id).length}</td><td style="min-width:90px">${bar(pw[f.id] / pmax, f.color)}</td><td>${fmt(sc)}</td></tr>`; }).join('');
   return svg + `<table class="emptab"><thead><tr><th>#</th><th>Empire</th><th>Lien</th><th>Planètes</th><th>Stations</th><th>Puissance</th><th>Score</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 function sideZone(zid) {
@@ -232,7 +236,7 @@ function sideZone(zid) {
   let h = `<div class="ph"><div><h2>${esc(z.name)}</h2><div class="sub"><span class="chip" style="--c:${zt.col}">Danger ${'★'.repeat(z.tier)}</span>${z.cd > g.t ? `<span class="chip" style="--c:#8d97b8">Pillée · revient dans ${rt(z.cd - g.t)}</span>` : ''}</div></div><button class="x" data-act="close" aria-label="Fermer">×</button></div>`;
   h += `<p class="mut">${esc(zt.d)}</p>`;
   h += `<h3>Forces gardiennes</h3>`;
-  h += sc ? `<div class="ships">${MIL.filter(k => z.guards[k]).map(k => `<div><b>${z.guards[k]}</b><span>${SHIP[k].n}</span></div>`).join('') || '<div><b>0</b><span>aucune</span></div>'}</div><div class="row"><span>Puissance estimée</span><b>${Math.round(zonePower(z))}</b></div>` : `<div class="hint">Forces inconnues. Envoyez une Sonde pour les révéler (puissance typique ≈ ${Math.round(zonePower({guards: zt.g, tier: z.tier}))}).</div>`;
+  h += sc ? `<div class="ships">${MIL.filter(k => z.guards[k]).map(k => `<div><b>${z.guards[k]}</b><span>${mi('ship-' + k)} ${SHIP[k].n}</span></div>`).join('') || '<div><b>0</b><span>aucune</span></div>'}</div><div class="row"><span>Puissance estimée</span><b>${Math.round(zonePower(z))}</b></div>` : `<div class="hint">Forces inconnues. Envoyez une Sonde pour les révéler (puissance typique ≈ ${Math.round(zonePower({guards: zt.g, tier: z.tier}))}).</div>`;
   h += `<h3>Butin</h3><div class="row"><span>Ressources</span><span>${costHTML(null, zt.loot)}</span></div><div class="row"><span>Chance de technologie</span><b>${Math.round(zt.tech * 100)} %</b></div><div class="row"><span>Chance d’artefact</span><b>${Math.round(zt.art * 100)} %</b></div>`;
   if (T) { const ok = targetCheck(T, 'z', zid); h += ok === true ? `<div class="acts"><button class="btn pri" data-act="aim" data-k="z" data-v="${zid}">Choisir comme cible</button></div>` : `<div class="hint warn">${esc(ok)}</div>`; }
   else {
@@ -374,7 +378,7 @@ function tabYard(p) {
   for (const k of SK) {
     if (!SET.showAll && !nearS(me, p, k)) { hidS++; continue; }
     const s = SHIP[k], req = shipReq(me, p, k), c = shipCost(me, p, k), c5 = {}; for (const r in c) c5[r] = c[r] * 5;
-    h += `<div class="bld" data-b="cha"><div class="fh"><b>${s.n}</b>${req ? `<span class="mut sm">${esc(req)}</span>` : `<span><button class="btn sm" data-act="ship" data-v="${k}" data-n="1" ${canPay(me, c) ? '' : 'disabled'}>+1</button> <button class="btn sm" data-act="ship" data-v="${k}" data-n="5" ${canPay(me, c5) ? '' : 'disabled'}>+5</button></span>`}</div>
+    h += `<div class="bld" data-b="cha"><div class="fh"><b>${mi(k === 'col' ? 'mission-col' : 'ship-' + k)} ${s.n}</b>${req ? `<span class="mut sm">${esc(req)}</span>` : `<span><button class="btn sm" data-act="ship" data-v="${k}" data-n="1" ${canPay(me, c) ? '' : 'disabled'}>+1</button> <button class="btn sm" data-act="ship" data-v="${k}" data-n="5" ${canPay(me, c5) ? '' : 'disabled'}>+5</button></span>`}</div>
       <small>${s.d}${s.atk ? ` · attaque ${s.atk} · coque ${s.hp}` : ''}${s.up ? ` · entretien ${s.up * 2} E/h` : ''} · soute ${s.cargo}</small><small>${costHTML(me, c)} · ${rt(s.t)}</small></div>`;
   }
   h += eyeBtn(hidS);
@@ -384,7 +388,7 @@ function tabFleet(p) {
   const me = F('me'), c = UI.comp; let h = `<h3>Vaisseaux en orbite</h3>`;
   for (const k of SK) c[k] = Math.min(c[k] || 0, p.ships[k] || 0);
   if (!shipCount(p.ships)) return h + `<div class="hint">Aucun vaisseau ici. Construisez-en au Chantier.</div>` + stationBox(p);
-  h += SK.filter(k => p.ships[k]).map(k => `<div class="cmp"><span>${SHIP[k].n}</span><button class="btn" data-act="cmp" data-v="${k}" data-d="-1" aria-label="Moins">−</button><b>${c[k]}/${p.ships[k]}</b><button class="btn" data-act="cmp" data-v="${k}" data-d="1" aria-label="Plus">+</button><button class="btn sm" data-act="cmp" data-v="${k}" data-d="all">tout</button></div>`).join('');
+  h += SK.filter(k => p.ships[k]).map(k => `<div class="cmp"><span>${mi(k === 'col' ? 'mission-col' : 'ship-' + k)} ${SHIP[k].n}</span><button class="btn" data-act="cmp" data-v="${k}" data-d="-1" aria-label="Moins">−</button><b>${c[k]}/${p.ships[k]}</b><button class="btn" data-act="cmp" data-v="${k}" data-d="1" aria-label="Plus">+</button><button class="btn sm" data-act="cmp" data-v="${k}" data-d="all">tout</button></div>`).join('');
   const n = shipCount(c), mil = MIL.some(k => c[k] > 0);
   h += `<div class="row"><span>Puissance de la sélection</span><b>${Math.round(milPow(c) * atkM(me) * hpM(me))}</b></div>`;
   h += `<div class="row" data-tip="cargo"><span>Soute de la sélection</span><b>${fleetCargo(c)}${c.son ? ` · ${c.son} scanner${c.son > 1 ? 's' : ''}` : ''}</b></div>`;
@@ -983,6 +987,8 @@ function showHelp() {
 // ================= DÉPART =================
 function renderSetup() {
   const u = UI.setup;
+  UI.setup.emb = UI.setup.emb || 1 + Math.floor(Math.random() * EMBLEMS);
+  if ($('#embs')) $('#embs').innerHTML = Array.from({length: EMBLEMS}, (_, i) => i + 1).map(n => `<button type="button" class="${u.emb === n ? 'on' : ''}" data-e="${n}" aria-label="Emblème ${n}" aria-pressed="${u.emb === n}"><i class="emb" style="--c:${u.color};--u:url(icons/emblem-${n}.png)"></i></button>`).join('');
   $('#sw').innerHTML = PCOLORS.map(c => `<button style="--c:${c}" class="${u.color === c ? 'on' : ''}" data-c="${c}" aria-label="Couleur ${c}"></button>`).join('');
   $('#docs').innerHTML = Object.entries(DOCS).map(([k, d]) => `<button class="${u.doc === k ? 'on' : ''}" data-d="${k}"><b>${d.n}</b><span>${d.d}</span></button>`).join('');
   $('#gsizes').innerHTML = Object.entries(GSIZES).map(([k, s]) => `<button class="${(u.size || 'large') === k ? 'on' : ''}" data-g="${k}"><b>${s.n} galaxie</b><span>${s.d}</span></button>`).join('');
@@ -992,6 +998,7 @@ function renderSetup() {
 function bindSetup() {
   renderSetup();
   $('#sw').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) { UI.setup.color = b.dataset.c; renderSetup(); } });
+  if ($('#embs')) $('#embs').addEventListener('click', e => { const b = e.target.closest('[data-e]'); if (b) { UI.setup.emb = +b.dataset.e; renderSetup(); } });
   $('#docs').addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (b) { UI.setup.doc = b.dataset.d; renderSetup(); } });
   $('#speeds').addEventListener('click', e => { const b = e.target.closest('[data-s]'); if (b) { UI.setup.speed = +b.dataset.s; renderSetup(); } });
   $('#gsizes').addEventListener('click', e => { const b = e.target.closest('[data-g]'); if (b) { UI.setup.size = b.dataset.g; UI.setup.speed = b.dataset.g === 'small' ? 10 : 3; renderSetup(); } });
@@ -1005,7 +1012,7 @@ export function initNetStart(meta, onSetup) {
   $('#go').addEventListener('click', () => {
     const pseudo = $('#pseudo').value.trim().slice(0, 20); if (!pseudo) { $('#pseudo').focus(); toast('Choisissez un pseudo pour le classement.'); return; }
     try { localStorage.setItem('cr-pseudo', pseudo); } catch (e) {}
-    onSetup({name: ($('#fname').value.trim() || 'Union Céleste').slice(0, 28), color: UI.setup.color, doc: UI.setup.doc});
+    onSetup({name: ($('#fname').value.trim() || 'Union Céleste').slice(0, 28), color: UI.setup.color, doc: UI.setup.doc, emb: UI.setup.emb});
     $('#start').hidden = true; UI.mode = 'choose'; UI.cands = startCandidates(); GX.cands = UI.cands; setGalaxyVisible(true);
     if (UI.cands[0]) { GX.sel = {k: 's', id: P(UI.cands[0]).sys}; focusOn({k: 'p', id: UI.cands[0]}, 520); }
     renderAll(true);
@@ -1019,7 +1026,7 @@ export function initStart(hasSave, onResume) {
     $('#go').disabled = true; $('#go').textContent = 'L’univers s’éveille…';
     setTimeout(() => {
       const g = generate(UI.setup.speed, UI.setup.size || 'large');
-      g.factions.me = newFaction('me', ($('#fname').value.trim() || 'Union Céleste').slice(0, 28), UI.setup.color, false, UI.setup.doc);
+      g.factions.me = newFaction('me', ($('#fname').value.trim() || 'Union Céleste').slice(0, 28), UI.setup.color, false, UI.setup.doc); g.factions.me.emb = UI.setup.emb;
       g.factions.me.joined = false;
       presim();
       $('#start').hidden = true;

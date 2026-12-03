@@ -83,7 +83,7 @@ async function netBoot(u) {
   NET.send = (type, a) => post('act', {type, a});
   NET.join = async pid => {
     const f = net.pending; let pseudo = ''; try { pseudo = localStorage.getItem('cr-pseudo') || ''; } catch (e) {}
-    const err = await post('join', {pid, name: f.name, color: f.color, doc: f.doc, pseudo}); if (err) return err;
+    const err = await post('join', {pid, name: f.name, color: f.color, doc: f.doc, pseudo, emb: f.emb}); if (err) return err;
     net.pending = null; applySnapshot(await fetchState()); return null;
   };
   let j; try { j = await fetchState(); } catch (e) { document.querySelector('.tag').textContent = e.message + '. Vérifiez le lien.'; return; }
@@ -98,7 +98,7 @@ async function netBoot(u) {
     markSeen();
     return;
   }
-  initNetStart(j.meta, setup => { net.pending = Object.assign(newFaction('me', setup.name, setup.color, false, setup.doc), {joined: false}); st.G.factions.me = net.pending; });
+  initNetStart(j.meta, setup => { net.pending = Object.assign(newFaction('me', setup.name, setup.color, false, setup.doc), {joined: false, emb: setup.emb}); st.G.factions.me = net.pending; });
 }
 
 // rattrapage du temps écoulé depuis la dernière visite (plafonné à 24 h réelles)

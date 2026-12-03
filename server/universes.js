@@ -59,7 +59,7 @@ export function snapshot(u, token) {
   const meta = info(u); meta.joined = !!fid;
   return `{"meta":${JSON.stringify(meta)},"G":${g}}`;
 }
-export function join(db, u, token, {pid, name, color, doc, pseudo}) {
+export function join(db, u, token, {pid, name, color, doc, pseudo, emb}) {
   return withG(u, () => {
     const G = u.G; let m = u.members.get(token), f = m ? F(m.fid) : null;
     if (f && f.joined) return 'Vous faites déjà partie de cet univers.';
@@ -69,7 +69,7 @@ export function join(db, u, token, {pid, name, color, doc, pseudo}) {
     if (!f) {
       const fid = 'h_' + id6().toLowerCase();
       f = newFaction(fid, String(name || 'Civilisation').slice(0, 28), /^#[0-9a-f]{6}$/i.test(color) ? color : '#3ad1ff', false, ['ind', 'sci', 'mil', 'exp'].includes(doc) ? doc : 'ind');
-      f.human = true; f.pseudo = String(pseudo || 'Anonyme').slice(0, 20);
+      f.human = true; f.pseudo = String(pseudo || 'Anonyme').slice(0, 20); if (Number.isInteger(+emb) && +emb >= 1 && +emb <= 16) f.emb = +emb;
       for (const o of majors()) { f.rel[o.id] = o.rel[fid] = 'paix'; f.att[o.id] = 0; o.att[fid] = 0; }
       G.factions[fid] = f; m = {fid, pseudo: f.pseudo}; u.members.set(token, m); db.addMember(u.id, token, fid, f.pseudo);
     }

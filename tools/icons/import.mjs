@@ -10,7 +10,7 @@ fs.mkdirSync(DST, {recursive: true});
 const read = f => { const b = fs.readFileSync(f); if (/\.jpe?g$/i.test(f)) { const j = jpeg.decode(b, {useTArray: true}); return {width: j.width, height: j.height, data: j.data}; } return PNG.sync.read(b); };
 const files = fs.existsSync(SRC) ? fs.readdirSync(SRC).filter(f => /\.(png|jpe?g)$/i.test(f)) : [];
 for (const f of files) {
-  const name = f.replace(/\.(png|jpe?g)$/i, '').toLowerCase(), keepColor = /^(emblem|portrait)-/.test(name), S = keepColor ? 256 : 128;
+  const name = f.replace(/\.(png|jpe?g)$/i, '').toLowerCase(), keepColor = /^portrait-/.test(name), S = /^(emblem|portrait)-/.test(name) ? 256 : 128;
   const im = read(path.join(SRC, f)), {width: w, height: h, data: d} = im;
   // fond : couleur moyenne des coins
   const corner = [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]].map(([x, y]) => { const i = (y * w + x) * 4; return [d[i], d[i + 1], d[i + 2], d[i + 3]]; });

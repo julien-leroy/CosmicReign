@@ -57,9 +57,9 @@ app.get('/api/u/:id/state', (req, res) => {
 });
 app.post('/api/u/:id/join', json, (req, res) => {
   const u = Uni.get(req.params.id); if (!u) return bad(res, 'Univers introuvable', 404);
-  const {token, pid, name, color, doc, pseudo} = req.body || {};
+  const {token, pid, name, color, doc, pseudo, emb} = req.body || {};
   if (!CODE.test(token || '')) return bad(res, 'Jeton invalide.');
-  const err = Uni.join(db, u, token, {pid: Number(pid), name, color, doc, pseudo});
+  const err = Uni.join(db, u, token, {pid: Number(pid), name, color, doc, pseudo, emb});
   if (err) return bad(res, err, 409);
   res.json({ok: true});
 });

@@ -1,7 +1,7 @@
 import {planetLook, gen, dirFromUV} from './terrain.js';
 // ===== Carte galactique (Three.js) : disque spiral en relief, nébuleuses, niveaux de détail =====
 import {PT, STARS, ZT} from './data.js';
-import {st, F, P, SY, Z, majors, owned, range, bus, esc, rnd, clamp} from './state.js';
+import {st, F, P, SY, Z, majors, owned, range, bus, esc, rnd, clamp, embOf} from './state.js';
 import {fleetPos, atWar, fleetVisible, supOf} from './sim.js';
 import {galaxyShape, sample, armAngle as shapeArm} from './gshape.js';
 import {Q} from './settings.js';
@@ -605,10 +605,10 @@ function labels() {
     let pr = 0;
     if (s.owner === 'me') pr = 4; else if (s.owner && camD < 900) pr = 2.5; else if (camD < 420 && near < camD * .9) pr = 1;
     if (GX.sel && GX.sel.k === 's' && GX.sel.id === s.id) pr = 6;
-    if (pr && !(R.detailK > .6 && near < 150)) req.push({x: s.x, y: s.y, z: s.z, t: s.name, c: s.owner ? F(s.owner).color : null, pr, cls: s.owner === 'me' ? 'me' : ''});
+    if (pr && !(R.detailK > .6 && near < 150)) req.push({x: s.x, y: s.y, z: s.z, t: s.name, c: s.owner ? F(s.owner).color : null, pr, cls: (s.owner === 'me' ? 'me' : '') + (s.owner ? ' ic' : ''), u: s.owner ? `url(icons/emblem-${embOf(F(s.owner))}.png)` : null});
   }
   if (GX.cands) for (const pid of GX.cands) { const s = SY(P(pid).sys); req.push({x: s.x, y: s.y, z: s.z, t: '◆ ' + P(pid).name, c: '#ffffff', pr: 9, cls: 'cand'}); }
-  for (const z of G.zones) if (camD < 1000) req.push({x: z.x, y: z.y, z: z.z, t: `${z.name} · ${ZT[z.tier - 1].group ? 'menace commune' : '★'.repeat(z.tier)}${(G.raids || []).some(R => !R.done && R.zid === z.id) ? ' · raid ouvert' : ''}`, c: ZT[z.tier - 1].col, pr: z.cd > G.t ? 1.5 : 2.6, cls: 'zone' + (z.cd > G.t ? ' cool' : '')});
+  for (const z of G.zones) if (camD < 1000) req.push({x: z.x, y: z.y, z: z.z, t: `${z.name} · ${ZT[z.tier - 1].group ? 'menace commune' : '★'.repeat(z.tier)}${(G.raids || []).some(R => !R.done && R.zid === z.id) ? ' · raid ouvert' : ''}`, c: ZT[z.tier - 1].col, pr: z.cd > G.t ? 1.5 : 2.6, cls: 'zone' + (z.cd > G.t ? ' cool' : ''), u: `url(icons/zone-${['debris', 'pirates', 'epave', 'faille', 'leviathan', 'devoreur'][z.tier - 1]}.png)`});
   if (R.detailK > .6) for (const [, d] of R.detail) for (const q of d.planets) { const w = q.m.getWorldPosition(new THREE.Vector3()); req.push({x: w.x, y: w.y, z: w.z, t: q.p.name, c: q.p.owner ? F(q.p.owner).color : null, pr: q.p.owner === 'me' ? 7 : 5, cls: 'pl'}); }
   req.sort((a, b) => b.pr - a.pr);
   // sur téléphone : moins d'étiquettes et plus d'espace entre elles, pour ne pas noyer l'écran
@@ -620,7 +620,7 @@ function labels() {
     const d = pool[i++]; d.style.display = 'flex'; d.style.transform = `translate(${(s.x + 9).toFixed(0)}px,${(s.y - 8).toFixed(0)}px)`;
     { const far = Math.hypot(r.x - tg.x, r.z - tg.z), o = r.pr >= 6 ? 1 : 1 - (R.zk || 0) * clamp((far - camD * 1.2) / (camD * 2), 0, .9); d.style.opacity = o.toFixed(2); }
     if (d._t !== r.t) { d.lastChild.textContent = r.t; d._t = r.t; }
-    d.style.setProperty('--c', r.c || 'transparent'); d.className = 'lbl ' + r.cls;
+    d.style.setProperty('--c', r.c || 'transparent'); d.className = 'lbl ' + r.cls; if (d._u !== r.u) { d._u = r.u; if (r.u) d.style.setProperty('--u', r.u); else d.style.removeProperty('--u'); }
   }
   for (; i < pool.length; i++) pool[i].style.display = 'none';
 }

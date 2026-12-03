@@ -174,11 +174,12 @@ function genName(used) {
   return 'Sys-' + used.size;
 }
 
+export const embOf = f => f && f.emb ? f.emb : 1 + [...String(f && f.id || '')].reduce((a, c) => a + c.charCodeAt(0), 0) % 16;
 export function newFaction(id, name, color, ai, doc) {
   return {id, name, color, ai, doc, npc: false, joined: !ai, st: 0, res: {M: 500, E: 350, C: 120, S: 0, X: 0}, mu: {cd: 0, yld: 0, cap: 0},
     tech: {pro: 0, ind: 0, bio: 0, adm: 0, arm: 0, bli: 0, log: 0}, rq: null, goals: {}, stats: {pve: 0, conq: 0, repel: 0, raids: 0, titan: 0, hits: 0}, capMoveT: -1e9, arts: [], rel: {}, att: {}, warT: {}, peaceT: {},
     vassalOf: null, trib: .15, capital: null, human: !ai, log: [], offers: [], joinT: 0, rate: {M: 0, E: 0, C: 0, S: 0}, up: 0, short: false,
-    aiT: rnd(0, 20), dipT: rnd(60, 300), tgt: null, lastOffer: 0, intel: {}};
+    aiT: rnd(0, 20), dipT: rnd(60, 300), tgt: null, lastOffer: 0, intel: {}, emb: 1 + Math.floor(Math.random() * 16)};
 }
 
 // ---------- génération de l'univers ----------

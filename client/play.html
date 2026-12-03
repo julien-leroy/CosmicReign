@@ -34,7 +34,7 @@ button{font:inherit;color:inherit}
 @media (pointer:coarse){.mk{width:34px;height:34px;margin:-17px 0 0 -17px}.mk svg{width:19px;height:19px}}
 .lbl{position:absolute;left:0;top:0;font:600 11px "Chakra Petch",sans-serif;color:#c3cdf0;white-space:nowrap;text-shadow:0 1px 3px #000,0 0 8px #000;display:none;gap:4px;align-items:center}
 .lbl i{width:6px;height:6px;border-radius:2px;background:var(--c);display:inline-block}
-.lbl.me span{color:#fff}.lbl.zone{color:var(--c);font-weight:500}.lbl.zone i{display:none}.lbl.cool{opacity:.55}
+.lbl.me span{color:#fff}.lbl.zone{color:var(--c);font-weight:500}.lbl.zone i,.lbl.ic i{width:14px;height:14px;border-radius:0;display:inline-block;background:var(--c);-webkit-mask:var(--u) center/contain no-repeat;mask:var(--u) center/contain no-repeat}.lbl.ic i{width:15px;height:15px}.lbl.cool{opacity:.55}
 .lbl.pl{font-size:10px;color:#dfe6ff}.lbl.cand{color:#fff;font-size:13px}.lbl.cand i{display:none}
 .hud{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:12px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 10px 40px rgba(0,0,0,.45);z-index:3}
 #top{top:10px;left:10px;right:10px;display:none;align-items:center;gap:14px;padding:7px 12px;flex-wrap:wrap}
@@ -54,6 +54,11 @@ button{font:inherit;color:inherit}
 #nav .mob{display:none}
 .morel{display:flex;flex-direction:column;gap:8px}.morei{display:flex;gap:14px;align-items:center;text-align:left;padding:14px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--ink);font:inherit;cursor:pointer}.morei svg{width:22px;height:22px;flex:none}.morei b{display:block;font-weight:600}.morei small{display:block;color:var(--mute);font-size:12.5px;margin-top:2px}.morei .badge{position:static;margin-left:6px}
 img.ico{width:14px;height:14px;vertical-align:-2px;margin-right:4px}
+.emb{display:inline-block;width:1.15em;height:1.15em;background:var(--c);-webkit-mask:var(--u) center/contain no-repeat;mask:var(--u) center/contain no-repeat;vertical-align:-.22em;margin-right:5px;flex:none}
+.mi,.ri{display:inline-block;width:1em;height:1em;background:currentColor;-webkit-mask:var(--u) center/contain no-repeat;mask:var(--u) center/contain no-repeat;vertical-align:-.14em;flex:none}
+.r::before{display:none}.ri{width:13px;height:13px;margin-right:4px;vertical-align:-1px}.r.M .ri{background:var(--M)}.r.E .ri{background:var(--E)}.r.C .ri{background:var(--C)}.r.S .ri{background:var(--S)}.r.X .ri{background:#ff3df0}
+.embs{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}.embs button{aspect-ratio:1;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.03);display:grid;place-items:center;cursor:pointer;padding:0}.embs button.on{border-color:var(--ink);background:rgba(255,255,255,.1);box-shadow:0 0 0 2px rgba(255,255,255,.15)}.embs .emb{width:70%;height:70%;margin:0}
+@media (max-width:600px){.embs{grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}}
 #nav em{font-style:normal;color:var(--war)}
 .chip.rage{animation:rage 1.2s ease-in-out infinite;font-weight:800}@keyframes rage{50%{box-shadow:0 0 12px #ff4d6d;background:color-mix(in srgb,#ff4d6d 35%,transparent)}}@media (prefers-reduced-motion:reduce){.chip.rage{animation:none}}
 .chip{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;font-weight:600;border:1px solid color-mix(in srgb,var(--c,#888) 60%,transparent);color:var(--c,#ccc);background:color-mix(in srgb,var(--c,#888) 14%,transparent);white-space:nowrap}
@@ -285,6 +290,7 @@ code{background:rgba(255,255,255,.07);padding:1px 5px;border-radius:4px;font-siz
   <div class="field" id="pseudoField" hidden><label for="pseudo">Votre pseudo (affiché au classement)</label><input id="pseudo" maxlength="20" autocomplete="nickname"></div>
   <div class="field"><label for="fname">Nom de votre civilisation</label><input id="fname" maxlength="28" value="Union Céleste"></div>
   <div class="field"><label>Couleur</label><div class="sw" id="sw"></div></div>
+  <div class="field"><label>Emblème</label><div class="embs" id="embs"></div></div>
   <div class="field"><label>Doctrine</label><div class="opts" id="docs"></div></div>
   <div class="field"><label>Taille de la galaxie</label><div class="opts three" id="gsizes"></div></div>
   <div class="field"><label>Vitesse de l’univers</label><div class="opts three" id="speeds"></div></div>
