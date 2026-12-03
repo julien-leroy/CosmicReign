@@ -157,9 +157,11 @@ export function depositSites(p, res0C) {
   if (DEPS.has(key)) return DEPS.get(key);
   if (DEPS.size > 200) DEPS.delete(DEPS.keys().next().value);
   const g = gen(p), T = g.T, cand = [];
+  // les filons restent à l'écart de la ville : ni sur une parcelle de bâtiment, ni dans son voisinage immédiat
+  const slots = Object.values(cityPlan(p).slots).map(c => c.d), cityR = Math.max(.2, ...slots.map(d => angle(d, site))), clear = d => !slots.some(q => angle(q, d) < .16);
   for (const d of fib()) {
     const i = g.info(...d); if (!i.land) continue;
-    const a = angle(d, site); if (a < .5) continue;
+    const a = angle(d, site); if (a < Math.max(.5, cityR + .2) || !clear(d)) continue;
     const sl = slopeAt(g, d), ri = g.n2(d[0] * 5, d[1] * 5, d[2] * 5);
     const metal = Math.max(0, i.alt) * 1.4 + sl * .5 + ri * .6;                 // reliefs, crêtes
     let crys;
@@ -178,8 +180,9 @@ export function depositSites(p, res0C) {
   // filons de départ près de la ville (pauvres mais accessibles)
   const near = k => {
     let best = null, bs = -1e9;
-    for (let r = .32; r <= .55; r += .05) for (let a = 0; a < 24; a++) {
-      const d = offset(site, Math.cos(a / 24 * 6.283) * r, Math.sin(a / 24 * 6.283) * r), i = g.info(...d); if (!i.land) continue;
+    const r0 = Math.max(.34, cityR + .14);
+    for (let r = r0; r <= r0 + .25; r += .05) for (let a = 0; a < 24; a++) {
+      const d = offset(site, Math.cos(a / 24 * 6.283) * r, Math.sin(a / 24 * 6.283) * r), i = g.info(...d); if (!i.land || !clear(d)) continue;
       const s = (k === 'M' ? Math.max(0, i.alt) + slopeAt(g, d) * .3 : -Math.abs(i.alt - .05)) - r * .5 + (k === 'C' ? .001 * a : 0);
       if (s > bs) { bs = s; best = d; }
     }

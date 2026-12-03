@@ -785,13 +785,23 @@ export function initPlanet(canvas) {
 }
 function hitTest(x, y) {
   if (!PV.open || !R) return null;
+  // bâtiments : sélection en espace écran (tolérante, comme sur la carte galactique), le plus proche du doigt l'emporte
+  { const cam = R.rcam || R.cam, cp = cam.position; let best = null, bd = 1e9;
+    for (const b of R.blds || []) {
+      if (!b.visible) continue; const p0 = b.getWorldPosition(new THREE.Vector3()), up = p0.clone().normalize(); if (up.dot(cp.clone().sub(p0)) <= 0) continue;
+      const s0 = b.userData.s0 || BS, c = p0.clone().addScaledVector(up, s0 * .55), e = c.clone().add(new THREE.Vector3().crossVectors(up, new THREE.Vector3(0, 1, 0)).normalize().multiplyScalar(s0 * .6));
+      const a1 = c.clone().project(cam), a2 = e.clone().project(cam); if (a1.z > 1) continue;
+      const sx = (a1.x + 1) / 2 * innerWidth, sy = (1 - a1.y) / 2 * innerHeight, rp = Math.hypot((a2.x - a1.x) / 2 * innerWidth, (a2.y - a1.y) / 2 * innerHeight), d = Math.hypot(sx - x, sy - y);
+      if (d < Math.max(20, rp * 1.3) && d < bd) { bd = d; best = b; }
+    }
+    if (best) return best.userData.hit; }
   R.ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1), R.rcam || R.cam);
   const hit = R.ray.intersectObjects([R.planet, ...R.hits], true)[0];
   if (!hit) return null;
   let o = hit.object; while (o && !o.userData.hit) o = o.parent;
   if (o) return o.userData.hit;
   // clic sur le sol tout près d'un filon : on le compte comme un clic sur le filon
-  for (const k in (R.deps || {})) if (R.deps[k].position.distanceTo(hit.point) < .9) return R.deps[k].userData.hit;
+  for (const k in (R.deps || {})) if (R.deps[k].position.distanceTo(hit.point) < .5) return R.deps[k].userData.hit;
   return null;
 }
 function floatText(x, y, txt, col) {
