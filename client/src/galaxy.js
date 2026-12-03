@@ -636,7 +636,7 @@ const GLYPH = {
   ret: '<path d="M9 7L4 12l5 5M4 12h11a5 5 0 0 0 0-10"/>', pve: '<path d="M12 3a7 7 0 0 0-4 12.7V19h8v-3.3A7 7 0 0 0 12 3z"/><circle cx="9.5" cy="11" r="1.3"/><circle cx="14.5" cy="11" r="1.3"/>',
   int: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>', move: '<path d="M4 12h14M13 6l6 6-6 6"/>', station: '<path d="M12 2l4 10-4 10-4-10z"/><circle cx="12" cy="12" r="2"/>'
 };
-GLYPH.raid = GLYPH.pve; GLYPH.gar = GLYPH.pos;
+GLYPH.raid = GLYPH.pve; GLYPH.gar = GLYPH.pos; GLYPH.missile = GLYPH.atk;
 let ICONS = null; fetch('icons/manifest.json').then(r => r.ok ? r.json() : []).then(l => { ICONS = new Set(l); }).catch(() => { ICONS = new Set(); });
 export const iconImg = (k, cls = 'ico') => ICONS && ICONS.has(k + '.png') ? `<img class="${cls}" src="icons/${k}.png" alt="">` : '';
 const iconHTML = (k, g) => ICONS && ICONS.has(k + '.png') ? `<img src="icons/${k}.png" alt="">` : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${GLYPH[g] || GLYPH.move}</svg>`;
@@ -697,9 +697,15 @@ function fleets() {
     if (!fleetVisible('me', fl)) continue; // brouillard : hors de nos zones de supervision, on ne voit rien
     seen.add(fl.id);
     let m = R.fleets.get(fl.id);
-    if (!m) { m = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({color: F(fl.owner).color})); R.fleetG.add(m); R.fleets.set(fl.id, m); }
+    if (!m) {
+      if (fl.mis === 'missile' && R.gxm && R.gxm.missile) { // un missile : le modèle, pointe vers sa cible, avec une lueur de réacteur
+        m = new THREE.Group(); const o = R.gxm.missile.clone(true); o.rotation.x = Math.PI / 2; o.position.z = -2; m.add(o);
+        const glow = new THREE.Sprite(new THREE.SpriteMaterial({map: R.glint || null, color: '#ffb02e', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false})); glow.scale.set(5, 5, 1); glow.position.z = -4.5; m.add(glow); m.material = glow.material;
+      } else m = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({color: F(fl.owner).color}));
+      R.fleetG.add(m); R.fleets.set(fl.id, m);
+    }
     const p = fleetPos(fl); m.position.set(p.x, p.y + 3, p.z); tmp.set(fl.ex, fl.ey + 3, fl.ez); if (tmp.distanceToSquared(m.position) > .01) m.lookAt(tmp);
-    const hostile = fl.owner !== 'me' && fl.tk === 'p' && P(fl.tid).owner === 'me' && fl.mis === 'atk';
+    const hostile = fl.owner !== 'me' && fl.tk === 'p' && P(fl.tid).owner === 'me' && (fl.mis === 'atk' || fl.mis === 'missile');
     if (fl.owner === 'me' || hostile) {
       const c = new THREE.Color(hostile ? '#ff4d5a' : F('me').color);
       segs.push(p.x, p.y + 3, p.z, fl.ex, fl.ey + 3, fl.ez); cols.push(c.r, c.g, c.b, c.r * .3, c.g * .3, c.b * .3);

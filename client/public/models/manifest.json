@@ -695,6 +695,10 @@
   "asteroid": {
    "file": "espace/asteroides.glb",
    "size": 9
+  },
+  "missile": {
+   "file": "espace/missile.glb",
+   "size": 4
   }
  }
 }

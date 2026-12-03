@@ -73,7 +73,7 @@ export const TECH = {
   ind: {n: 'Industrie', d: '+8 % de production de métal, énergie et cristaux.', bld: 'lab', base: {S: 80, M: 250, E: 150}, g: 1.8, t: 800},
   bio: {n: 'Biologie', d: 'Coloniser des mondes plus hostiles (désert, glace, astéroïdes → volcans, toxiques → géantes). +10 % de population.', bld: 'lab', base: {S: 120, M: 200, E: 200, C: 80}, g: 2, t: 1200},
   adm: {n: 'Administration', d: '+1 colonie gérable par niveau.', bld: 'lab', base: {S: 150, M: 400, E: 300, C: 100}, g: 2, t: 1500},
-  arm: {n: 'Armement', d: '+10 % de dégâts. Débloque frégates (1), croiseurs (3), cuirassés (5).', bld: 'ars', base: {S: 100, M: 300, C: 100}, g: 1.9, t: 900},
+  arm: {n: 'Armement', d: '+10 % de dégâts. Débloque frégates (1), missiles (2, avec Propulsion 2), croiseurs (3), cuirassés (5).', bld: 'ars', base: {S: 100, M: 300, C: 100}, g: 1.9, t: 900},
   bli: {n: 'Blindage', d: '+10 % de coque et de boucliers. Requis pour les coques lourdes.', bld: 'ars', base: {S: 100, M: 300, E: 100, C: 50}, g: 1.9, t: 900},
   log: {n: 'Logistique', d: 'Chaque niveau ajoute une place à la file d’attente des constructions de chaque planète (un ordre en attente est payé à son démarrage).', bld: 'lab', base: {S: 30, M: 150, E: 120}, g: 1.75, t: 400}
 };
@@ -84,10 +84,13 @@ export const SHIP = {
   chs: {n: 'Chasseur', d: 'Léger et bon marché.', cargo: 25, atk: 4, hp: 10, spd: 1.3, cost: {M: 120, E: 40}, t: 120, up: 1, cha: 1, req: {}},
   fre: {n: 'Frégate', d: 'Polyvalente.', cargo: 120, atk: 12, hp: 40, spd: 1.1, cost: {M: 400, E: 150, C: 60}, t: 300, up: 3, cha: 2, req: {arm: 1}},
   cro: {n: 'Croiseur', d: 'Lourd, résistant.', cargo: 350, atk: 35, hp: 130, spd: .9, cost: {M: 1200, E: 500, C: 250}, t: 800, up: 8, cha: 3, req: {arm: 3, bli: 2}},
+  msl: {n: 'Missile', d: 'Frappe unique sur une planète, une station ou une zone : énormes dégâts, ne revient pas. Plus puissant et plus loin avec l’Armement et la Propulsion.', cargo: 0, atk: 0, hp: 1, spd: 3.2, cost: {M: 500, E: 300, C: 120}, t: 420, up: 0, cha: 2, req: {arm: 2, pro: 2}},
   cui: {n: 'Cuirassé', d: 'Brise les boucliers (dégâts ×3).', cargo: 900, atk: 100, hp: 420, spd: .8, cost: {M: 3500, E: 1500, C: 900}, t: 2000, up: 20, cha: 4, req: {arm: 5, bli: 4}}
 };
 export const SK = Object.keys(SHIP);
 export const MIL = ['chs', 'fre', 'cro', 'cui'];
+// missile : débloqué par Armement 2 et Propulsion 2 ; chaque niveau au-delà le rend plus destructeur (Armement) et plus lointain (Propulsion)
+export const MISSILE = {dmg: 900, perArm: .3, perPro: .12, rng: 1.5};
 
 export const ZT = [
   {tier: 1, n: 'Champ de débris', d: 'Des épaves dérivent, surveillées par quelques drones pirates.', g: {chs: 4}, loot: {M: 700, E: 300, C: 120}, tech: .03, art: .02, col: '#5fe39a'},
@@ -161,7 +164,7 @@ export const APROJ = {
 export const COLONY = {pop: .3, keep: .25, cost: {M: 250, E: 120, C: 40}, b: {hab: 1, farm: 1, rec: 1}};
 // une station spatiale par système : lente et chère à envoyer, elle étend la zone et taxe les colonies des autres dans son système
 export const STATION = {n: 'Station de supervision', cost: {M: 2500, E: 1200, C: 900}, spd: .2, reach: 120, R: 46, tax: .2, taxLv: [.1, .2, .3], guns: 6, atk: 8, hp: 60, scout: 2 * 3600};
-export const MIS_N = {col: 'Colonisation', atk: 'Assaut', pve: 'Expédition PvE', scout: 'Reconnaissance', move: 'Transfert', mine: 'Expédition minière', ret: 'Retour', raid: 'Raid commun', sup: 'Station de supervision', int: 'Interception', gar: 'Garnison de station', pos: 'En position'};
+export const MIS_N = {missile: 'Missile', col: 'Colonisation', atk: 'Assaut', pve: 'Expédition PvE', scout: 'Reconnaissance', move: 'Transfert', mine: 'Expédition minière', ret: 'Retour', raid: 'Raid commun', sup: 'Station de supervision', int: 'Interception', gar: 'Garnison de station', pos: 'En position'};
 // tutelle : délai minimal avant de pouvoir se rebeller (temps réel) et sursaut des rebelles
 export const VASSAL = {rebelWait: 2 * 3600, boost: 10 * 60, boostK: 2, tax: .2, rage: 'Rage de reconquête'};
 export const MINE_UP = {

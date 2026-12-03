@@ -1,5 +1,5 @@
 // ===== Simulation : économie, constructions, recherche, flottes, combats, PvE, IA, diplomatie =====
-import {PT, BLD, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, STARS, CAP_MOVE, AI_LEVELS, TUR, MINE_UP, ATK_CD, APROJ, STATION, MIS_N, COLONY, VASSAL, TRAVEL} from './data.js';
+import {PT, BLD, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, STARS, CAP_MOVE, AI_LEVELS, TUR, MINE_UP, ATK_CD, APROJ, STATION, MIS_N, COLONY, VASSAL, TRAVEL, MISSILE} from './data.js';
 const LV = f => AI_LEVELS[f.lvl] || AI_LEVELS.normal;
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, addShips, setOwner, touchOwnership, planetRates, popMax, qSlots,
   bCost, bTime, bReq, projReq, techCap, techCost, techTime, shipCost, shipReq, canPay, pay, bioOk, range, colonyCap, spdM, atkM, hpM,
@@ -312,6 +312,7 @@ export function launch(f, fromPid, tk, tid, ships, mis) {
   if (mis === 'atk' && tk === 's') { const e = staAtkWhy(f, SY(tid)); if (e) return e; }
   if (mis === 'mine' && (tk !== 'p' || P(tid).owner)) return 'Une expédition minière se pose sur une planète libre.';
   if (mis === 'mine' && !fleetCargo(ships)) return 'Aucune soute dans cette flotte.';
+  if (ships.msl) return 'Les missiles se tirent depuis l’onglet Flotte, un par un.';
   if (mis === 'sup') { if (tk !== 's') return 'Une station part vers un système.'; const e = supCheck(f, tid, true); if (e) return e; if (!canPay(f, STATION.cost)) return 'Ressources insuffisantes pour la station.'; }
   if (mis === 'int') { const t = G().fleets.find(x => x.id === tid); if (!t) return 'Cette flotte a disparu.'; const e = interceptWhy(f, t); if (e) return e; if (!MIL.some(k => ships[k] > 0)) return 'Il faut des vaisseaux de combat pour intercepter.'; }
   if (mis === 'col') { if (p.pop < COLONY.pop + COLONY.keep) return `Il faut ${Math.round((COLONY.pop + COLONY.keep) * 10) / 10} M d’habitants sur la planète de départ : ${Math.round(COLONY.pop * 10) / 10} M partent avec le vaisseau.`; if (!canPay(f, COLONY.cost)) return 'Matériaux insuffisants pour équiper les colons.'; }
@@ -335,7 +336,58 @@ function sendHome(fl) {
 }
 const removeFleet = fl => { const g = G(), i = g.fleets.indexOf(fl); if (i >= 0) g.fleets.splice(i, 1); };
 export function fleetPos(fl) { const k = clamp(fl.t / fl.T, 0, 1); return {x: fl.sx + (fl.ex - fl.sx) * k, y: fl.sy + (fl.ey - fl.sy) * k, z: fl.sz + (fl.ez - fl.sz) * k, k}; }
-function moveFleets(dt) { for (const fl of [...G().fleets]) { if (fl.land || fl.hold) continue; fl.t += dt; if (SIMF.ai && fl.t < fl.T) { crossFire(fl); if (G().fleets.includes(fl)) travelEvent(fl, dt); } if (!G().fleets.includes(fl)) continue; if (fl.t >= fl.T) { if (SIMF.ai) arrive(fl); else fl.t = fl.T; } } }
+function moveFleets(dt) { for (const fl of [...G().fleets]) { if (fl.land || fl.hold) continue; fl.t += dt; if (SIMF.ai && fl.t < fl.T && fl.mis !== 'missile') { crossFire(fl); if (G().fleets.includes(fl)) travelEvent(fl, dt); } if (!G().fleets.includes(fl)) continue; if (fl.t >= fl.T) { if (SIMF.ai) arrive(fl); else fl.t = fl.T; } } }
+
+// ================= MISSILES =================
+// tiré depuis une planète qui en a en stock, vers une planète ennemie, une station ou une zone hostile :
+// il file seul, frappe une fois très fort et disparaît. Les tourelles de la cible peuvent l'abattre.
+export const missileDmg = f => Math.round(MISSILE.dmg * (1 + MISSILE.perArm * Math.max(0, f.tech.arm - 2)) * (1 + MISSILE.perPro * Math.max(0, f.tech.pro - 2)) * atkM(f) / (1 + .1 * f.tech.arm));
+export const missileRange = (f, p) => range(f, p) * MISSILE.rng;
+export function missileWhy(f, fromPid, tk, tid) {
+  const p = P(fromPid); if (!p || p.owner !== f.id) return 'Planète invalide';
+  if (!(f.tech.arm >= 2 && f.tech.pro >= 2)) return 'Recherchez Armement 2 et Propulsion 2.';
+  if (!(p.ships.msl > 0)) return 'Aucun missile en stock : construisez-en au Chantier.';
+  const b = tgtPos(tk, tid); if (!b) return 'Cible inconnue';
+  if (d3(SY(p.sys), b) > missileRange(f, p)) return 'Hors de portée du missile';
+  if (tk === 'p') { const q = P(tid); if (!q.owner || q.owner === f.id) return 'Visez une planète ennemie.'; if (!atWar(f.id, q.owner)) return `Vous n’êtes pas en guerre contre ${F(q.owner).name}.`; }
+  else if (tk === 's') { const s = SY(tid), gar = G().fleets.some(x => x.mis === 'pos' && x.hold && atWar(f.id, x.owner) && Math.hypot(x.ex - s.x, x.ez - s.z) < PASS_R); if (!(s.sta && s.sta.o !== f.id && !staAtkWhy(f, s)) && !gar) return 'Aucune cible hostile dans ce système.'; }
+  else if (tk !== 'z') return 'Cible invalide';
+  return null;
+}
+export function fireMissile(f, fromPid, tk, tid) {
+  const e = missileWhy(f, fromPid, tk, tid); if (e) return e;
+  const p = P(fromPid), a = SY(p.sys), b = tgtPos(tk, tid); p.ships.msl--;
+  const T = d3(a, b) / fleetSpeed(f, {msl: 1}) * H * .5 + 60;
+  G().fleets.push({id: G().nid++, owner: f.id, ships: Object.assign(zero(), {msl: 1}), home: fromPid, mis: 'missile', tk, tid, sx: a.x, sy: a.y || 0, sz: a.z, ex: b.x, ey: b.y || 0, ez: b.z, t: 0, T, dmg: missileDmg(f)});
+  if (tk === 'p') (f.atkT = f.atkT || {})[P(tid).owner] = G().t;
+  plog(f.id, `Missile tiré depuis ${esc(p.name)} : impact dans ${dur(T / (G().speed || 1))}.`, 'info'); return null;
+}
+function missileHit(fl) {
+  const f = F(fl.owner), o = fl.owner, g = G(); let dmg = fl.dmg || missileDmg(f); const pos = {x: fl.ex, y: fl.ey, z: fl.ez};
+  bus.emit('fx', pos.x, pos.y, pos.z, '#ffb02e'); bus.emit('fx', pos.x + 2, pos.y + 1, pos.z - 2, '#ff5a5f');
+  if (fl.tk === 'p') {
+    const p = P(fl.tid), v = p.owner; if (!v || v === o) { plog(o, `Votre missile s’abîme sur ${esc(p.name)} : la cible n’est plus hostile.`, 'info'); return; }
+    const t = turretStats(p), stop = Math.min(.6, (t.n || 0) * .07);
+    if (Math.random() < stop) { plog(o, `Votre missile a été abattu par les tourelles de ${esc(p.name)}.`, 'war'); plog(v, `Vos tourelles de ${esc(p.name)} ont abattu un missile de ${fn(o)} !`, 'good'); return; }
+    const rep = [];
+    if (p.tur > 0) { const k = Math.min(p.tur, Math.floor(dmg * .35 / Math.max(1, t.hp))); if (k) { p.tur -= k; rep.push(`${k} tourelle${k > 1 ? 's' : ''}`); } }
+    const before = shipCount(p.ships) - (p.ships.msl || 0); kill(p.ships, dmg * .4, hpM(F(v))); const lost = before - (shipCount(p.ships) - (p.ships.msl || 0)); if (lost > 0) rep.push(`${lost} vaisseau${lost > 1 ? 'x' : ''}`);
+    const bk = Object.keys(p.b).filter(k => k !== 'gov' && p.b[k] > 0).sort((a, b) => p.b[b] - p.b[a])[0];
+    if (bk && dmg > 600) { p.b[bk]--; if (!p.b[bk]) delete p.b[bk]; rep.push(`${BLD[bk] ? BLD[bk].n : bk} −1 niveau`); }
+    const pl = Math.min(p.pop * .1, .02 + dmg / 30000); p.pop = Math.max(.05, p.pop - pl); if (pl > .005) rep.push(`${pl.toFixed(2)} M habitants`);
+    plog(o, `Impact de missile sur ${esc(p.name)} : ${rep.join(', ') || 'dégâts légers'}.`, 'good');
+    plog(v, `Un missile de ${fn(o)} a frappé ${esc(p.name)} : ${rep.join(', ') || 'dégâts légers'} détruits.`, 'war');
+  } else if (fl.tk === 's') {
+    const s = SY(fl.tid), rep = [];
+    for (const x of g.fleets.filter(x => x.mis === 'pos' && x.hold && atWar(o, x.owner) && Math.hypot(x.ex - s.x, x.ez - s.z) < PASS_R)) { const b0 = shipCount(x.ships); kill(x.ships, dmg * .5, hpM(F(x.owner))); const l = b0 - shipCount(x.ships); if (l) { rep.push(`${l} vaisseau${l > 1 ? 'x' : ''} de ${F(x.owner).name}`); plog(x.owner, `Un missile de ${fn(o)} frappe votre garnison de ${esc(s.name)} : ${l} vaisseau${l > 1 ? 'x' : ''} perdu${l > 1 ? 's' : ''}.`, 'war'); } if (!shipCount(x.ships)) removeFleet(x); }
+    if (s.sta && s.sta.o !== o && !staAtkWhy(f, s)) { const S_ = s.sta, k = Math.min(S_.n ?? STATION.guns, dmg * .5 / STATION.hp); S_.n = (S_.n ?? STATION.guns) - k; if (S_.ships) kill(S_.ships, dmg * .3, hpM(F(S_.o))); rep.push(`${k.toFixed(1)} batterie${k >= 2 ? 's' : ''} de station`);
+      if (S_.n < .5 && !MIL.some(q => (S_.ships || {})[q] > 0)) { plog(S_.o, `Votre station de ${esc(s.name)} a été détruite par un missile de ${fn(o)} !`, 'war'); delete s.sta; touchOwnership(); rep.push('station détruite'); } else plog(S_.o, `Un missile de ${fn(o)} frappe votre station de ${esc(s.name)}.`, 'war'); }
+    plog(o, `Impact de missile dans ${esc(s.name)} : ${rep.join(', ') || 'aucune cible touchée'}.`, rep.length ? 'good' : 'info');
+  } else if (fl.tk === 'z') {
+    const z = Z(fl.tid), b0 = shipCount(z.guards); kill(z.guards, dmg * zoneMult(z) ** -1, 1); const l = b0 - shipCount(z.guards);
+    plog(o, `Impact de missile sur ${esc(z.name)} : ${l} gardien${l > 1 ? 's' : ''} détruit${l > 1 ? 's' : ''}.`, 'good');
+  }
+}
 
 // ================= IMPRÉVUS DU VOYAGE =================
 // Pendant un trajet, il peut arriver quelque chose : embuscade de pirates, balise abandonnée (souvent utile, parfois piégée),
@@ -666,9 +718,9 @@ function watchZones() {
       if (s && !fl.sn[f.id]) {
         fl.sn[f.id] = 1;
         const n = shipCount(fl.ships), pw = Math.round(milPow(fl.ships) * atkM(F(fl.owner))), eta = Math.max(0, fl.T - fl.t) / (g.speed || 1);
-        const hostile = fl.mis === 'atk' && fl.tk === 'p' && (P(fl.tid).owner === f.id || (via && P(fl.tid).owner === via));
+        const hostile = (fl.mis === 'atk' || fl.mis === 'missile') && fl.tk === 'p' && (P(fl.tid).owner === f.id || (via && P(fl.tid).owner === via));
         const where = via ? `le territoire de votre allié ${fn(via)}` : 'votre zone de supervision';
-        plog(f.id, hostile ? `Attaque en approche : une flotte de ${fn(fl.owner)} (${n} vaisseaux, puissance ${pw}) entre dans ${where} près de ${esc(s.name)} et fond sur ${esc(P(fl.tid).name)}, arrivée dans ${dur(eta)}.`
+        plog(f.id, hostile && fl.mis === 'missile' ? `Missile en approche ! Tiré par ${fn(fl.owner)}, il vise ${esc(P(fl.tid).name)} : impact dans ${dur(eta)}.` : hostile ? `Attaque en approche : une flotte de ${fn(fl.owner)} (${n} vaisseaux, puissance ${pw}) entre dans ${where} près de ${esc(s.name)} et fond sur ${esc(P(fl.tid).name)}, arrivée dans ${dur(eta)}.`
           : `Intrusion : une flotte de ${fn(fl.owner)} (${n} vaisseaux, puissance ${pw}) entre dans ${where} près de ${esc(s.name)}. Mission : ${misTxt(fl)}.`, hostile ? 'alert' : 'zone');
       } else if (!s && fl.sn[f.id]) delete fl.sn[f.id];
     }
@@ -733,6 +785,7 @@ const hum = fid => { const f = F(fid); return !!f && !f.ai && !f.npc; };
 const plog = (fid, m, c) => { if (hum(fid)) log(m, c, fid); };
 function arrive(fl) {
   const f = F(fl.owner), o = fl.owner;
+  if (fl.mis === 'missile') { removeFleet(fl); missileHit(fl); return; }
   // des intercepteurs attendent cette flotte à son point d'arrivée : le combat a lieu avant sa mission
   for (const I of G().fleets.filter(x => x.mis === 'int' && x.hold && x.tid === fl.id && Math.hypot(x.ex - fl.ex, x.ez - fl.ez) < 6)) if (interceptFight(I, fl)) return;
   // des vaisseaux en position (en garnison) au point d'arrivée défendent le système contre leurs ennemis
@@ -1178,6 +1231,7 @@ export function dispatch(fid, type, a = {}) {
     case 'chat': return sendMsg(f, a.to || null, a.m);
     case 'strule': return stationRule(f, a.sid, a.tax, a.ally);
     case 'stback': return stationRecall(f, a.sid);
+    case 'missile': return fireMissile(f, +a.from, a.tk, a.tk === 'z' ? a.tid : +a.tid);
     case 'fgo': return fleetGo(f, G().fleets.find(x => x.id === +a.fl), a.tk, a.tk === 'z' || a.tk === 'f' || a.tk === 's' || a.tk === 'p' ? +a.tid : null, a.mis);
     case 'vtax': return vassalTax(f, a.f, a.tax);
     case 'raid': return callRaid(f, +a.zid);
