@@ -335,7 +335,38 @@ function sendHome(fl) {
 }
 const removeFleet = fl => { const g = G(), i = g.fleets.indexOf(fl); if (i >= 0) g.fleets.splice(i, 1); };
 export function fleetPos(fl) { const k = clamp(fl.t / fl.T, 0, 1); return {x: fl.sx + (fl.ex - fl.sx) * k, y: fl.sy + (fl.ey - fl.sy) * k, z: fl.sz + (fl.ez - fl.sz) * k, k}; }
-function moveFleets(dt) { for (const fl of [...G().fleets]) { if (fl.land || fl.hold) continue; fl.t += dt; if (fl.t >= fl.T) { if (SIMF.ai) arrive(fl); else fl.t = fl.T; } } }
+function moveFleets(dt) { for (const fl of [...G().fleets]) { if (fl.land || fl.hold) continue; fl.t += dt; if (SIMF.ai && fl.t < fl.T) crossFire(fl); if (!G().fleets.includes(fl)) continue; if (fl.t >= fl.T) { if (SIMF.ai) arrive(fl); else fl.t = fl.T; } } }
+
+// ================= TIRS DE PASSAGE =================
+// une flotte qui traverse un système essuie une salve de tout ce qui y est hostile (en guerre contre elle) :
+// garnisons en position, station de supervision, tourelles des planètes. Elle riposte sur les garnisons et continue sa route.
+// Enchaîner les systèmes ennemis bien défendus use donc une flotte, jusqu'à la perdre.
+const PASS_R = 10;
+function crossFire(fl) {
+  const pos = fleetPos(fl), g = G(); fl.pass = fl.pass || [];
+  let s = null; for (const x of g.systems) if (Math.abs(x.x - pos.x) < PASS_R && Math.abs(x.z - pos.z) < PASS_R && Math.hypot(x.x - pos.x, x.z - pos.z) < PASS_R) { s = x; break; }
+  if (!s || fl.pass.includes(s.id)) return;
+  fl.pass.push(s.id);
+  // départ et arrivée ne comptent pas (l'arrivée a son propre combat)
+  if (Math.hypot(s.x - fl.sx, s.z - fl.sz) < PASS_R || Math.hypot(s.x - fl.ex, s.z - fl.ez) < PASS_R) return;
+  const o = fl.owner, f = F(o), hostile = x => x && x !== o && F(x) && atWar(x, o);
+  const gar = g.fleets.filter(x => x.mis === 'pos' && x.hold && hostile(x.owner) && Math.hypot(x.ex - s.x, x.ez - s.z) < PASS_R);
+  let dmg = 0; const who = new Set();
+  for (const x of gar) { dmg += firepower(x.ships, atkM(F(x.owner))); who.add(x.owner); }
+  if (s.sta && hostile(s.sta.o)) { const S_ = s.sta, X = F(S_.o); dmg += (S_.n ?? STATION.guns) * STATION.atk * atkM(X) + firepower(S_.ships || {}, atkM(X)); who.add(S_.o); }
+  for (const pid of s.planets) { const p = P(pid); if (hostile(p.owner) && p.tur) { const t = turretStats(p); dmg += t.n * t.atk * atkM(F(p.owner)); who.add(p.owner); } }
+  if (!dmg) return;
+  const before = shipCount(fl.ships), fire = firepower(fl.ships, atkM(f));
+  kill(fl.ships, dmg, hpM(f));
+  // riposte au passage, répartie sur les garnisons rencontrées
+  const tot = gar.reduce((a, x) => a + milPow(x.ships), 0);
+  for (const x of gar) { kill(x.ships, fire * milPow(x.ships) / (tot || 1), hpM(F(x.owner))); if (!shipCount(x.ships)) { plog(x.owner, `Votre garnison de ${esc(s.name)} a été détruite par une flotte de ${fn(o)} de passage.`, 'war'); removeFleet(x); } }
+  const lost = before - shipCount(fl.ships);
+  bus.emit('fx', pos.x, pos.y, pos.z, f.color);
+  for (const w of who) plog(w, `Vos défenses de ${esc(s.name)} tirent sur une flotte de ${fn(o)} qui traverse le système${lost ? ` : ${lost} vaisseau${lost > 1 ? 'x' : ''} abattu${lost > 1 ? 's' : ''}` : ''}.`, 'zone');
+  if (!shipCount(fl.ships)) { plog(o, `Votre flotte (${esc(MIS_N[fl.mis] || '')}) a été détruite en traversant ${esc(s.name)}.`, 'war'); removeFleet(fl); return; }
+  if (lost) plog(o, `Votre flotte traverse ${esc(s.name)} sous le feu ennemi : ${lost} vaisseau${lost > 1 ? 'x' : ''} perdu${lost > 1 ? 's' : ''}, elle poursuit sa route.`, 'war');
+}
 
 // ================= RAIDS COMMUNS =================
 // un empire appelle à un raid : pendant la fenêtre d'inscription, tous ceux qui ne sont pas en guerre contre lui peuvent y envoyer une flotte.
@@ -466,9 +497,9 @@ function kill(sh, dmg, hm) {
   }
 }
 const firepower = (sh, m) => SK.reduce((a, k) => a + (sh[k] || 0) * SHIP[k].atk, 0) * m;
-export function battle(A0, am, ah, D0, dm, dh, sh0, guns, tur0) {
+export function battle(A0, am, ah, D0, dm, dh, sh0, guns, tur0, rounds = 8) {
   const A = Object.assign(zero(), A0), D = Object.assign(zero(), D0); let sh = sh0; const T = tur0 ? {...tur0} : null;
-  for (let r = 0; r < 8; r++) {
+  for (let r = 0; r < rounds; r++) {
     const aAtk = firepower(A, am), bonus = (A.cui || 0) * SHIP.cui.atk * am * 2;
     const dAtk = firepower(D, dm) + guns * dm + (T ? T.n * T.atk * dm : 0);
     let dmg = aAtk;
@@ -533,9 +564,8 @@ export const stationETA = (f, fromPid, sid) => d3(SY(P(fromPid).sys), SY(sid)) /
 // règles de la station : taux prélevé (0 à 50 %), alliés exemptés ou non
 export function stationRule(f, sid, tax, ally) {
   const s = SY(sid); if (!s || !s.sta || s.sta.o !== f.id) return 'Ce n’est pas votre station.';
-  if (tax != null) s.sta.tax = clamp(Math.round(+tax * 20) / 20, 0, STATION.taxMax);
-  if (ally != null) s.sta.ally = !!ally;
-  for (const p of s.planets.map(P)) if (p.owner && p.owner !== f.id) plog(p.owner, `${fn(f.id)} fixe les règles de ${esc(s.name)} : ${Math.round(s.sta.tax * 100)} % de la production de vos colonies du système lui revient${s.sta.ally ? ' (alliés exemptés)' : ''}.`, 'zone');
+  if (!STATION.taxLv.includes(+tax)) return 'Taux invalide'; s.sta.tax = +tax;
+  for (const p of s.planets.map(P)) if (p.owner && p.owner !== f.id) plog(p.owner, `${fn(f.id)} fixe les règles de ${esc(s.name)} : ${Math.round(s.sta.tax * 100)} % de la production de vos colonies du système lui revient.`, 'zone');
   return null;
 }
 // rappel de la garnison : elle rentre vers la planète la plus proche
@@ -550,9 +580,8 @@ export function stationRecall(f, sid) {
 // une station se prend aux ennemis en guerre, et aux alliés (pour leur imposer ses propres règles)
 export function staAtkWhy(f, s) {
   if (!s || !s.sta || s.sta.o === f.id) return 'Aucune station étrangère ici.';
-  const o = s.sta.o; if (atWar(f.id, o) || rel(f.id, o) === 'alliance') return null;
-  if (F(o).vassalOf === f.id) return 'C’est la station de votre vassal : vous fixez déjà ses règles.';
-  return `Vous n’êtes ni en guerre ni allié avec ${F(o).name}.`;
+  if (rel(f.id, s.sta.o) === 'alliance') return `${F(s.sta.o).name} est votre allié : quittez l’alliance pour pouvoir détruire sa station.`;
+  return null;
 }
 export function interceptWhy(f, t) {
   if (t.owner === f.id) return 'C’est votre flotte.';
@@ -667,7 +696,6 @@ function arrive(fl) {
   }
   if (fl.mis === 'atk' && fl.tk === 's') {
     const s = SY(fl.tid); if (staAtkWhy(f, s)) { plog(o, `Assaut annulé sur ${esc(s.name)} : ${staAtkWhy(f, s)}`, 'info'); sendHome(fl); return; }
-    if (rel(o, s.sta.o) === 'alliance') { const X = F(s.sta.o); X.att[o] = (X.att[o] || 0) - 20; plog(s.sta.o, `Votre allié ${fn(o)} attaque votre station de supervision de ${esc(s.name)} !`, 'war'); }
     stationFight(fl, s); return;
   }
   if (fl.mis === 'mine') witness(fl, `pose une flotte minière sur ${esc(P(fl.tid).name)} pour l’exploiter`);
@@ -792,7 +820,7 @@ export function declareWar(a, b) {
   if (A.vassalOf === b) A.vassalOf = null; if (B.vassalOf === a) B.vassalOf = null;
   setRel(a, b, 'guerre'); B.att[a] = (B.att[a] || 0) - 40;
   log(`${fn(a)} déclare la guerre à ${fn(b)}.`, 'info'); plog(b, `${fn(a)} vous déclare la guerre !`, 'war');
-  if (B.vassalOf && B.vassalOf !== a && !atWar(B.vassalOf, a)) { setRel(B.vassalOf, a, 'guerre'); log(`${fn(B.vassalOf)} défend son vassal ${fn(b)}.`); plog(a, `${fn(B.vassalOf)} entre en guerre pour défendre ${fn(b)}.`, 'war'); }
+  if (B.vassalOf && B.vassalOf !== a && !atWar(B.vassalOf, a)) { setRel(B.vassalOf, a, 'guerre'); log(`${fn(B.vassalOf)} défend son protectorat ${fn(b)}.`); plog(a, `${fn(B.vassalOf)} entre en guerre pour défendre ${fn(b)}.`, 'war'); }
   for (const c of majors()) {
     if (c.id === a || c.id === b || !c.joined) continue;
     if (c.ai && rel(c.id, b) === 'alliance' && !atWar(c.id, a) && Math.random() < .6) { setRel(c.id, a, 'guerre'); log(`${fn(c.id)} honore son alliance et entre en guerre contre ${fn(a)}.`); plog(a, `${fn(c.id)} vous déclare la guerre pour soutenir son allié.`, 'war'); }
@@ -800,15 +828,15 @@ export function declareWar(a, b) {
   }
 }
 export function vassalize(v, s) {
-  const V = F(v); V.vassalOf = s; V.trib = .15 + (F(s).doc === 'mil' ? .05 : 0); V.vassT = G().t; setRel(v, s, 'paix');
-  // toute attaque du suzerain contre son nouveau vassal cesse : ses flottes rentrent
+  const V = F(v); V.vassalOf = s; V.trib = VASSAL.tax; V.vassT = G().t; setRel(v, s, 'paix');
+  // toute attaque du protecteur contre son nouveau protectorat cesse : ses flottes rentrent
   for (const fl of [...G().fleets]) if (fl.owner === s && ['atk', 'int'].includes(fl.mis) && ((fl.tk === 'p' && P(fl.tid).owner === v) || (fl.tk === 's' && SY(fl.tid).sta && SY(fl.tid).sta.o === v) || (fl.tk === 'f' && (G().fleets.find(x => x.id === fl.tid) || {}).owner === v))) { fl.hold = false; sendHome(fl); }
 }
 export const rebelWait = f => Math.max(0, (f.vassT ?? -1e12) + VASSAL.rebelWait * (G().speed || 1) - G().t);
-// le suzerain fixe le tribut de son vassal (comme les règles d'une station)
+// le protecteur fixe le tribut de son protectorat (comme les règles d'une station)
 export function vassalTax(f, vid, tax) {
-  const V = F(vid); if (!V || V.vassalOf !== f.id) return 'Ce n’est pas votre vassal.';
-  V.trib = clamp(Math.round(+tax * 20) / 20, VASSAL.taxMin, VASSAL.taxMax);
+  const V = F(vid); if (!V || V.vassalOf !== f.id) return 'Ce n’est pas votre protectorat.';
+  if (!STATION.taxLv.includes(+tax)) return 'Taux invalide'; V.trib = +tax;
   plog(vid, `${fn(f.id)} fixe votre tribut à ${Math.round(V.trib * 100)} % de votre production.`, 'zone'); return null;
 }
 export function powerOf(fid) { const f = F(fid); let m = 0; for (const p of owned(fid)) m += milPow(p.ships); for (const fl of G().fleets) if (fl.owner === fid) m += milPow(fl.ships); const r = f.rate; return m + owned(fid).length * 40 + (r.M + r.E + r.C) / 20; }
@@ -824,8 +852,8 @@ export function neighbors(fid, dist = 130) {
 }
 // ---------- propositions entre empires (acceptées ou refusées par le joueur visé) ----------
 export const OFFER = {
-  grace: (o, F_) => ({title: `${F_.name} demande grâce`, text: `Acculé, ${F_.name} propose de devenir votre vassal et de vous verser une part de sa production.`, yes: 'Accepter le vassal', no: 'Continuer la guerre'}),
-  submit: (o, F_) => ({title: `${F_.name} exige votre soumission`, text: `Devenez son vassal : la guerre cesse, mais vous lui versez ${Math.round((.15 + (F_.doc === 'mil' ? .05 : 0)) * 100)} % de votre production. Vous pourrez vous rebeller plus tard.`, yes: 'Se soumettre', no: 'Refuser'}),
+  grace: (o, F_) => ({title: `${F_.name} demande grâce`, text: `Acculé, ${F_.name} propose de devenir votre protectorat et de vous verser une part de sa production.`, yes: 'Accepter le protectorat', no: 'Continuer la guerre'}),
+  submit: (o, F_) => ({title: `${F_.name} exige votre soumission`, text: `Devenez son protectorat : la guerre cesse, mais vous lui versez ${Math.round(VASSAL.tax * 100)} % de votre production. Vous pourrez vous rebeller plus tard.`, yes: 'Se soumettre', no: 'Refuser'}),
   peace: (o, F_) => ({title: `${F_.name} propose la paix`, text: 'Un traité de paix vous est proposé.', yes: 'Signer la paix', no: 'Refuser'}),
   ally: (o, F_) => ({title: `${F_.name} propose une alliance`, text: 'Une alliance de défense mutuelle vous est proposée : ses alliés entreront en guerre à vos côtés.', yes: 'Conclure l’alliance', no: 'Décliner'})
 };
@@ -838,8 +866,8 @@ export function answerOffer(fid, id, ok) {
   const f = F(fid), i = (f.offers || []).findIndex(o => o.id === id); if (i < 0) return 'Cette proposition a expiré.';
   const o = f.offers.splice(i, 1)[0], X = F(o.from);
   if (!ok) { X.att[fid] = (X.att[fid] || 0) - 5; plog(o.from, `${fn(fid)} refuse votre proposition.`, 'war'); return null; }
-  if (o.type === 'grace') { vassalize(o.from, fid); log(`${fn(o.from)} devient vassal de ${fn(fid)}.`); }
-  else if (o.type === 'submit') { vassalize(fid, o.from); log(`${fn(fid)} devient vassal de ${fn(o.from)}.`); }
+  if (o.type === 'grace') { vassalize(o.from, fid); log(`${fn(o.from)} passe sous la tutelle de ${fn(fid)}.`); }
+  else if (o.type === 'submit') { vassalize(fid, o.from); log(`${fn(fid)} passe sous la tutelle de ${fn(o.from)}.`); }
   else if (o.type === 'peace') { setRel(fid, o.from, 'paix'); log(`${fn(fid)} et ${fn(o.from)} signent la paix.`); }
   else if (o.type === 'ally') { setRel(fid, o.from, 'alliance'); log(`${fn(fid)} et ${fn(o.from)} concluent une alliance.`); }
   plog(o.from, `${fn(fid)} accepte votre proposition.`, 'good');
@@ -864,11 +892,11 @@ export const DIPLO = {
   unally(a, fid) { setRel(a, fid, 'paix'); F(fid).att[a] = (F(fid).att[a] || 0) - 20; log(`${fn(a)} rompt son alliance avec ${fn(fid)}.`); return null; },
   demand(a, fid) {
     if (hum(fid)) { addOffer(fid, 'submit', a); return 'Ultimatum envoyé.'; }
-    if (powerOf(fid) < powerOf(a) * .45) { vassalize(fid, a); log(`${fn(fid)} devient vassal de ${fn(a)}.`); return null; }
+    if (powerOf(fid) < powerOf(a) * .45) { vassalize(fid, a); log(`${fn(fid)} passe sous la tutelle de ${fn(a)}.`); return null; }
     F(fid).att[a] = (F(fid).att[a] || 0) - 5; return `${F(fid).name} refuse de se soumettre.`;
   },
-  free(a, fid) { if (F(fid).vassalOf !== a) return null; F(fid).vassalOf = null; F(fid).att[a] = (F(fid).att[a] || 0) + 25; log(`${fn(fid)} est libéré de la vassalité de ${fn(a)}.`); return null; },
-  rebel(a) { const A = F(a), s = A.vassalOf; if (!s) return null; const w = rebelWait(A); if (w > 0) return `Trop tôt pour se rebeller : encore ${dur(w / (G().speed || 1))}.`; A.vassalOf = null; setRel(a, s, 'guerre'); A.rebelUntil = G().t + VASSAL.boost * (G().speed || 1); plog(a, `Rébellion ! Vos flottes frappent avec une puissance ×${VASSAL.boostK} pendant ${Math.round(VASSAL.boost / 60)} minutes : reprenez vos systèmes.`, 'good'); log(`${fn(a)} se rebelle contre ${fn(s)} !`); plog(s, `${fn(a)} se rebelle contre votre autorité !`, 'war'); return null; }
+  free(a, fid) { if (F(fid).vassalOf !== a) return null; F(fid).vassalOf = null; F(fid).att[a] = (F(fid).att[a] || 0) + 25; log(`${fn(fid)} sort de la tutelle de ${fn(a)}.`); return null; },
+  rebel(a) { const A = F(a), s = A.vassalOf; if (!s) return null; const w = rebelWait(A); if (w > 0) return `Trop tôt pour se rebeller : encore ${dur(w / (G().speed || 1))}.`; A.vassalOf = null; setRel(a, s, 'guerre'); A.rebelUntil = G().t + VASSAL.boost * (G().speed || 1); plog(a, `${VASSAL.rage} ! Vos flottes ont une attaque et une défense ×${VASSAL.boostK} pendant ${Math.round(VASSAL.boost / 60)} minutes : reprenez vos systèmes.`, 'good'); log(`${fn(a)} se rebelle contre ${fn(s)} !`); plog(s, `${fn(a)} se rebelle contre votre autorité !`, 'war'); return null; }
 };
 
 // ================= IA =================
@@ -1001,7 +1029,7 @@ function aiDiplo(f) {
       continue;
     }
     if (d > 4 * H && (my < .7 * milOf(e.id) || Math.random() < .15)) { setRel(f.id, e.id, 'paix'); log(`${fn(f.id)} et ${fn(e.id)} signent la paix.`); }
-    else if (powerOf(e.id) < powerOf(f.id) * .35 && Math.random() < .25) { vassalize(e.id, f.id); log(`${fn(e.id)} devient vassal de ${fn(f.id)}.`); }
+    else if (powerOf(e.id) < powerOf(f.id) * .35 && Math.random() < .25) { vassalize(e.id, f.id); log(`${fn(e.id)} passe sous la tutelle de ${fn(f.id)}.`); }
   }
   if (f.vassalOf && !hum(f.vassalOf) && !rebelWait(f) && milOf(f.id) > milOf(f.vassalOf) * .8 && Math.random() < .3) { const s = f.vassalOf; f.vassalOf = null; setRel(f.id, s, 'guerre'); f.rebelUntil = G().t + VASSAL.boost * (G().speed || 1); log(`${fn(f.id)} se rebelle contre ${fn(s)} !`); }
   if (f.vassalOf && hum(f.vassalOf) && !rebelWait(f) && milOf(f.id) > milOf(f.vassalOf) * .8 && Math.random() < .3) { const s = f.vassalOf; f.vassalOf = null; setRel(f.id, s, 'guerre'); f.rebelUntil = G().t + VASSAL.boost * (G().speed || 1); log(`${fn(f.id)} se rebelle contre ${fn(s)} !`); plog(s, `${fn(f.id)} se rebelle contre votre autorité !`, 'war'); }

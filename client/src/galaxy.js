@@ -210,14 +210,18 @@ export function initGalaxy(canvas) {
   // pincer à deux doigts : zoom vers la cible (les contrôles d'orbite sont suspendus pendant le geste)
   const pts = new Map(); let pd = null;
   const pdist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
-  canvas.addEventListener('pointerdown', e => { pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); if (pts.size === 2) { pd = pdist(); R.ctl.enabled = false; down = null; } });
+  const pmid = () => { const [a, b] = [...pts.values()]; return {x: (a.x + b.x) / 2, y: (a.y + b.y) / 2}; };
+  // le geste se verrouille sur ce qu'il fait d'abord : pincer (zoom seul) ou glisser à deux doigts (déplacement seul), jusqu'au lâcher
+  let lock = null, p0 = null, m0 = null;
+  canvas.addEventListener('pointerdown', e => { pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); if (pts.size === 2) { pd = p0 = pdist(); m0 = pmid(); lock = null; R.ctl.enabled = false; down = null; } });
   // deux doigts : l'écart pince (zoom), le déplacement commun fait glisser la carte (comme une carte sur téléphone)
-  let pm = null; const pmid = () => { const [a, b] = [...pts.values()]; return {x: (a.x + b.x) / 2, y: (a.y + b.y) / 2}; };
+  let pm = null;
   canvas.addEventListener('pointermove', e => {
     if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); if (pts.size !== 2 || !pd) return;
     const d = pdist(), m = pmid(); R.focus = null;
-    const off = R.cam.position.clone().sub(R.ctl.target); if (d > pd && off.length() <= R.ctl.minDistance + .3 && R_inPush) R_inPush((d - pd) / 120); off.setLength(clamp(off.length() * pd / Math.max(1, d), R.ctl.minDistance, R.ctl.maxDistance)); pd = d;
-    if (pm) {
+    if (!lock) { const dz = Math.abs(d - p0), dm = Math.hypot(m.x - m0.x, m.y - m0.y); if (Math.max(dz, dm) < 12) { pd = d; pm = m; return; } lock = dz > dm ? 'zoom' : 'pan'; }
+    const off = R.cam.position.clone().sub(R.ctl.target); if (lock === 'zoom') { if (d > pd && off.length() <= R.ctl.minDistance + .3 && R_inPush) R_inPush((d - pd) / 120); off.setLength(clamp(off.length() * pd / Math.max(1, d), R.ctl.minDistance, R.ctl.maxDistance)); } pd = d;
+    if (pm && lock === 'pan') {
       const dx = m.x - pm.x, dy = m.y - pm.y, L = off.length(), k = L * 2 * Math.tan(R.cam.fov * Math.PI / 360) / innerHeight;
       const right = new THREE.Vector3().setFromMatrixColumn(R.cam.matrixWorld, 0); right.y = 0; right.normalize();
       const fwd = off.clone().negate(); fwd.y = 0; if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1).applyQuaternion(R.cam.quaternion).setY(0); fwd.normalize();
@@ -226,7 +230,7 @@ export function initGalaxy(canvas) {
     }
     pm = m; R.cam.position.copy(R.ctl.target).add(off);
   });
-  const pup = e => { pts.delete(e.pointerId); if (pts.size < 2) { pd = null; pm = null; R.ctl.enabled = true; } };
+  const pup = e => { pts.delete(e.pointerId); if (pts.size < 2) { pd = null; pm = null; lock = null; R.ctl.enabled = true; } };
   canvas.addEventListener('pointerup', pup); canvas.addEventListener('pointercancel', pup);
   canvas.addEventListener('pointerdown', e => { if (pts.size > 1) return; down = {x: e.clientX, y: e.clientY, b: e.button}; });
   canvas.addEventListener('pointermove', e => { GX.mouse = {x: e.clientX, y: e.clientY}; const h = pickAt(e.clientX, e.clientY); GX.hover = h; canvas.style.cursor = h ? 'pointer' : ''; bus.emit('hover', h, e.clientX, e.clientY); });
@@ -238,7 +242,9 @@ export function initGalaxy(canvas) {
     if (b !== 0) return;
     // double clic / double tap : la caméra a pu glisser après le premier clic (centrage), on garde donc l'objet du premier
     const now = performance.now(), touch = e.pointerType !== 'mouse', L = lastTap;
-    const h = pickAt(e.clientX, e.clientY, touch ? 26 : 14);
+    let h = pickAt(e.clientX, e.clientY, touch ? 26 : 14);
+    // recliquer sur ce qui est déjà sélectionné le garde sélectionné (la planète tourne et la caméra se recentre : on tolère l'écart)
+    const sel = GX.sel; if (sel && (!h || (h.k === 's' && sel.k === 'p'))) { const sp = sel.k === 'p' ? planetOnMap(sel.id) : (o => scr(o.x, o.y || 0, o.z))(objPos(sel)); if (sp && Math.hypot(sp.x - e.clientX, sp.y - e.clientY) < (touch ? 48 : 30)) h = sel; }
     if (L && now - L.t < 420 && Math.hypot(e.clientX - L.x, e.clientY - L.y) < (touch ? 40 : 24) && (h || L.h)) { lastTap = null; bus.emit('dpick', L.h || h); return; }
     lastTap = {t: now, x: e.clientX, y: e.clientY, h}; bus.emit('pick', h);
   });

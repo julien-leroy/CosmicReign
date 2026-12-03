@@ -45,6 +45,7 @@ button{font:inherit;color:inherit}
 .stat{color:var(--mute);font-size:12px}.stat b{color:var(--ink);font:600 13px "Chakra Petch",sans-serif}
 #nav{display:flex;gap:5px;flex-wrap:wrap}
 #nav em{font-style:normal;color:var(--war)}
+.chip.rage{animation:rage 1.2s ease-in-out infinite;font-weight:800}@keyframes rage{50%{box-shadow:0 0 12px #ff4d6d;background:color-mix(in srgb,#ff4d6d 35%,transparent)}}@media (prefers-reduced-motion:reduce){.chip.rage{animation:none}}
 .chip{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;font-weight:600;border:1px solid color-mix(in srgb,var(--c,#888) 60%,transparent);color:var(--c,#ccc);background:color-mix(in srgb,var(--c,#888) 14%,transparent);white-space:nowrap}
 .feats{display:flex;flex-wrap:wrap;gap:5px;margin:-4px 0 10px}.chip.feat{--c:#ffd36a;cursor:help}
 .btn{background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:8px;padding:6px 11px;min-height:32px;cursor:pointer;transition:background .15s,border-color .15s;line-height:1.2;display:inline-flex;align-items:center;gap:6px;justify-content:center}
@@ -126,6 +127,7 @@ p{margin:6px 0}.mut{color:var(--mute)}.sm{font-size:12px}.warnc{color:#ffb36a}.o
 @keyframes pulse{50%{outline-color:transparent}}
 #modal{position:fixed;inset:0;background:rgba(2,3,10,.6);display:flex;align-items:center;justify-content:center;z-index:20;padding:16px}
 #modal[hidden],#start[hidden],#catch[hidden]{display:none}
+.mbox.wide{max-width:680px}.empmap{width:100%;height:auto;background:radial-gradient(ellipse at center,#141a33,#070912);border-radius:10px;margin:6px 0}.emplg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;margin-bottom:10px}.emplg i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}.emptab{width:100%;border-collapse:collapse;font-size:12.5px}.emptab th{text-align:left;font-weight:600;color:#9aa6c0;padding:4px 6px;border-bottom:1px solid #ffffff1a}.emptab td{padding:6px;border-bottom:1px solid #ffffff0d;vertical-align:middle}
 .mbox{position:relative;max-width:560px;width:100%;padding:22px;max-height:calc(100% - 20px);overflow:auto}
 .mbox h2{font-size:23px;margin-bottom:8px}.mbox p{color:#c9d3f5}.mbox .acts{margin-top:16px}.mbox .acts .btn{min-height:40px;padding:8px 16px}
 .how{padding-left:18px;margin:8px 0;color:#c9d3f5;font-size:13.5px}.how li{margin-bottom:6px}

@@ -46,6 +46,7 @@ const ICON = {
   home: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="6"/><circle cx="10" cy="10" r="2"/><path d="M10 2v2M10 16v2M2 10h2M16 10h2"/></svg>',
   help: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="8"/><path d="M8 8a2 2 0 1 1 2.8 1.8c-.5.3-.8.7-.8 1.2V12M10 14.5v.1"/></svg>',
   map: '<svg viewBox="0 0 20 20" width="16" height="16"><circle cx="10" cy="10" r="2.2" fill="currentColor"/><ellipse cx="10" cy="10" rx="8" ry="3.2" fill="none" stroke="currentColor" stroke-width="1.4" transform="rotate(-25 10 10)"/></svg>',
+  web: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="4" cy="5" r="2"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="15" r="2.4"/><path d="M6 5.3l8 .5M5 6.8l3.8 6.4M14.9 7.8l-3.6 5.4"/></svg>',
   back: '<svg viewBox="0 0 20 20" width="16" height="16"><path d="M12 4 6 10l6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg>'
 };
 
@@ -59,7 +60,8 @@ function renderTop() {
   const n = owned('me').length;
   let s = `<span class="stat" data-tip="cap">Planètes <b>${n}/${colonyCap(me)}</b></span>`;
   if (protectedMe()) s += `<span class="chip" style="--c:#7fe7f2" data-tip="prot">Protégé</span>`;
-  if (me.vassalOf) s += `<span class="chip" style="--c:${F(me.vassalOf).color}">Vassal de ${esc(F(me.vassalOf).name)}</span>`;
+  if (me.vassalOf) s += `<span class="chip" style="--c:${F(me.vassalOf).color}">Sous la tutelle de ${esc(F(me.vassalOf).name)}</span>`;
+  if (me.rebelUntil > g.t) s += `<span class="chip rage" style="--c:#ff4d6d" data-tip="rage">${VASSAL.rage} · ${rt(me.rebelUntil - g.t)}</span>`;
   if (me.short) s += `<span class="chip" style="--c:#ff5a5f" data-tip="short">Pénurie d’énergie</span>`;
   if (me.rq) s += `<span class="stat" data-tip="rq">${TECH[me.rq.k].n} ${me.rq.lvl} · <b>${rt(me.rq.t)}</b></span>`;
   s += `<span class="chip" style="--c:#b9c6d6" data-tip="speed">Univers ×${g.speed}</span>`;
@@ -67,7 +69,7 @@ function renderTop() {
   const threats = g.fleets.filter(f => f.owner !== 'me' && f.mis === 'atk' && f.tk === 'p' && P(f.tid).owner === 'me' && fleetVisible('me', f)).length;
   const btn = (k, l, ic) => `<button class="btn sm ${UI.drawer === k ? 'on' : ''}" data-act="drawer" data-v="${k}" title="${l}">${ic}<span class="nl">${l}</span></button>`;
   setHTML($('#nav'), (UI.view === 'planet' ? `<button class="btn sm" data-act="map" title="Carte galactique">${ICON.map}<span class="nl">Carte</span></button>` : `<button class="btn sm" data-act="home" title="Capitale" ${me.capital == null ? 'disabled' : ''}>${ICON.home}<span class="nl">Capitale</span></button>`)
-    + btn('tech', 'Recherche', ICON.tech) + btn('empire', 'Empire', ICON.empire) + btn('diplo', 'Diplomatie', ICON.diplo) + btn('fleets', 'Flottes', ICON.fleets + (threats ? `<em class="badge">${threats}</em>` : '')) + `<button class="btn sm ${UI.msgOpen ? 'on' : ''}" data-act="msgs" title="Messages et événements">${ICON.msg}${(n => n ? `<em class="badge">${n}</em>` : '')(msgBadge())}<span class="nl">Messages</span></button>` + btn('goals', 'Objectifs', ICON.trophy + ((n => n ? `<em class="badge gold">${n}</em>` : '')(openRaids().filter(R => !R.members.includes('me') && canJoinRaid('me', R)).length))) + `<button class="btn sm" data-act="help" aria-label="Aide">${ICON.help}<span class="nl">Aide</span></button>` + btn('settings', 'Réglages', ICON.gear));
+    + btn('tech', 'Recherche', ICON.tech) + btn('empire', 'Empire', ICON.empire) + btn('diplo', 'Diplomatie', ICON.diplo) + `<button class="btn sm" data-act="empires" title="Empires de la galaxie">${ICON.web}<span class="nl">Empires</span></button>` + btn('fleets', 'Flottes', ICON.fleets + (threats ? `<em class="badge">${threats}</em>` : '')) + `<button class="btn sm ${UI.msgOpen ? 'on' : ''}" data-act="msgs" title="Messages et événements">${ICON.msg}${(n => n ? `<em class="badge">${n}</em>` : '')(msgBadge())}<span class="nl">Messages</span></button>` + btn('goals', 'Objectifs', ICON.trophy + ((n => n ? `<em class="badge gold">${n}</em>` : '')(openRaids().filter(R => !R.members.includes('me') && canJoinRaid('me', R)).length))) + `<button class="btn sm" data-act="help" aria-label="Aide">${ICON.help}<span class="nl">Aide</span></button>` + btn('settings', 'Réglages', ICON.gear));
 }
 
 // ================= PANNEAU LATÉRAL (carte) =================
@@ -163,7 +165,7 @@ const cargoOf = fl => fl.cargo ? fl.cargo.M + fl.cargo.C + fl.cargo.S + (fl.carg
 function sideSystem(sid, hl) {
   const s = SY(sid), me = F('me'), T = GX.target;
   let h = `<div class="ph"><div><h2>${esc(s.name)}</h2><div class="sub"><span class="chip" style="--c:${STARS[s.star].c}">${STARS[s.star].n}</span>${s.owner ? fspan(s.owner) : '<span class="mut">Système libre</span>'}</div></div><button class="x" data-act="close" aria-label="Fermer">×</button></div>`;
-  if (hl != null && !T) h += `<p class="mut sm">${esc(P(hl).name)} est sélectionnée : cliquez de nouveau dessus sur la carte, ou sur son bouton ci-dessous, pour l’ouvrir.</p>`;
+  if (hl != null && !T) h += `<p class="mut sm">${esc(P(hl).name)} est sélectionnée : double-cliquez dessus (double tap sur téléphone), ou utilisez son bouton ci-dessous, pour l’ouvrir.</p>`;
   if (T) { const o = tOrig(T).pos, d = d3(o, s), R = tOrig(T).R; h += `<div class="hint ${d > R ? 'warn' : ''}">${d > R ? `Hors de portée (${Math.round(d)} / ${Math.round(R)} al). Améliorez la Propulsion.` : `À ${Math.round(d)} al de ${esc(P(T.from).name)}.`}</div>`; }
   if (T) { const ok = targetCheck(T, 's', sid); if (ok === true) h += `<div class="acts"><button class="btn pri" data-act="aim" data-k="s" data-v="${sid}">${T.mis === 'gar' ? 'Renforcer la station' : T.mis === 'pos' ? 'Se positionner ici' : 'Attaquer la station'}</button></div>`; }
   h += stationSide(s);
@@ -178,6 +180,8 @@ function sideSystem(sid, hl) {
   }
   return h;
 }
+// règles d'une station ou d'un protectorat : 10, 20 (par défaut) ou 30 %
+const taxBtns = (act, id, cur) => STATION.taxLv.map(t => `<button class="btn sm ${Math.abs(cur - t) < .001 ? 'on' : ''}" data-act="${act}" data-v="${id}" data-t="${t}" ${Math.abs(cur - t) < .001 ? 'disabled' : ''}>${Math.round(t * 100)} %</button>`).join('');
 function stationSide(s) {
   const me = F('me'), sta = s.sta;
   if (!sta) {
@@ -188,11 +192,36 @@ function stationSide(s) {
   const mine = sta.o === 'me', g = shipCount(sta.ships || {});
   let h = `<h3>Station de supervision</h3><div class="row"><span>Propriétaire</span>${fspan(sta.o)}</div><div class="row"><span>Défenses</span><b>${Math.floor(sta.n ?? STATION.guns)}/${STATION.guns} batteries</b></div>`;
   h += `<div class="row"><span>Garnison</span><b>${g ? SK.filter(k => sta.ships[k]).map(k => sta.ships[k] + ' ' + SHIP[k].n.toLowerCase()).join(', ') : 'aucune'}</b></div>`;
-  h += `<div class="row"><span>Prélèvement sur les colonies étrangères</span><b>${Math.round(sta.tax * 100)} %${sta.ally ? ' · alliés exemptés' : ''}</b></div>`;
-  if (mine) h += `<div class="acts"><button class="btn sm" data-act="sttax" data-v="${s.id}" data-d="-.05" ${sta.tax <= 0 ? 'disabled' : ''}>Alléger −5 %</button><button class="btn sm" data-act="sttax" data-v="${s.id}" data-d=".05" ${sta.tax >= STATION.taxMax ? 'disabled' : ''}>Durcir +5 %</button><button class="btn sm" data-act="stally" data-v="${s.id}">${sta.ally ? 'Taxer aussi les alliés' : 'Exempter les alliés'}</button>${g ? `<button class="btn sm" data-act="stback" data-v="${s.id}">Rappeler la garnison</button>` : ''}</div><p class="mut sm">Pour renforcer la garnison : onglet Flotte d’une planète, « Renforcer une station ». Une station sans garnison tombe vite face à une flotte ennemie.</p>`;
-  else if (!staAtkWhy(me, s)) h += `<div class="acts"><button class="btn sm pri" data-act="statk" data-v="${s.id}">Attaquer la station</button></div><p class="mut sm">Détruisez-la (batteries et garnison) pour pouvoir y envoyer la vôtre${rel('me', sta.o) === 'alliance' ? ' : votre allié paiera alors vos règles, mais il ne l’appréciera pas' : ''}.</p>`;
+  h += `<div class="row"><span>Prélèvement sur les colonies étrangères</span><b>${Math.round(sta.tax * 100)} %</b></div>`;
+  if (mine) h += `<div class="acts">${taxBtns('sttax', s.id, sta.tax)}${g ? `<button class="btn sm" data-act="stback" data-v="${s.id}">Rappeler la garnison</button>` : ''}</div><p class="mut sm">Pour renforcer la garnison : onglet Flotte d’une planète, « Renforcer une station ». Une station sans garnison tombe vite face à une flotte ennemie.</p>`;
+  else if (!staAtkWhy(me, s)) h += `<div class="acts"><button class="btn sm pri" data-act="statk" data-v="${s.id}">Attaquer la station</button></div><p class="mut sm">Détruisez-la (batteries et garnison) pour pouvoir y envoyer la vôtre. Pas besoin d’être en guerre.</p>`;
   else h += `<p class="mut sm">${esc(staAtkWhy(me, s))}</p>`;
   return h;
+}
+// vue d'ensemble : où sont les empires, qui est allié, en guerre ou sous tutelle de qui, et où en est chacun
+function empiresHTML() {
+  const g = G(), fs = majors().filter(f => f.joined && owned(f.id).length);
+  if (!fs.length) return '<p class="mut">Aucun empire pour l’instant.</p>';
+  const pos = f => { const c = f.capital != null ? P(f.capital) : owned(f.id)[0]; return SY(c.sys); };
+  const xs = fs.map(f => pos(f).x), zs = fs.map(f => pos(f).z), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+  const W = 520, Hh = 300, k = Math.min((W - 120) / (x1 - x0 || 1), (Hh - 80) / (z1 - z0 || 1));
+  const XY = f => { const s = pos(f); return [W / 2 + (s.x - (x0 + x1) / 2) * k, Hh / 2 + (s.z - (z0 + z1) / 2) * k]; };
+  const pw = Object.fromEntries(fs.map(f => [f.id, powerOf(f.id)])), pmax = Math.max(1, ...Object.values(pw));
+  let lines = '';
+  for (let i = 0; i < fs.length; i++) for (let j = i + 1; j < fs.length; j++) {
+    const a = fs[i], b = fs[j], [ax, ay] = XY(a), [bx, by] = XY(b), r = rel(a.id, b.id);
+    if (a.vassalOf === b.id || b.vassalOf === a.id) { const [p, c] = a.vassalOf === b.id ? [b, a] : [a, b], [px, py] = XY(p), [cx, cy] = XY(c); lines += `<line x1="${cx}" y1="${cy}" x2="${px}" y2="${py}" stroke="#4fe39a" stroke-width="2" marker-end="url(#arT)"/>`; }
+    else if (r === 'alliance') lines += `<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="#3ad1ff" stroke-width="2.4"/>`;
+    else if (r === 'guerre') lines += `<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="#ff5a5f" stroke-width="1.8" stroke-dasharray="6 5"/>`;
+  }
+  const nodes = fs.map(f => { const [x, y] = XY(f), r = 6 + 14 * Math.sqrt(pw[f.id] / pmax), lab = (f.pseudo || f.name);
+    return `<g><circle cx="${x}" cy="${y}" r="${r.toFixed(1)}" fill="${f.color}" fill-opacity=".28" stroke="${f.color}" stroke-width="${f.id === 'me' ? 3 : 1.5}"/><text x="${x}" y="${(y + r + 12).toFixed(0)}" text-anchor="middle" fill="#e9eef7" font-size="11" font-weight="${f.id === 'me' ? 700 : 500}">${esc(lab.length > 16 ? lab.slice(0, 15) + '…' : lab)}</text></g>`; }).join('');
+  const svg = `<svg class="empmap" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Carte des empires et de leurs liens"><defs><marker id="arT" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#4fe39a"/></marker></defs>${lines}${nodes}</svg>
+    <div class="emplg"><span><i style="background:#3ad1ff"></i>Alliance</span><span><i style="background:#ff5a5f"></i>Guerre</span><span><i style="background:#4fe39a"></i>Tutelle (flèche vers le protecteur)</span><span class="mut">Taille : puissance</span></div>`;
+  const rows = fs.map(f => ({f, sc: score(f.id)})).sort((a, b) => b.sc - a.sc).map(({f, sc}, i) => {
+    const r = f.id === 'me' ? 'Vous' : f.vassalOf === 'me' ? 'Votre protectorat' : F('me').vassalOf === f.id ? 'Votre protecteur' : {guerre: 'Guerre', alliance: 'Alliance', paix: 'Paix'}[rel('me', f.id)] || '';
+    return `<tr><td>${i + 1}</td><td><span class="fn" style="--c:${f.color}">${esc(f.name)}</span>${f.pseudo ? `<br><small class="mut">${esc(f.pseudo)}</small>` : ''}</td><td>${esc(r)}${f.vassalOf && f.vassalOf !== 'me' && F('me').vassalOf !== f.id ? `<br><small class="mut">tutelle de ${esc(F(f.vassalOf).name)}</small>` : ''}</td><td>${owned(f.id).length}</td><td>${stationsOf(f.id).length}</td><td style="min-width:90px">${bar(pw[f.id] / pmax, f.color)}</td><td>${fmt(sc)}</td></tr>`; }).join('');
+  return svg + `<table class="emptab"><thead><tr><th>#</th><th>Empire</th><th>Lien</th><th>Planètes</th><th>Stations</th><th>Puissance</th><th>Score</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 function sideZone(zid) {
   const z = Z(zid), zt = ZT[z.tier - 1], me = F('me'), g = G(), T = GX.target;
@@ -496,23 +525,23 @@ function allyProjHTML(f) {
 }
 function drDiplo() {
   const me = F('me'), pm = Math.max(1, powerOf('me')); let h = '';
-  if (me.vassalOf) { const w = rebelWait(me); h += `<div class="hint warn">Vous versez ${Math.round(me.trib * 100)} % de votre production à ${esc(F(me.vassalOf).name)}, qui vous protège. ${w > 0 ? `Rébellion possible dans ${rt(w)}.` : `Vous pouvez vous rebeller : vos flottes frapperont ×${VASSAL.boostK} pendant ${Math.round(VASSAL.boost / 60)} minutes.`}</div>`; }
-  if (me.rebelUntil > G().t) h += `<div class="hint">Sursaut de rébellion : puissance ×${VASSAL.boostK} encore ${rt(me.rebelUntil - G().t)}. Reprenez vos systèmes !</div>`;
+  if (me.vassalOf) { const w = rebelWait(me); h += `<div class="hint warn">Vous versez ${Math.round(me.trib * 100)} % de votre production à ${esc(F(me.vassalOf).name)}, qui vous protège. ${w > 0 ? `Rébellion possible dans ${rt(w)}.` : `Vous pouvez vous soulever : la ${VASSAL.rage} double l’attaque et la défense de vos flottes pendant ${Math.round(VASSAL.boost / 60)} minutes.`}</div>`; }
+  if (me.rebelUntil > G().t) h += `<div class="hint">${VASSAL.rage} : attaque et défense ×${VASSAL.boostK} encore ${rt(me.rebelUntil - G().t)}. Reprenez vos systèmes !</div>`;
   for (const f of majors()) {
     if (f.id === 'me') continue;
     if (!f.joined) { h += `<div class="fac"><div class="fh"><span class="fn" style="--c:${f.color}">${esc(f.name)}</span><span class="chip" style="--c:#8d97b8">En exil</span></div></div>`; continue; }
     const r = rel('me', f.id), p = powerOf(f.id), att = Math.round(f.att.me || 0), n = owned(f.id).length;
-    const [st_, sc] = f.vassalOf === 'me' ? ['Votre vassal', '#4fe39a'] : me.vassalOf === f.id ? ['Votre suzerain', '#ffb02e'] : r === 'guerre' ? ['Guerre', '#ff5a5f'] : r === 'alliance' ? ['Alliance', '#3ad1ff'] : ['Paix', '#b9c6d6'];
+    const [st_, sc] = f.vassalOf === 'me' ? ['Votre protectorat', '#4fe39a'] : me.vassalOf === f.id ? ['Votre protecteur', '#ffb02e'] : r === 'guerre' ? ['Guerre', '#ff5a5f'] : r === 'alliance' ? ['Alliance', '#3ad1ff'] : ['Paix', '#b9c6d6'];
     const b = (v, l, cls = '') => `<button class="btn sm ${cls}" data-act="dip" data-v="${v}" data-f="${f.id}">${l}</button>`;
     let a = '';
-    if (f.vassalOf === 'me') a = `<span class="mut sm">Tribut ${Math.round((f.trib || 0) * 100)} %</span><button class="btn sm" data-act="vtax" data-v="-.05" data-f="${f.id}" ${f.trib <= VASSAL.taxMin ? 'disabled' : ''}>Alléger</button><button class="btn sm" data-act="vtax" data-v=".05" data-f="${f.id}" ${f.trib >= VASSAL.taxMax ? 'disabled' : ''}>Durcir</button>` + b('free', 'Libérer') + b('gift', 'Cadeau (500 M, 500 E)');
-    else if (me.vassalOf === f.id) a = rebelWait(me) > 0 ? `<span class="mut sm">Rébellion possible dans ${rt(rebelWait(me))}</span>` : b('rebel', 'Se rebeller', 'red');
-    else if (r === 'guerre') a = b('peace', 'Proposer la paix') + b('demand', 'Exiger la vassalité', 'pri');
+    if (f.vassalOf === 'me') a = `<span class="mut sm">Tribut</span>${taxBtns('vtax', f.id, f.trib || 0)}` + b('free', 'Libérer') + b('gift', 'Cadeau (500 M, 500 E)');
+    else if (me.vassalOf === f.id) a = rebelWait(me) > 0 ? `<span class="mut sm">Rébellion possible dans ${rt(rebelWait(me))}</span>` : b('rebel', 'Se soulever', 'red');
+    else if (r === 'guerre') a = b('peace', 'Proposer la paix') + b('demand', 'Imposer la tutelle', 'pri');
     else if (r === 'alliance') a = b('gift', 'Cadeau (500 M, 500 E)') + b('unally', 'Rompre', 'red');
     else a = b('war', 'Déclarer la guerre', 'red') + b('ally', 'Alliance') + b('gift', 'Cadeau (500 M, 500 E)');
     const wars = majors().filter(o => o.id !== f.id && o.id !== 'me' && atWar(f.id, o.id)).map(o => esc(o.name)).join(', ');
     h += `<div class="fac"><div class="fh"><span class="fn" style="--c:${f.color}">${esc(f.name)}</span><span class="chip" style="--c:${sc}">${st_}</span></div>
-      <div class="fm">${f.pseudo ? `<span class="chip" style="--c:#ffffff">${esc(f.pseudo)}</span>` : ''}<span>${DOCS[f.doc].n}</span><span>${n} planète${n > 1 ? 's' : ''}</span><span>Puissance ${fmt(p)} (${p > pm ? '×' + (p / pm).toFixed(1) : Math.round(p / pm * 100) + ' %'})</span>${f.vassalOf && f.vassalOf !== 'me' ? `<span>Vassal de ${esc(F(f.vassalOf).name)}</span>` : ''}${wars ? `<span>En guerre : ${wars}</span>` : ''}</div>
+      <div class="fm">${f.pseudo ? `<span class="chip" style="--c:#ffffff">${esc(f.pseudo)}</span>` : ''}<span>${DOCS[f.doc].n}</span><span>${n} planète${n > 1 ? 's' : ''}</span><span>Puissance ${fmt(p)} (${p > pm ? '×' + (p / pm).toFixed(1) : Math.round(p / pm * 100) + ' %'})</span>${f.vassalOf && f.vassalOf !== 'me' ? `<span>Sous la tutelle de ${esc(F(f.vassalOf).name)}</span>` : ''}${wars ? `<span>En guerre : ${wars}</span>` : ''}</div>
       <div class="att">Relation <div class="bar"><i style="left:${att < 0 ? 50 + att / 2 : 50}%;width:${Math.abs(att) / 2}%;background:${att < 0 ? '#ff5a5f' : '#4fe39a'}"></i></div><b>${att}</b></div>
       <div class="acts">${a}<button class="btn sm" data-act="dm" data-v="${f.id}">Message</button>${f.capital != null ? `<button class="btn sm" data-act="locate" data-v="${f.capital}">Localiser</button>` : ''}</div>${r === 'alliance' ? allyProjHTML(f) : ''}</div>`;
   }
@@ -733,6 +762,7 @@ function aim(tk, tid) {
 // ================= ACTIONS =================
 function act(b) {
   const a = b.dataset.act, v = b.dataset.v, me = F('me');
+  if (b.closest('#modal') && UI.modalOpen) { $('#modal').hidden = true; UI.modalOpen = false; setTimeout(showModal, 0); } // un bouton dans une fenêtre la referme avant d'agir
   const P0 = PV.pid != null ? P(PV.pid) : null;
   const err = r => { if (typeof r === 'string') toast(r); };
   switch (a) {
@@ -772,8 +802,7 @@ function act(b) {
       const e = supCheck(me_, sid, true) || (!canPay(me_, STATION.cost) ? 'Ressources insuffisantes pour la station.' : null); if (e) { toast(e); return; }
       modal({title: `Station de supervision : ${SY(sid).name}`, html: `<p>Départ de ${esc(P(from).name)} · trajet <b>${rt(stationETA(me_, from, sid))}</b> (une station spatiale avance lentement).</p><p>Coût : ${costHTML(me_, STATION.cost)}</p><p>Escorte : ${SK.filter(k => sh[k]).map(k => sh[k] + ' ' + SHIP[k].n.toLowerCase()).join(', ') || 'aucune'}. Sur place, elle reste en garnison.</p>`,
         choices: [{l: 'Envoyer la station', p: 1, fn: () => { const r = doAction('launch', {from, tk: 's', tid: sid, ships: sh, mis: 'sup'}); if (typeof r === 'string') toast(r); else { toast('Station en route.'); UI.comp = zero(); } renderAll(true); }}, {l: 'Annuler'}]}); return; }
-    case 'sttax': { const s = SY(+v); const r = doAction('strule', {sid: +v, tax: (s.sta ? s.sta.tax : 0) + +b.dataset.d}); if (r) toast(r); break; }
-    case 'stally': { const s = SY(+v); const r = doAction('strule', {sid: +v, ally: !(s.sta && s.sta.ally)}); if (r) toast(r); break; }
+    case 'sttax': { const r = doAction('strule', {sid: +v, tax: +b.dataset.t}); if (r) toast(r); break; }
     case 'stback': { const r = doAction('stback', {sid: +v}); toast(r || 'La garnison rentre.'); break; }
     case 'statk': { const s = SY(+v), me_ = F('me'); let best = null;
       for (const p of owned('me')) { const ships = {}; for (const k of MIL) if (p.ships[k]) ships[k] = p.ships[k]; if (!shipCount(ships) || !inRange(me_, p.id, 's', s.id)) continue; const pw = milPow(ships) * atkM(me_) * hpM(me_); if (!best || pw > best.pw) best = {p, ships, pw}; }
@@ -781,7 +810,8 @@ function act(b) {
       GX.target = {from: best.p.id, mis: 'atk', ships: best.ships}; aim('s', s.id); return; }
     case 'fgo': { const fl = G().fleets.find(x => x.id === +v); if (!fl) break; GX.target = {fl: fl.id, mis: b.dataset.m, ships: {...fl.ships}}; GX.sel = null; break; }
     case 'fret': { const r = doAction('fgo', {fl: +v, mis: 'ret'}); toast(r || 'La flotte rentre.'); break; }
-    case 'vtax': { const X = F(b.dataset.f); const r = doAction('vtax', {f: b.dataset.f, tax: (X.trib || 0) + +v}); if (r) toast(r); break; }
+    case 'vtax': { const r = doAction('vtax', {f: v, tax: +b.dataset.t}); if (r) toast(r); break; }
+    case 'empires': modal({title: 'Empires de la galaxie', html: empiresHTML(), choices: [{l: 'Fermer'}], wide: 1}); return;
     case 'fwarn': { const fl = G().fleets.find(f => f.id === +v); if (!fl) break; const z = zoneAt('me', fleetPos(fl), true); const r = doAction('chat', {to: fl.owner, m: `Votre flotte (${missionName(fl.mis)}) est entrée dans ma zone de supervision${z ? ' près de ' + z.name : ''}. Faites demi-tour.`}); toast(r || 'Avertissement envoyé.'); break; }
     case 'fint': { const fl = G().fleets.find(f => f.id === +v), src = fl && interceptFrom(fl); if (!src) { toast('Aucune flotte disponible pour intercepter.'); break; }
       modal({title: 'Intercepter', html: `<p>${src.n} vaisseaux de combat partent de ${esc(src.p.name)} (puissance ${Math.round(src.pw)}) et attendent la flotte de ${esc(F(fl.owner).name)} (puissance ${Math.round(milPow(fl.ships) * atkM(F(fl.owner)) * hpM(F(fl.owner)))}) à son point d’arrivée.</p><p>En position dans <b>${rt(src.T)}</b> · la cible arrive dans <b>${rt(Math.max(0, fl.T - fl.t))}</b>.</p>`,
@@ -880,8 +910,7 @@ bus.on('pick', o => {
     else GX.sel = o;
     renderAll(); return;
   }
-  if (again) { goPlanet(o.id); return; }
-  GX.sel = o; renderAll();
+  GX.sel = o; renderAll(); // recliquer garde la sélection ; le double clic (ou double tap) entre dans la planète
 });
 bus.on('dpick', o => {
   if (o.k === 'p') { if (GX.target) { bus.emit('pick', o); return; } GX.sel = o; goPlanet(o.id); return; } // double clic sur une planète : on entre dedans
@@ -926,7 +955,7 @@ function showModal() {
   if (UI.modalOpen || !modalQ.length) return;
   const m = modalQ.shift(); UI.modalOpen = true;
   const el = $('#modal'); el.hidden = false;
-  el.innerHTML = `<div class="mbox hud" role="dialog" aria-modal="true"><h2>${esc(m.title)}</h2>${m.html || `<p>${esc(m.text)}</p>`}<div class="acts">${m.choices.map((c, i) => `<button class="btn ${c.p ? 'pri' : ''}" data-i="${i}">${esc(c.l)}</button>`).join('')}</div></div>`;
+  el.innerHTML = `<div class="mbox hud ${m.wide ? 'wide' : ''}" role="dialog" aria-modal="true"><h2>${esc(m.title)}</h2>${m.html || `<p>${esc(m.text)}</p>`}<div class="acts">${m.choices.map((c, i) => `<button class="btn ${c.p ? 'pri' : ''}" data-i="${i}">${esc(c.l)}</button>`).join('')}</div></div>`;
   el.querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', () => { el.hidden = true; UI.modalOpen = false; const c = m.choices[+b.dataset.i]; if (c.fn) c.fn(); renderAll(true); showModal(); }));
   const f = el.querySelector('.btn.pri') || el.querySelector('.btn'); f && f.focus();
 }
@@ -938,7 +967,7 @@ function showHelp() {
   <li><b>Expansion</b> : Vaisseau colonial + portée suffisante. La Biologie ouvre les mondes hostiles, l’Administration augmente le nombre de colonies.</li>
   <li><b>Projets</b> : grands chantiers uniques par planète (terraformation, ascenseur orbital…).</li>
   <li><b>Zones PvE</b> : cinq niveaux de danger, du bord vers le cœur de la galaxie. Ressources, technologies et artefacts permanents. Elles se reconstituent avec le temps.</li>
-  <li><b>Diplomatie</b> : guerre, paix, alliances, vassalité. Vous êtes protégé pendant vos débuts.</li>
+  <li><b>Diplomatie</b> : guerre, paix, alliances, tutelle. Vous êtes protégé pendant vos débuts.</li>
   <li><b>Carte</b> : molette = zoom (les planètes apparaissent de près), glisser = tourner, clic droit glissé = déplacer, double-clic = centrer. Échap = retour.</li></ul>`, choices: [{l: 'Compris', p: 1}]});
 }
 
@@ -1056,6 +1085,7 @@ function tipHTML(key) {
   }
   if (k === 'pop') return `<b>Population</b><p>Vos habitants travaillent dans les bâtiments. Sans Camp de récolteurs ni mines, ils ne rapportent presque rien : il faut miner à la main.</p><p class="mut">Elle grandit vers un maximum fixé par la taille et l’habitabilité de la planète, les Habitations, la Biologie et les Arcologies. Un écosystème abîmé freine la croissance, puis tue.</p>`;
   if (k === 'cap') return `<b>Colonies gérables : ${owned('me').length} / ${colonyCap(me)}</b><p>Au-delà, impossible de fonder une nouvelle colonie.</p><p class="mut">3 de base, +1 par niveau d’Administration (recherche), +1 par niveau de Centre administratif sur la capitale, + Sceau impérial.</p>`;
+  if (k === 'rage') return `<b>${VASSAL.rage}</b><p>Vous venez de vous soulever : l’attaque et la défense de vos flottes sont doublées pendant encore ${rt(me.rebelUntil - g.t)}. Reprenez vos systèmes avant qu’elle retombe.</p>`;
   if (k === 'prot') return `<b>Protection des nouveaux arrivants</b><p>Les autres empires ne peuvent pas vous attaquer pendant encore ${rt(36 * H - (g.t - me.joinT))}.</p><p class="mut">Elle s’arrête plus tôt si vous atteignez 6 planètes ou si vous déclarez une guerre.</p>`;
   if (k === 'short') return `<b>Pénurie d’énergie</b><p>Votre stock d’énergie est vide et la production ne couvre pas l’entretien des flottes : les chantiers spatiaux sont à l’arrêt et les ouvriers se mettent en grève.</p><p class="mut">Améliorez vos centrales ou réduisez votre flotte.</p>`;
   if (k === 'rq') return me.rq ? `<b>Recherche : ${TECH[me.rq.k].n} ${me.rq.lvl}</b><p>${TECH[me.rq.k].d}</p><p class="mut">Fin dans ${rt(me.rq.t)}. Une seule recherche à la fois.</p>` : '';
