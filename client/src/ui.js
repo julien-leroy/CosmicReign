@@ -8,7 +8,7 @@ import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates,
 import {startBuild, cancelBuild, startProj, startResearch, queueShips, launch, travelTime, inRange, maxShield, zonePower, defPower, zoneMult,
   rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, fleetSpeed, capCost, CAP_CD, dispatch, OFFER, score, fleetCargo, fleetStam, fleetStamMax, turretStats, GOALS, openRaids, canJoinRaid, raidWindow, atkWait,
   fleetVisible, zoneAt, supOf, supCheck, stationCap, stationsOf, interceptWhy, stationTargets, stationETA, stationReach, staAtkWhy, rebelWait} from './sim.js';
-import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt, saveCam, restoreCam, diveTo, vignette, riseFrom, planetOnMap} from './galaxy.js';
+import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt, saveCam, restoreCam, diveTo, vignette, riseFrom, planetOnMap, iconImg} from './galaxy.js';
 import {PV, openPlanet, closePlanet, planetView, focusBuilding, planetIntro, planetCenter} from './planet.js';
 import {tunnel} from './tunnel.js';
 
@@ -47,6 +47,7 @@ const ICON = {
   help: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="8"/><path d="M8 8a2 2 0 1 1 2.8 1.8c-.5.3-.8.7-.8 1.2V12M10 14.5v.1"/></svg>',
   map: '<svg viewBox="0 0 20 20" width="16" height="16"><circle cx="10" cy="10" r="2.2" fill="currentColor"/><ellipse cx="10" cy="10" rx="8" ry="3.2" fill="none" stroke="currentColor" stroke-width="1.4" transform="rotate(-25 10 10)"/></svg>',
   web: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="4" cy="5" r="2"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="15" r="2.4"/><path d="M6 5.3l8 .5M5 6.8l3.8 6.4M14.9 7.8l-3.6 5.4"/></svg>',
+  more: '<svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor"><circle cx="4" cy="10" r="1.8"/><circle cx="10" cy="10" r="1.8"/><circle cx="16" cy="10" r="1.8"/></svg>',
   back: '<svg viewBox="0 0 20 20" width="16" height="16"><path d="M12 4 6 10l6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg>'
 };
 
@@ -61,15 +62,17 @@ function renderTop() {
   let s = `<span class="stat" data-tip="cap">Planètes <b>${n}/${colonyCap(me)}</b></span>`;
   if (protectedMe()) s += `<span class="chip" style="--c:#7fe7f2" data-tip="prot">Protégé</span>`;
   if (me.vassalOf) s += `<span class="chip" style="--c:${F(me.vassalOf).color}">Sous la tutelle de ${esc(F(me.vassalOf).name)}</span>`;
-  if (me.rebelUntil > g.t) s += `<span class="chip rage" style="--c:#ff4d6d" data-tip="rage">${VASSAL.rage} · ${rt(me.rebelUntil - g.t)}</span>`;
+  if (me.rebelUntil > g.t) s += `<span class="chip rage" style="--c:#ff4d6d" data-tip="rage">${iconImg('stat-rage')}${VASSAL.rage} · ${rt(me.rebelUntil - g.t)}</span>`;
   if (me.short) s += `<span class="chip" style="--c:#ff5a5f" data-tip="short">Pénurie d’énergie</span>`;
   if (me.rq) s += `<span class="stat" data-tip="rq">${TECH[me.rq.k].n} ${me.rq.lvl} · <b>${rt(me.rq.t)}</b></span>`;
   s += `<span class="chip" style="--c:#b9c6d6" data-tip="speed">Univers ×${g.speed}</span>`;
   setHTML($('#status'), s);
   const threats = g.fleets.filter(f => f.owner !== 'me' && f.mis === 'atk' && f.tk === 'p' && P(f.tid).owner === 'me' && fleetVisible('me', f)).length;
-  const btn = (k, l, ic) => `<button class="btn sm ${UI.drawer === k ? 'on' : ''}" data-act="drawer" data-v="${k}" title="${l}">${ic}<span class="nl">${l}</span></button>`;
+  const btn = (k, l, ic, cl = '') => `<button class="btn sm ${cl} ${UI.drawer === k ? 'on' : ''}" data-act="drawer" data-v="${k}" title="${l}">${ic}<span class="nl">${l}</span></button>`;
+  const goalsN = openRaids().filter(R => !R.members.includes('me') && canJoinRaid('me', R)).length;
   setHTML($('#nav'), (UI.view === 'planet' ? `<button class="btn sm" data-act="map" title="Carte galactique">${ICON.map}<span class="nl">Carte</span></button>` : `<button class="btn sm" data-act="home" title="Capitale" ${me.capital == null ? 'disabled' : ''}>${ICON.home}<span class="nl">Capitale</span></button>`)
-    + btn('tech', 'Recherche', ICON.tech) + btn('empire', 'Empire', ICON.empire) + btn('diplo', 'Diplomatie', ICON.diplo) + `<button class="btn sm" data-act="empires" title="Empires de la galaxie">${ICON.web}<span class="nl">Empires</span></button>` + btn('fleets', 'Flottes', ICON.fleets + (threats ? `<em class="badge">${threats}</em>` : '')) + `<button class="btn sm ${UI.msgOpen ? 'on' : ''}" data-act="msgs" title="Messages et événements">${ICON.msg}${(n => n ? `<em class="badge">${n}</em>` : '')(msgBadge())}<span class="nl">Messages</span></button>` + btn('goals', 'Objectifs', ICON.trophy + ((n => n ? `<em class="badge gold">${n}</em>` : '')(openRaids().filter(R => !R.members.includes('me') && canJoinRaid('me', R)).length))) + `<button class="btn sm" data-act="help" aria-label="Aide">${ICON.help}<span class="nl">Aide</span></button>` + btn('settings', 'Réglages', ICON.gear));
+    + btn('tech', 'Recherche', ICON.tech) + btn('empire', 'Empire', ICON.empire, 'sec') + btn('diplo', 'Diplomatie', ICON.diplo) + `<button class="btn sm sec" data-act="empires" title="Empires de la galaxie">${ICON.web}<span class="nl">Empires</span></button>` + btn('fleets', 'Flottes', ICON.fleets + (threats ? `<em class="badge">${threats}</em>` : '')) + `<button class="btn sm ${UI.msgOpen ? 'on' : ''}" data-act="msgs" title="Messages et événements">${ICON.msg}${(n => n ? `<em class="badge">${n}</em>` : '')(msgBadge())}<span class="nl">Messages</span></button>` + btn('goals', 'Objectifs', ICON.trophy + (goalsN ? `<em class="badge gold">${goalsN}</em>` : ''), 'sec') + `<button class="btn sm" data-act="help" aria-label="Aide">${ICON.help}<span class="nl">Aide</span></button>` + btn('settings', 'Réglages', ICON.gear, 'sec')
+    + btn('more', 'Plus', ICON.more + (goalsN ? `<em class="badge gold">${goalsN}</em>` : ''), 'mob'));
 }
 
 // ================= PANNEAU LATÉRAL (carte) =================
@@ -217,7 +220,7 @@ function empiresHTML() {
   const nodes = fs.map(f => { const [x, y] = XY(f), r = 6 + 14 * Math.sqrt(pw[f.id] / pmax), lab = (f.pseudo || f.name);
     return `<g><circle cx="${x}" cy="${y}" r="${r.toFixed(1)}" fill="${f.color}" fill-opacity=".28" stroke="${f.color}" stroke-width="${f.id === 'me' ? 3 : 1.5}"/><text x="${x}" y="${(y + r + 12).toFixed(0)}" text-anchor="middle" fill="#e9eef7" font-size="11" font-weight="${f.id === 'me' ? 700 : 500}">${esc(lab.length > 16 ? lab.slice(0, 15) + '…' : lab)}</text></g>`; }).join('');
   const svg = `<svg class="empmap" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Carte des empires et de leurs liens"><defs><marker id="arT" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#4fe39a"/></marker></defs>${lines}${nodes}</svg>
-    <div class="emplg"><span><i style="background:#3ad1ff"></i>Alliance</span><span><i style="background:#ff5a5f"></i>Guerre</span><span><i style="background:#4fe39a"></i>Tutelle (flèche vers le protecteur)</span><span class="mut">Taille : puissance</span></div>`;
+    <div class="emplg"><span><i style="background:#3ad1ff"></i>${iconImg('stat-alliance')}Alliance</span><span><i style="background:#ff5a5f"></i>${iconImg('stat-guerre')}Guerre</span><span><i style="background:#4fe39a"></i>Tutelle (flèche vers le protecteur)</span><span class="mut">Taille : puissance</span></div>`;
   const rows = fs.map(f => ({f, sc: score(f.id)})).sort((a, b) => b.sc - a.sc).map(({f, sc}, i) => {
     const r = f.id === 'me' ? 'Vous' : f.vassalOf === 'me' ? 'Votre protectorat' : F('me').vassalOf === f.id ? 'Votre protecteur' : {guerre: 'Guerre', alliance: 'Alliance', paix: 'Paix'}[rel('me', f.id)] || '';
     return `<tr><td>${i + 1}</td><td><span class="fn" style="--c:${f.color}">${esc(f.name)}</span>${f.pseudo ? `<br><small class="mut">${esc(f.pseudo)}</small>` : ''}</td><td>${esc(r)}${f.vassalOf && f.vassalOf !== 'me' && F('me').vassalOf !== f.id ? `<br><small class="mut">tutelle de ${esc(F(f.vassalOf).name)}</small>` : ''}</td><td>${owned(f.id).length}</td><td>${stationsOf(f.id).length}</td><td style="min-width:90px">${bar(pw[f.id] / pmax, f.color)}</td><td>${fmt(sc)}</td></tr>`; }).join('');
@@ -410,8 +413,8 @@ function stationPick(from) {
 function renderDrawer() {
   const el = $('#drawer'); if (!UI.drawer) { el.hidden = true; last.drawer = null; return; }
   el.hidden = false;
-  const h = {tech: drTech, empire: drEmpire, diplo: drDiplo, fleets: drFleets, settings: drSettings, goals: drGoals}[UI.drawer]();
-  setHTML(el, `<div class="ph"><h2>${{tech: 'Recherche', empire: 'Empire', diplo: 'Diplomatie', fleets: 'Flottes', settings: 'Réglages', goals: 'Objectifs et raids'}[UI.drawer]}</h2><button class="x" data-act="drawer" data-v="${UI.drawer}" aria-label="Fermer">×</button></div>` + h);
+  const h = {tech: drTech, empire: drEmpire, diplo: drDiplo, fleets: drFleets, settings: drSettings, goals: drGoals, more: drMore}[UI.drawer]();
+  setHTML(el, `<div class="ph"><h2>${{tech: 'Recherche', empire: 'Empire', diplo: 'Diplomatie', fleets: 'Flottes', settings: 'Réglages', goals: 'Objectifs et raids', more: 'Plus'}[UI.drawer]}</h2><button class="x" data-act="drawer" data-v="${UI.drawer}" aria-label="Fermer">×</button></div>` + h);
 }
 // ---- objectifs et raids communs ----
 function raidCard(R) {
@@ -431,6 +434,12 @@ function raidCard(R) {
     }
   }
   return h + `<div class="acts"><button class="btn sm" data-act="zview" data-v="${R.zid}">Voir la zone</button></div></div>`;
+}
+// téléphone : ce qui ne tient pas dans la barre du bas
+function drMore() {
+  const goalsN = openRaids().filter(R => !R.members.includes('me') && canJoinRaid('me', R)).length;
+  const it = (act, v, ic, l, d, badge = '') => `<button class="morei" data-act="${act}" ${v ? `data-v="${v}"` : ''}>${ic}<span><b>${l}${badge}</b><small>${d}</small></span></button>`;
+  return `<div class="morel">${it('drawer', 'empire', ICON.empire, 'Empire', 'Planètes, économie, stations')}${it('empires', '', ICON.web, 'Empires de la galaxie', 'Classement et liens entre empires')}${it('drawer', 'goals', ICON.trophy, 'Objectifs et raids', 'Grands objectifs, raids communs', goalsN ? ` <em class="badge gold">${goalsN}</em>` : '')}${it('help', '', ICON.help, 'Aide', 'Le tutoriel et le guide')}${it('drawer', 'settings', ICON.gear, 'Réglages', 'Qualité graphique, affichage')}</div>`;
 }
 function drGoals() {
   const me = F('me'), g = G(), done = me.goals || {}; let h = '';

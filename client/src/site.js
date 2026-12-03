@@ -19,6 +19,7 @@ function sizeChanged() { if (!AI.edited) aiDefaults(); else AI.list = AI.list.sl
 function renderAis() {
   const max = AI_MAX[curSize()], box = $('#ais');
   $('#ai-count').textContent = `${AI.list.length} sur ${max} au maximum`;
+  { const t = $('#ai-toggle'); if (t && !t._b) { t._b = 1; t.addEventListener('click', () => { const o = t.getAttribute('aria-expanded') !== 'true'; t.setAttribute('aria-expanded', o); $('#ai-box').classList.toggle('open', o); t.textContent = o ? 'Masquer les empires IA' : 'Personnaliser les empires IA'; }); } }
   $('#ai-add').disabled = AI.list.length >= max;
   if (!AI.list.length) { box.innerHTML = '<div class="ai-empty">Aucun empire IA : la galaxie appartiendra aux seuls joueurs et aux pirates.</div>'; return; }
   box.innerHTML = AI.list.map((a, i) => `<div class="ai-row" data-i="${i}">

@@ -611,11 +611,12 @@ function labels() {
   for (const z of G.zones) if (camD < 1000) req.push({x: z.x, y: z.y, z: z.z, t: `${z.name} · ${ZT[z.tier - 1].group ? 'menace commune' : '★'.repeat(z.tier)}${(G.raids || []).some(R => !R.done && R.zid === z.id) ? ' · raid ouvert' : ''}`, c: ZT[z.tier - 1].col, pr: z.cd > G.t ? 1.5 : 2.6, cls: 'zone' + (z.cd > G.t ? ' cool' : '')});
   if (R.detailK > .6) for (const [, d] of R.detail) for (const q of d.planets) { const w = q.m.getWorldPosition(new THREE.Vector3()); req.push({x: w.x, y: w.y, z: w.z, t: q.p.name, c: q.p.owner ? F(q.p.owner).color : null, pr: q.p.owner === 'me' ? 7 : 5, cls: 'pl'}); }
   req.sort((a, b) => b.pr - a.pr);
-  const occ = new Set(); let i = 0;
+  // sur téléphone : moins d'étiquettes et plus d'espace entre elles, pour ne pas noyer l'écran
+  const occ = new Set(), phone = innerWidth < 600, cap = phone ? 14 : pool.length, cw = phone ? 120 : 90, ch = phone ? 24 : 18; let i = 0;
   for (const r of req) {
-    if (i >= pool.length) break;
+    if (i >= Math.min(cap, pool.length)) break;
     const s = scr(r.x, r.y, r.z); if (!s || s.x < -50 || s.x > innerWidth + 50 || s.y < 0 || s.y > innerHeight) continue;
-    const key = Math.round(s.x / 90) + ':' + Math.round(s.y / 18); if (occ.has(key)) continue; occ.add(key);
+    const key = Math.round(s.x / cw) + ':' + Math.round(s.y / ch); if (occ.has(key)) continue; occ.add(key);
     const d = pool[i++]; d.style.display = 'flex'; d.style.transform = `translate(${(s.x + 9).toFixed(0)}px,${(s.y - 8).toFixed(0)}px)`;
     { const far = Math.hypot(r.x - tg.x, r.z - tg.z), o = r.pr >= 6 ? 1 : 1 - (R.zk || 0) * clamp((far - camD * 1.2) / (camD * 2), 0, .9); d.style.opacity = o.toFixed(2); }
     if (d._t !== r.t) { d.lastChild.textContent = r.t; d._t = r.t; }
@@ -637,6 +638,7 @@ const GLYPH = {
 };
 GLYPH.raid = GLYPH.pve; GLYPH.gar = GLYPH.pos;
 let ICONS = null; fetch('icons/manifest.json').then(r => r.ok ? r.json() : []).then(l => { ICONS = new Set(l); }).catch(() => { ICONS = new Set(); });
+export const iconImg = (k, cls = 'ico') => ICONS && ICONS.has(k + '.png') ? `<img class="${cls}" src="icons/${k}.png" alt="">` : '';
 const iconHTML = (k, g) => ICONS && ICONS.has(k + '.png') ? `<img src="icons/${k}.png" alt="">` : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${GLYPH[g] || GLYPH.move}</svg>`;
 const mpool = [];
 function marks() {

@@ -277,4 +277,24 @@ footer nav{display:flex;gap:18px;flex-wrap:wrap}
   .rank th,.rank td{padding:10px}
   .nav .wrap{gap:12px}
 }
+/* sur téléphone : les étapes passent sur une colonne, le numéro au-dessus ; la liste des IA se replie */
+.sizes-note{color:var(--mute);font-size:14.5px;margin-top:12px}
+.ai-toggle{display:none}
+.f-h{font:400 13px var(--body);color:var(--mute);margin-left:6px}
+@media (max-width:980px){ .step>*{grid-column:2} }
+@media (max-width:640px){
+  .step,.step.no-img{grid-template-columns:minmax(0,1fr);gap:12px;padding:26px 0}
+  .step>*{grid-column:1}
+  .step::before{font-size:30px}
+  .hero{min-height:auto}
+  .hero .wrap{padding-top:96px}
+  .hero::before{background:linear-gradient(0deg,var(--void) 0%,rgba(7,11,28,.9) 55%,rgba(7,11,28,.55) 100%)}
+  .hero .lead{font-size:17px}
+  .hero .btn{width:100%;justify-content:center;text-align:center}
+  .sizes{font-size:14.5px}.sizes th,.sizes td{padding:10px 8px}
+  .ai-toggle{display:inline-flex;margin:4px 0 10px}
+  .ai-box{display:none}.ai-box.open{display:block}
+  .f-h{display:block;margin:2px 0 0}
+  input,select,textarea{font-size:16px}
+}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}

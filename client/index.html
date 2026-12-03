@@ -137,13 +137,14 @@
   <p class="sub">À la création d’un univers, on choisit la taille de la galaxie et sa vitesse : ×1, ×3 ou ×10. À ×10, production, chantiers et trajets vont dix fois plus vite.</p>
  </div>
  <table class="sizes">
-  <thead><tr><th>Galaxie</th><th>Systèmes</th><th>Accueille</th><th>Pour</th></tr></thead>
+  <thead><tr><th>Galaxie</th><th>Systèmes</th><th>Pour</th></tr></thead>
   <tbody>
-   <tr><td>Grande</td><td>260<small>8 rivaux dès le départ</small></td><td>tant qu’un monde viable reste vierge</td><td>un monde persistant, sur plusieurs mois</td></tr>
-   <tr><td>Moyenne</td><td>50<small>4 rivaux dès le départ</small></td><td>tant qu’un monde viable reste vierge</td><td>quelques semaines entre amis</td></tr>
-   <tr><td>Petite</td><td>20<small>2 rivaux dès le départ</small></td><td>tant qu’un monde viable reste vierge</td><td>une partie express en une soirée</td></tr>
+   <tr><td>Grande</td><td>260<small>8 rivaux dès le départ</small></td><td>un monde persistant, sur plusieurs mois</td></tr>
+   <tr><td>Moyenne</td><td>50<small>4 rivaux dès le départ</small></td><td>quelques semaines entre amis</td></tr>
+   <tr><td>Petite</td><td>20<small>2 rivaux dès le départ</small></td><td>une partie express en une soirée</td></tr>
   </tbody>
  </table>
+ <p class="sizes-note">Chaque galaxie accueille de nouveaux joueurs tant qu’il y reste un monde viable inoccupé.</p>
 </div></section>
 
 <section id="univers" style="background:var(--deep)"><div class="wrap">
@@ -173,17 +174,20 @@
    <div class="f-ai">
     <div class="ai-head"><span class="f" id="l-ai">Empires IA</span><span class="ai-count" id="ai-count"></span></div>
     <p class="ai-help">Les civilisations dirigées par l’ordinateur, pour peupler la galaxie dès le départ. En jeu, elles portent un pseudo et se présentent comme des joueurs : vous seul savez qu’elles existent. Ajoutez-en, retirez-les, renommez-les et réglez leur difficulté.</p>
+    <button type="button" class="btn sm ai-toggle" id="ai-toggle" aria-expanded="false" aria-controls="ai-box">Personnaliser les empires IA</button>
+    <div id="ai-box" class="ai-box">
     <div id="ais" class="ais" aria-labelledby="l-ai"></div>
     <div class="ai-tools"><button type="button" class="btn sm" id="ai-add">Ajouter un empire IA</button>
      <label class="ai-all">Mettre tous en <select id="ai-all"><option value="">choisir…</option></select></label></div>
+    </div>
    </div>
    <label class="f" id="l-vis">Visibilité</label>
    <div class="opts two" role="radiogroup" aria-labelledby="l-vis">
     <label class="opt"><input type="radio" name="vis" value="pub" checked><span><b>Public</b><small>Listé sur cette page, ouvert à tous.</small></span></label>
     <label class="opt"><input type="radio" name="vis" value="priv"><span><b>Privé</b><small>Seul le lien permet d’entrer.</small></span></label>
    </div>
-   <label class="f" for="cpseudo">Votre pseudo</label>
-   <input type="text" id="cpseudo" maxlength="20" placeholder="Affiché comme créateur et au classement">
+   <label class="f" for="cpseudo">Votre pseudo <small id="cpseudo-h" class="f-h">affiché comme créateur et au classement</small></label>
+   <input type="text" id="cpseudo" maxlength="20" placeholder="Ex. Nova" aria-describedby="cpseudo-h">
    <div class="form-foot"><button class="btn pri" type="submit" id="cgo">Créer l’univers</button><span class="err" id="cerr" role="alert"></span></div>
    <div class="done" id="cdone" hidden>
     <b id="cdname"></b> est créé. Envoyez ce lien à vos amis :

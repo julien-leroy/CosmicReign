@@ -51,6 +51,9 @@ button{font:inherit;color:inherit}
 #status{display:flex;gap:8px;align-items:center;flex-wrap:wrap;flex:1;justify-content:flex-end}
 .stat{color:var(--mute);font-size:12px}.stat b{color:var(--ink);font:600 13px "Chakra Petch",sans-serif}
 #nav{display:flex;gap:5px;flex-wrap:wrap}
+#nav .mob{display:none}
+.morel{display:flex;flex-direction:column;gap:8px}.morei{display:flex;gap:14px;align-items:center;text-align:left;padding:14px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--ink);font:inherit;cursor:pointer}.morei svg{width:22px;height:22px;flex:none}.morei b{display:block;font-weight:600}.morei small{display:block;color:var(--mute);font-size:12.5px;margin-top:2px}.morei .badge{position:static;margin-left:6px}
+img.ico{width:14px;height:14px;vertical-align:-2px;margin-right:4px}
 #nav em{font-style:normal;color:var(--war)}
 .chip.rage{animation:rage 1.2s ease-in-out infinite;font-weight:800}@keyframes rage{50%{box-shadow:0 0 12px #ff4d6d;background:color-mix(in srgb,#ff4d6d 35%,transparent)}}@media (prefers-reduced-motion:reduce){.chip.rage{animation:none}}
 .chip{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;font-weight:600;border:1px solid color-mix(in srgb,var(--c,#888) 60%,transparent);color:var(--c,#ccc);background:color-mix(in srgb,var(--c,#888) 14%,transparent);white-space:nowrap}
@@ -239,6 +242,9 @@ code{background:rgba(255,255,255,.07);padding:1px 5px;border-radius:4px;font-siz
  #msgs{left:0;right:0;width:auto;top:var(--toph);bottom:var(--navh);height:auto;border-radius:0;border-width:0;z-index:8}
  #msgs .mlist{font-size:13.5px}
  #nav [data-act=help]{display:none}
+ #nav .sec{display:none}
+ #nav .mob{display:flex}
+ #pviews{flex-wrap:wrap;justify-content:flex-end;max-width:calc(100vw - 120px)}
 }
 #warp{position:fixed;inset:0;pointer-events:none;z-index:2;display:grid;place-items:center;overflow:hidden;visibility:hidden}#warp i{display:block;width:150vmax;height:150vmax;flex:none;border-radius:50%;box-shadow:0 0 0 150vmax #03040a,inset 0 0 6vmax 3vmax rgba(3,4,10,.9)}
 .eye{display:inline-flex;align-items:center;gap:6px;margin:10px 0 2px;padding:4px 9px;border-radius:999px;border:1px solid var(--line);background:none;color:var(--mute);font:500 11.5px inherit;font-family:inherit;cursor:pointer}.eye:hover{color:var(--ink)}.eye.on{color:var(--me);border-color:color-mix(in srgb,var(--me) 40%,transparent)}
