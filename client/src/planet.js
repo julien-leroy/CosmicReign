@@ -237,7 +237,7 @@ async function loadDef(k, m) {
   let o;
   if (def.parts) { // assemblage : chaque pièce peut être posée sur la précédente
     o = new THREE.Group(); let top = 0;
-    for (const pt of def.parts) { const q = await loadFile(pt.file); if (!q) continue; const w = normalize(q, pt.size || 1); if (pt.scale) w.scale.multiplyScalar(pt.scale); if (pt.on === 'top') w.position.y = top; o.add(w); top = new THREE.Box3().setFromObject(o).max.y; }
+    for (const pt of def.parts) { const q = await loadFile(pt.file); if (!q) continue; const w = normalize(q, pt.size || 1); if (pt.scale) w.scale.multiplyScalar(pt.scale); if (pt.on === 'top') w.position.y = top; if (pt.at) { w.position.x = pt.at[0]; w.position.z = pt.at[1]; } /* pièces posées côte à côte (ferme et champs) */ o.add(w); top = new THREE.Box3().setFromObject(o).max.y; }
   } else { o = await loadFile(def.file); if (!o) return null; }
   if (def.rotY) o.rotation.y = def.rotY * Math.PI / 180;
   return {minL: def.minL || 1, obj: normalize(o, def.size || MODEL_SIZE[k] || .8)};
@@ -246,7 +246,9 @@ export async function loadModels() {
   if (!THREE.GLTFLoader) return 0;
   let man; try { const r = await fetch('models/manifest.json'); if (!r.ok) return 0; man = await r.json(); } catch (e) { return 0; }
   loader = new THREE.GLTFLoader(); if (window.MeshoptDecoder) loader.setMeshoptDecoder(window.MeshoptDecoder); // modèles compressés
-  const {deco, ...keys} = man;
+  const {deco, gx, ...keys} = man;
+  // décors de la carte galactique (station, pirates, astéroïdes, comètes) : chargés à part et transmis à la galaxie
+  if (gx) Promise.all(Object.entries(gx).map(async ([k, d]) => [k, await loadDef(k, d)])).then(l => bus.emit('gxmodels', Object.fromEntries(l.filter(x => x[1]).map(([k, v]) => [k, v.obj]))));
   await Promise.all(Object.entries(keys).map(async ([k, m]) => { const list = (await Promise.all((Array.isArray(m) ? m : [m]).map(d => loadDef(k, d)))).filter(Boolean); if (list.length) MODELS[k] = list.sort((a, b) => a.minL - b.minL); }));
   if (deco) {
     const many = (arr, size) => Promise.all((arr || []).map(f => { const e = typeof f === 'string' ? {file: f, size} : f; return loadFile(e.file).then(o => o && normalize(o, e.size || size)); })).then(l => l.filter(Boolean));

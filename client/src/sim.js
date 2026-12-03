@@ -392,7 +392,7 @@ function ambush(fl, lvl, where) {
   const before = shipCount(fl.ships), pb = shipCount(pir);
   const r = battle(fl.ships, atkM(f), hpM(f), pir, P_ ? atkM(P_) : 1, P_ ? hpM(P_) : 1, 0, 0, null, 2); // accrochage bref : on ne se bat pas jusqu'au bout
   fl.ships = r.A; const lost = before - shipCount(fl.ships), killed = pb - shipCount(r.D);
-  const pos = fleetPos(fl); bus.emit('fx', pos.x, pos.y, pos.z, '#ff5a5f');
+  const pos = fleetPos(fl); bus.emit('fx', pos.x, pos.y, pos.z, '#ff5a5f'); bus.emit('ambush', pos.x, pos.y, pos.z, n);
   if (!shipCount(fl.ships)) { plog(o, `Embuscade pirate ${where} : votre flotte (${esc(MIS_N[fl.mis] || '')}) a été détruite.`, 'war'); removeFleet(fl); return; }
   const loot = shipCount(r.D) === 0 ? Math.round(60 * lvl * pb / 4) : 0; if (loot) { f.res.M += loot; f.res.C += Math.round(loot / 3); }
   plog(o, `Embuscade pirate ${where} : ${killed} pirate${killed > 1 ? 's' : ''} abattu${killed > 1 ? 's' : ''}${lost ? `, ${lost} vaisseau${lost > 1 ? 'x' : ''} perdu${lost > 1 ? 's' : ''}` : ', aucune perte'}${loot ? ` ; butin : ${loot} métal, ${Math.round(loot / 3)} cristaux` : ''}. La flotte poursuit sa route.`, lost ? 'war' : 'good');

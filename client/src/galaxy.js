@@ -711,12 +711,43 @@ function fleets() {
 }
 export function fxAt(x, y, z, c) { R && R.fx.push({x, y, z, c, t: 0}); }
 
+// ---------- décors 3D de la carte : stations de supervision, pirates des repaires, astéroïdes des champs de débris, comètes ----------
+bus.on('gxmodels', m => { R.gxm = m; R.propsV = -1; });
+const tint = (o, col) => { o.traverse(c => { if (c.isMesh) { c.material = c.material.clone(); c.material.emissive = new THREE.Color(col).multiplyScalar(.35); } }); return o; };
+function buildProps() {
+  const G = st.G; if (!R.gxm || !R.scene) return;
+  if (R.props) R.scene.remove(R.props); R.props = new THREE.Group(); R.scene.add(R.props); R.anim = [];
+  const add = (k, x, y, z, a = {}) => { const src = R.gxm[k]; if (!src) return null; const o = src.clone(true); o.position.set(x, y, z); if (a.s) o.scale.multiplyScalar(a.s); R.props.add(o); R.anim.push(Object.assign({o, k, x, y, z, ph: Math.random() * 6.28}, a)); return o; };
+  for (const s of G.systems) if (s.sta && F(s.sta.o)) tint(add('station', s.x + 9, (s.y || 0) + 3, s.z + 2, {spin: .25}), F(s.sta.o).color);
+  for (const z of G.zones) {
+    if (z.tier === 2) for (let i = 0; i < 3; i++) add('pirate', z.x, z.y || 0, z.z, {orbit: 8 + i * 2.5, sp: .35 + i * .08, ph: i * 2.1, bob: 1});
+    if (z.tier === 1) add('asteroid', z.x, (z.y || 0) - 1, z.z, {spin: .05, s: 1 + Math.random() * .4});
+  }
+  const R0 = G.R || 430;
+  for (let i = 0; i < 2; i++) add('comet', 0, 0, 0, {comet: R0 * (.55 + i * .3), sp: .012 + i * .006, ph: i * 3, tilt: (i ? -1 : 1) * .25});
+  R.propsV = G.ov; R.propsG = G;
+}
+// embuscade : quelques pirates surgissent un instant autour de la flotte attaquée
+bus.on('ambush', (x, y, z, n) => { if (!R || !R.gxm || !R.gxm.pirate || !R.props) return; const k = Math.min(4, Math.max(2, Math.round(n / 3)));
+  for (let i = 0; i < k; i++) { const o = R.gxm.pirate.clone(true); R.props.add(o); R.anim.push({o, k: 'pirate', x, y, z, orbit: 4 + i * 1.5, sp: 1.6, ph: i * 6.28 / k, bob: .5, until: performance.now() + 7000}); } });
+function animProps(t) {
+  if (!R.anim) return;
+  for (let i = R.anim.length - 1; i >= 0; i--) { const a = R.anim[i], o = a.o;
+    if (a.until && performance.now() > a.until) { R.props.remove(o); R.anim.splice(i, 1); continue; }
+    if (a.spin) o.rotation.y = t * a.spin + a.ph;
+    if (a.orbit) { const an = t * a.sp + a.ph; o.position.set(a.x + Math.cos(an) * a.orbit, a.y + (a.bob ? Math.sin(t * 1.3 + a.ph) * a.bob : 0), a.z + Math.sin(an) * a.orbit); o.rotation.y = -an; }
+    if (a.comet) { const an = t * a.sp + a.ph, r = a.comet; o.position.set(Math.cos(an) * r, Math.sin(an * 2) * 20 + a.tilt * Math.sin(an) * r * .3, Math.sin(an) * r * .7);
+      const nx = -Math.sin(an) * r, nz = Math.cos(an) * r * .7; o.rotation.set(0, Math.atan2(nx, nz), Math.PI / 2); }
+  }
+}
 export function renderGalaxy(dt) {
   if (!R) return;
   if (!st.G || !R.starMat) { for (const m of R.mats) m.uniforms.time.value = performance.now() / 1000; R.ctl.autoRotate = true; R.ctl.autoRotateSpeed = .25; R.ctl.update(); R.renderer.render(R.scene, R.cam); return; }
   R.ctl.autoRotate = false;
   const G = st.G, t = performance.now() / 1000;
   if (G.dirty) refreshOwnership();
+  if (R.gxm && (R.propsV !== G.ov || R.propsG !== G)) buildProps();
+  animProps(performance.now() / 1000);
   updateDetail(t); fleets();
   for (const m of R.mats) m.uniforms.time.value = t;
   depthFx();
