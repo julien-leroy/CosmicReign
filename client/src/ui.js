@@ -8,7 +8,7 @@ import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates,
 import {startBuild, cancelBuild, startProj, startResearch, queueShips, launch, travelTime, inRange, maxShield, zonePower, defPower, zoneMult,
   rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, fleetSpeed, capCost, CAP_CD, dispatch, OFFER, score, fleetCargo, fleetStam, fleetStamMax, turretStats, GOALS, openRaids, canJoinRaid, raidWindow, atkWait,
   fleetVisible, zoneAt, supOf, supCheck, stationCap, stationsOf, interceptWhy, stationTargets, stationETA, stationReach, staAtkWhy, rebelWait} from './sim.js';
-import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt, saveCam, restoreCam, diveTo, vignette, riseFrom, planetOnMap, iconImg} from './galaxy.js';
+import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt, saveCam, restoreCam, diveTo, vignette, riseFrom, planetOnMap, iconImg, ranking} from './galaxy.js';
 import {PV, openPlanet, closePlanet, planetView, focusBuilding, planetIntro, planetCenter} from './planet.js';
 import {tunnel} from './tunnel.js';
 import {sfx, setMusic, combat, setVolume, previewVolume, vol} from './audio.js';
@@ -732,11 +732,25 @@ export function renderAll(force) {
   if (!G() || !F('me')) return;
   setMusic(UI.view === 'planet' ? 'planet' : 'galaxy');
   if (F('me').rebelUntil > G().t || G().fleets.some(f => f.owner !== 'me' && f.mis === 'atk' && f.tk === 'p' && P(f.tid).owner === 'me' && fleetVisible('me', f))) combat(20);
-  watchEvents(); renderTop(); renderSide(); renderPlanetPanel(); renderDrawer(); renderLog(); renderTuto(); renderCrumb();
+  watchEvents(); renderTop(); renderSide(); renderPlanetPanel(); renderDrawer(); renderLog(); renderTuto(); renderCrumb(); renderRank();
   $('#back').hidden = UI.view !== 'planet'; $('#pviews').hidden = UI.view !== 'planet' || UI.mode === 'choose';
 }
 
 // fil d'Ariane des chantiers (téléphone) : constructions et recherche en cours, sans ouvrir le panneau
+// carte galactique : qui mène la galaxie, et où en sont nos liens avec chacun
+function renderRank() {
+  const el = $('#rank'); if (!el) return;
+  if (UI.view !== 'map' || UI.mode !== 'play' || !F('me') || F('me').capital == null) { el.hidden = true; return; }
+  el.hidden = false; const open = SET.rankOpen ?? innerWidth > 900, list = ranking(), me = list.find(x => x.f.id === 'me');
+  const top = list.slice(0, open ? 6 : 0); if (me && open && !top.includes(me)) top.push(me);
+  const max = list.length ? list[0].sc || 1 : 1;
+  const relOf = f => f.id === 'me' ? '' : f.vassalOf === 'me' ? 'prot' : F('me').vassalOf === f.id ? 'tut' : rel('me', f.id);
+  const RL = {alliance: 'Allié', guerre: 'Guerre', tut: 'Protecteur', prot: 'Protectorat'};
+  const h = `<button class="rh" data-act="rktog" aria-expanded="${open}"><span>${ICON.trophy} Galaxie · ${me ? `vous êtes ${me.rank === 1 ? '1er' : me.rank + 'e'} sur ${list.length}` : list.length + ' empires'}</span><span>${open ? '−' : '+'}</span></button>
+    <ol>${top.map(x => { const f = x.f, r = relOf(f); return `<li class="${f.id === 'me' ? 'me' : ''}"><button data-act="rkgo" data-v="${f.id}" title="Aller à sa capitale"><span class="n">${x.rank}</span>${embI(f)}<span class="nm"><b style="color:${f.color}">${esc(f.name)}</b><small>${esc(f.pseudo || '')}${f.vassalOf && f.vassalOf !== 'me' && F('me').vassalOf !== f.id ? ' · tutelle de ' + esc(F(f.vassalOf).name) : ''}</small><i class="sb" style="--c:${f.color};width:${Math.max(4, Math.round(100 * x.sc / max))}%"></i></span>${RL[r] ? `<span class="rl ${r}">${RL[r]}</span>` : ''}</button></li>`; }).join('')}</ol>
+    <button class="btn sm more" data-act="empires">Tous les empires et leurs liens</button>`;
+  el.className = 'hud' + (open ? '' : ' min'); setHTML(el, h);
+}
 function renderCrumb() {
   const el = $('#crumb'), me = F('me'); if (!el) return;
   const items = [];
@@ -839,6 +853,8 @@ function act(b) {
     case 'vtax': { const r = doAction('vtax', {f: v, tax: +b.dataset.t}); if (r) toast(r); break; }
     case 'empires': modal({title: 'Empires de la galaxie', html: empiresHTML(), choices: [{l: 'Fermer'}], wide: 1}); return;
     case 'mute': setVolume({mute: !vol().mute}); last.drawer = null; break;
+    case 'rktog': saveSettings({rankOpen: !(SET.rankOpen ?? innerWidth > 900)}); break;
+    case 'rkgo': { const f = F(v); if (!f || f.capital == null) break; GX.sel = {k: 's', id: P(f.capital).sys}; focusOn(GX.sel, 140); if (innerWidth <= 900) saveSettings({rankOpen: false}); break; }
     case 'fwarn': { const fl = G().fleets.find(f => f.id === +v); if (!fl) break; const z = zoneAt('me', fleetPos(fl), true); const r = doAction('chat', {to: fl.owner, m: `Votre flotte (${missionName(fl.mis)}) est entrée dans ma zone de supervision${z ? ' près de ' + z.name : ''}. Faites demi-tour.`}); toast(r || 'Avertissement envoyé.'); break; }
     case 'fint': { const fl = G().fleets.find(f => f.id === +v), src = fl && interceptFrom(fl); if (!src) { toast('Aucune flotte disponible pour intercepter.'); break; }
       modal({title: 'Intercepter', html: `<p>${src.n} vaisseaux de combat partent de ${esc(src.p.name)} (puissance ${Math.round(src.pw)}) et attendent la flotte de ${esc(F(fl.owner).name)} (puissance ${Math.round(milPow(fl.ships) * atkM(F(fl.owner)) * hpM(F(fl.owner)))}) à son point d’arrivée.</p><p>En position dans <b>${rt(src.T)}</b> · la cible arrive dans <b>${rt(Math.max(0, fl.T - fl.t))}</b>.</p>`,

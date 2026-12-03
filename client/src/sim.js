@@ -1,5 +1,5 @@
 // ===== Simulation : économie, constructions, recherche, flottes, combats, PvE, IA, diplomatie =====
-import {PT, BLD, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, STARS, CAP_MOVE, AI_LEVELS, TUR, MINE_UP, ATK_CD, APROJ, STATION, MIS_N, COLONY, VASSAL} from './data.js';
+import {PT, BLD, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, STARS, CAP_MOVE, AI_LEVELS, TUR, MINE_UP, ATK_CD, APROJ, STATION, MIS_N, COLONY, VASSAL, TRAVEL} from './data.js';
 const LV = f => AI_LEVELS[f.lvl] || AI_LEVELS.normal;
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, addShips, setOwner, touchOwnership, planetRates, popMax, qSlots,
   bCost, bTime, bReq, projReq, techCap, techCost, techTime, shipCost, shipReq, canPay, pay, bioOk, range, colonyCap, spdM, atkM, hpM,
@@ -335,7 +335,69 @@ function sendHome(fl) {
 }
 const removeFleet = fl => { const g = G(), i = g.fleets.indexOf(fl); if (i >= 0) g.fleets.splice(i, 1); };
 export function fleetPos(fl) { const k = clamp(fl.t / fl.T, 0, 1); return {x: fl.sx + (fl.ex - fl.sx) * k, y: fl.sy + (fl.ey - fl.sy) * k, z: fl.sz + (fl.ez - fl.sz) * k, k}; }
-function moveFleets(dt) { for (const fl of [...G().fleets]) { if (fl.land || fl.hold) continue; fl.t += dt; if (SIMF.ai && fl.t < fl.T) crossFire(fl); if (!G().fleets.includes(fl)) continue; if (fl.t >= fl.T) { if (SIMF.ai) arrive(fl); else fl.t = fl.T; } } }
+function moveFleets(dt) { for (const fl of [...G().fleets]) { if (fl.land || fl.hold) continue; fl.t += dt; if (SIMF.ai && fl.t < fl.T) { crossFire(fl); if (G().fleets.includes(fl)) travelEvent(fl, dt); } if (!G().fleets.includes(fl)) continue; if (fl.t >= fl.T) { if (SIMF.ai) arrive(fl); else fl.t = fl.T; } } }
+
+// ================= IMPRÉVUS DU VOYAGE =================
+// Pendant un trajet, il peut arriver quelque chose : embuscade de pirates, balise abandonnée (souvent utile, parfois piégée),
+// épave à récupérer, tempête qui ralentit, couloir gravitationnel qui raccourcit, comète, signal de détresse.
+// Le danger suit la région traversée : vers le cœur de la galaxie, les pirates sont plus nombreux et mieux armés.
+const dangerAt = pos => { const g = G(), R = g.R || 430; return clamp(1 + Math.floor(4.2 * (1 - Math.hypot(pos.x, pos.z) / R)), 1, 5); };
+function travelEvent(fl, dt) {
+  if (fl.mis === 'sup' || fl.rid || fl.hold || fl.land) return;
+  const f = F(fl.owner); if (!f || f.npc || !shipCount(fl.ships)) return;
+  // trajet à peine commencé ou presque fini : rien (le départ et l'arrivée ont leurs propres règles)
+  const k = fl.t / fl.T; if (k < .12 || k > .9) return;
+  if (Math.random() > 1 - Math.exp(-TRAVEL.rate * dt / H)) return;
+  if ((fl.evN || 0) >= 2) return; // deux imprévus au plus par trajet
+  fl.evN = (fl.evN || 0) + 1;
+  const pos = fleetPos(fl), lvl = dangerAt(pos), mil = milPow(fl.ships) * atkM(f), o = fl.owner;
+  // les nouveaux arrivants protégés ne tombent pas dans les embuscades
+  const pool = TRAVEL.ev.filter(e => !(e.k === 'ambush' && protectedF(o)));
+  let r = Math.random() * pool.reduce((a, e) => a + e.w * (e.k === 'ambush' ? .6 + lvl * .25 : 1), 0), ev = pool[0];
+  for (const e of pool) { r -= e.w * (e.k === 'ambush' ? .6 + lvl * .25 : 1); if (r <= 0) { ev = e; break; } }
+  const where = (() => { let b = null, bd = 1e9; for (const s of G().systems) { const d = Math.hypot(s.x - pos.x, s.z - pos.z); if (d < bd) { bd = d; b = s; } } return b ? `près de ${esc(b.name)}` : 'en plein vide'; })();
+  const gain = (res, txt) => { for (const q in res) f.res[q] = (f.res[q] || 0) + res[q]; plog(o, txt, 'good'); };
+  switch (ev.k) {
+    case 'ambush': ambush(fl, lvl, where); break;
+    case 'beacon': {
+      const x = Math.random();
+      if (x < .45) { const n = 30 + 25 * lvl; gain({S: n}, `Balise abandonnée ${where} : ses archives livrent ${n} de science.`); }
+      else if (x < .7) { const near = G().systems.filter(s => Math.hypot(s.x - pos.x, s.z - pos.z) < 90); for (const s of near) for (const pid of s.planets) f.intel[pid] = G().t; plog(o, `Balise abandonnée ${where} : ses relevés révèlent ${near.length} système${near.length > 1 ? 's' : ''} alentour pour un moment.`, 'good'); }
+      else if (x < .85) gain({M: 120 * lvl, C: 40 * lvl}, `Balise abandonnée ${where} : une cache de ravitaillement (${120 * lvl} métal, ${40 * lvl} cristaux).`);
+      else { plog(o, `Balise abandonnée ${where} : c’était un leurre !`, 'war'); ambush(fl, Math.min(5, lvl + 1), where); }
+      break;
+    }
+    case 'wreck': gain({M: 80 + 70 * lvl, C: 20 * lvl}, `Épave à la dérive ${where} : vos équipages récupèrent ${80 + 70 * lvl} métal et ${20 * lvl} cristaux.`); break;
+    case 'comet': gain({C: 60 + 40 * lvl}, `Comète cristalline ${where} : ${60 + 40 * lvl} cristaux prélevés au passage.`); break;
+    case 'storm': {
+      const d = (fl.T - fl.t) * .25; fl.T += d;
+      const before = shipCount(fl.ships); if (Math.random() < .35) kill(fl.ships, 6 * lvl, hpM(f)); const lost = before - shipCount(fl.ships);
+      plog(o, `Tempête ionique ${where} : la flotte est ralentie (${dur(d / (G().speed || 1))} de retard)${lost ? ` et perd ${lost} vaisseau${lost > 1 ? 'x' : ''}` : ''}.`, 'war');
+      if (!shipCount(fl.ships)) removeFleet(fl); break;
+    }
+    case 'worm': { const d = (fl.T - fl.t) * .4; fl.T -= d; plog(o, `Couloir gravitationnel ${where} : la flotte gagne ${dur(d / (G().speed || 1))} sur son trajet.`, 'good'); break; }
+    case 'distress': {
+      if (Math.random() < .7) { const home = P(fl.home); if (home && home.owner === o) { home.pop += .05; plog(o, `Signal de détresse ${where} : des réfugiés sont recueillis et rejoignent ${esc(home.name)} (+0,05 M habitants).`, 'good'); } else gain({M: 150}, `Signal de détresse ${where} : les rescapés offrent ${150} métal en remerciement.`); }
+      else { plog(o, `Signal de détresse ${where} : un piège pirate !`, 'war'); ambush(fl, lvl, where); }
+      break;
+    }
+  }
+}
+// des pirates surgissent : un court accrochage, puis chacun reprend sa route (ou ce qu'il en reste)
+function ambush(fl, lvl, where) {
+  const f = F(fl.owner), o = fl.owner, P_ = F('P'), mil = MIL.some(k => fl.ships[k] > 0);
+  const n = Math.round((1.5 + lvl * 1.6) * (.6 + Math.random() * .8)), pir = zero();
+  pir.chs = n; if (lvl >= 3) pir.fre = Math.round(n * .25); if (lvl >= 5) pir.cro = Math.round(n * .1);
+  if (!mil && Math.random() < .5) { plog(o, `Embuscade pirate ${where} : votre flotte sans escorte parvient à s’échapper de justesse.`, 'war'); return; }
+  const before = shipCount(fl.ships), pb = shipCount(pir);
+  const r = battle(fl.ships, atkM(f), hpM(f), pir, P_ ? atkM(P_) : 1, P_ ? hpM(P_) : 1, 0, 0, null, 2); // accrochage bref : on ne se bat pas jusqu'au bout
+  fl.ships = r.A; const lost = before - shipCount(fl.ships), killed = pb - shipCount(r.D);
+  const pos = fleetPos(fl); bus.emit('fx', pos.x, pos.y, pos.z, '#ff5a5f');
+  if (!shipCount(fl.ships)) { plog(o, `Embuscade pirate ${where} : votre flotte (${esc(MIS_N[fl.mis] || '')}) a été détruite.`, 'war'); removeFleet(fl); return; }
+  const loot = shipCount(r.D) === 0 ? Math.round(60 * lvl * pb / 4) : 0; if (loot) { f.res.M += loot; f.res.C += Math.round(loot / 3); }
+  plog(o, `Embuscade pirate ${where} : ${killed} pirate${killed > 1 ? 's' : ''} abattu${killed > 1 ? 's' : ''}${lost ? `, ${lost} vaisseau${lost > 1 ? 'x' : ''} perdu${lost > 1 ? 's' : ''}` : ', aucune perte'}${loot ? ` ; butin : ${loot} métal, ${Math.round(loot / 3)} cristaux` : ''}. La flotte poursuit sa route.`, lost ? 'war' : 'good');
+  if (f.stats) f.stats.pve = (f.stats.pve || 0) + (loot ? 1 : 0);
+}
 
 // ================= TIRS DE PASSAGE =================
 // une flotte qui traverse un système essuie une salve de tout ce qui y est hostile (en guerre contre elle) :

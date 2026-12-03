@@ -25,6 +25,20 @@ button{font:inherit;color:inherit}
 @keyframes rise{to{transform:translate(-50%,-260%);opacity:0}}
 #emtxt{position:fixed;left:calc((100% - 430px)/2);top:22%;transform:translateX(-50%);font:600 24px "Chakra Petch",sans-serif;color:#fff;text-shadow:0 2px 12px #000;pointer-events:none;opacity:0;transition:opacity .4s;z-index:2}
 #labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+#rank{position:fixed;left:14px;top:126px;width:268px;z-index:3;padding:10px 12px;font-size:12.5px}
+#rank .rh{display:flex;align-items:center;justify-content:space-between;gap:8px;background:none;border:0;color:var(--ink);font:600 13px "Chakra Petch",sans-serif;width:100%;padding:0;cursor:pointer}
+#rank ol{list-style:none;margin:8px 0 6px;padding:0;display:flex;flex-direction:column;gap:2px}
+#rank li button{display:grid;grid-template-columns:18px 20px minmax(0,1fr) auto;gap:6px;align-items:center;width:100%;background:none;border:0;border-radius:8px;padding:5px 4px;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+#rank li button:hover,#rank li.me button{background:rgba(255,255,255,.06)}#rank .n{color:var(--mute);font-weight:700;text-align:right}#rank li:first-child .n{color:#facc15}
+#rank .emb{width:18px;height:18px;margin:0}#rank .nm{overflow:hidden}#rank .nm b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}#rank .nm small{display:block;color:var(--mute);font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rank .sb{height:3px;border-radius:2px;background:var(--c);margin-top:3px;opacity:.85}#rank .rl{font-size:10.5px;font-weight:600;padding:1px 6px;border-radius:9px;border:1px solid currentColor;white-space:nowrap}
+#rank .rl.alliance{color:#3ad1ff}#rank .rl.guerre{color:#ff5a5f}#rank .rl.tut{color:#facc15}#rank .rl.prot{color:#4fe39a}
+#rank .more{width:100%;margin-top:4px}#rank.min ol,#rank.min .more{display:none}
+.mk.ban{width:34px;height:40px;margin:-40px 0 0 -17px;border-radius:6px 6px 50% 50%/6px 6px 30% 30%;background:linear-gradient(180deg,color-mix(in srgb,var(--c) 38%,#0b0f1f),#0b0f1fe6);z-index:1}
+.mk.ban .emb{width:24px;height:24px;margin:0;background:var(--c)}.mk.ban em{top:-9px;right:-9px;border-color:#facc15;color:#facc15}
+.mk.ban.r-self{outline:2px solid #fff;outline-offset:1px}.relb{position:absolute;left:-6px;bottom:-4px;width:12px;height:12px;border-radius:50%;border:2px solid #0b0f1f}
+.relb.alliance{background:#3ad1ff}.relb.guerre{background:#ff5a5f}.relb.tut{background:#facc15}.relb.prot{background:#4fe39a}
+@media (pointer:coarse){.mk.ban{width:38px;height:44px;margin:-44px 0 0 -19px}}
 .mk{position:absolute;left:0;top:0;width:28px;height:28px;margin:-14px 0 0 -14px;padding:0;place-items:center;border-radius:50%;border:2px solid var(--c);background:color-mix(in srgb,var(--c) 22%,#070a16e6);color:#eef3ff;pointer-events:auto;cursor:pointer;display:none;box-shadow:0 0 10px color-mix(in srgb,var(--c) 45%,transparent)}
 .mk svg{width:16px;height:16px}.mk img{width:22px;height:22px;object-fit:contain;pointer-events:none}
 .mk em{position:absolute;right:-7px;top:-7px;min-width:16px;height:16px;border-radius:8px;background:#0b0f1f;border:1px solid var(--c);font:700 10px/14px "Chakra Petch",sans-serif;font-style:normal;color:#fff;text-align:center;padding:0 3px}
@@ -249,6 +263,7 @@ code{background:rgba(255,255,255,.07);padding:1px 5px;border-radius:4px;font-siz
  #msgs .mlist{font-size:13.5px}
  #nav [data-act=help]{display:none}
  #nav .sec{display:none}
+ #rank{top:calc(var(--toph) + 50px);left:8px;width:min(300px,calc(100% - 16px));padding:8px 10px}
  #nav .mob{display:flex}
  #pviews{flex-wrap:wrap;justify-content:flex-end;max-width:calc(100vw - 120px)}
 }
@@ -272,6 +287,7 @@ code{background:rgba(255,255,255,.07);padding:1px 5px;border-radius:4px;font-siz
 <button id="back" class="btn" data-act="map" hidden><svg viewBox="0 0 20 20" width="16" height="16"><path d="M12 4 6 10l6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg> <span>Carte<span class="long"> galactique</span></span></button>
 <div id="pviews" hidden><button class="btn sm" data-act="pview" data-v="colony">Colonie</button><button class="btn sm" data-act="pview" data-v="nextM" aria-label="Filon de métal suivant"><span class="r M"></span><span class="long">Filon suivant</span><span class="short">Métal</span></button><button class="btn sm" data-act="pview" data-v="nextC" aria-label="Cristaux suivants"><span class="r C"></span><span class="long">Cristaux suivants</span><span class="short">Cristaux</span></button></div>
 <div id="crumb" hidden></div>
+<section id="rank" class="hud" hidden aria-label="Classement des empires"></section>
 <aside id="side" class="hud" hidden></aside>
 <aside id="pside" class="hud" hidden></aside>
 <aside id="drawer" class="hud" hidden></aside>

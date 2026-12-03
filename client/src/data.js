@@ -172,6 +172,11 @@ export const MINE_UP = {
 // tourelles de défense : construites à l'unité, améliorées par niveau (le niveau maximum suit la Défense orbitale)
 export const TUR = {n: 'Tourelle', d: 'Tire sur les flottes qui attaquent la planète et encaisse une partie des coups.', cost: {M: 150, E: 60, C: 25}, t: 120, atk: 10, hp: 40,
   max: p => 3 + 2 * (p.b.def || 0) + (p.proj && p.proj.bastion ? 6 : 0), lvlMax: p => 1 + (p.b.def || 0), up: L => ({M: Math.round(400 * Math.pow(1.7, L)), E: Math.round(300 * Math.pow(1.7, L)), C: Math.round(120 * Math.pow(1.7, L))}), upT: L => Math.round(300 * Math.pow(1.5, L)), k: L => 1 + .3 * L};
+// imprévus du voyage spatial : une chance par heure de trajet, plus d'embuscades vers le cœur dangereux de la galaxie
+export const TRAVEL = {rate: .3, ev: [
+  {k: 'ambush', w: 30, n: 'Embuscade pirate'}, {k: 'beacon', w: 16, n: 'Balise abandonnée'}, {k: 'wreck', w: 14, n: 'Épave à la dérive'},
+  {k: 'storm', w: 12, n: 'Tempête ionique'}, {k: 'worm', w: 8, n: 'Couloir gravitationnel'}, {k: 'comet', w: 10, n: 'Comète cristalline'},
+  {k: 'distress', w: 10, n: 'Signal de détresse'}]};
 export const EMBLEMS = 16; // icons/emblem-1..16.png, pictogrammes blancs teintés à la couleur de l'empire
 export const PCOLORS = ['#3ad1ff', '#ff7ad9', '#f2f4ff', '#c6ff4a', '#7aa7ff', '#8af5d0', '#ff9e8a', '#ffd9f0'];
 

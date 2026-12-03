@@ -2,7 +2,7 @@ import {planetLook, gen, dirFromUV} from './terrain.js';
 // ===== Carte galactique (Three.js) : disque spiral en relief, nébuleuses, niveaux de détail =====
 import {PT, STARS, ZT} from './data.js';
 import {st, F, P, SY, Z, majors, owned, range, bus, esc, rnd, clamp, embOf} from './state.js';
-import {fleetPos, atWar, fleetVisible, supOf} from './sim.js';
+import {fleetPos, atWar, fleetVisible, supOf, score, rel} from './sim.js';
 import {galaxyShape, sample, armAngle as shapeArm} from './gshape.js';
 import {Q} from './settings.js';
 
@@ -641,6 +641,13 @@ let ICONS = null; fetch('icons/manifest.json').then(r => r.ok ? r.json() : []).t
 export const iconImg = (k, cls = 'ico') => ICONS && ICONS.has(k + '.png') ? `<img class="${cls}" src="icons/${k}.png" alt="">` : '';
 const iconHTML = (k, g) => ICONS && ICONS.has(k + '.png') ? `<img src="icons/${k}.png" alt="">` : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${GLYPH[g] || GLYPH.move}</svg>`;
 const mpool = [];
+// classement des empires (recalculé chaque seconde) : bannières dans l'espace et panneau de la carte
+let rankC = {t: 0, list: []};
+export function ranking() {
+  const t = performance.now(); if (t - rankC.t < 1000 && rankC.g === st.G) return rankC.list;
+  const list = majors().filter(f => f.joined && owned(f.id).length).map(f => ({f, sc: score(f.id)})).sort((a, b) => b.sc - a.sc);
+  list.forEach((x, i) => { x.rank = i + 1; }); rankC = {t, g: st.G, list}; return list;
+}
 function marks() {
   const G = st.G, box = document.getElementById('labels'); if (!box || !G) return;
   const req = [], me = 'me';
@@ -650,6 +657,9 @@ function marks() {
     const k = 'mission-' + (fl.hold && fl.mis === 'pos' ? 'pos' : fl.mis);
     req.push({id: 'f' + fl.id, o: {k: 'f', id: fl.id}, p: m.position, icon: k, g: fl.hold && fl.mis === 'pos' ? 'pos' : fl.mis, c: F(fl.owner).color, hostile: !mine && atWar(me, fl.owner), threat, edge: mine || threat, n: Object.values(fl.ships).reduce((a, b) => a + b, 0), sel: GX.sel && GX.sel.k === 'f' && GX.sel.id === fl.id});
   }
+  // bannières : l'emblème de chaque empire flotte au-dessus de sa capitale, avec son rang
+  for (const x of ranking()) { const f = x.f; if (f.capital == null) continue; const s = SY(P(f.capital).sys), r = f.id === me ? 'self' : rel(me, f.id);
+    req.push({id: 'b' + f.id, o: {k: 's', id: s.id}, p: {x: s.x, y: (s.y || 0) + 14, z: s.z}, icon: null, g: 'ban', c: f.color, ban: 1, emb: embOf(f), rank: x.rank, rel: f.vassalOf === me ? 'prot' : F(me).vassalOf === f.id ? 'tut' : r, edge: false, n: 0, sel: false}); }
   for (const s of G.systems) if (s.sta && F(s.sta.o)) req.push({id: 's' + s.id, o: {k: 's', id: s.id}, p: {x: s.x + 9, y: (s.y || 0) + 6, z: s.z}, icon: 'station', g: 'station', c: F(s.sta.o).color, hostile: atWar(me, s.sta.o), edge: false, n: 0, sta: 1, sel: GX.sel && GX.sel.k === 's' && GX.sel.id === s.id});
   // regroupe les pastilles qui se superposent
   const cells = new Map(), W = innerWidth, Hh = innerHeight, pad = 22;
@@ -661,7 +671,7 @@ function marks() {
       R.v.set(r.p.x, r.p.y, r.p.z).project(R.cam); let dx = R.v.x, dy = -R.v.y; if (R.v.z > 1) { dx = -dx; dy = -dy; }
       const k = 1 / Math.max(Math.abs(dx), Math.abs(dy), 1e-3); x = W / 2 + dx * k * (W / 2 - pad); y = Hh / 2 + dy * k * (Hh / 2 - pad); y = clamp(y, 70, Hh - pad); off = true; ang = Math.atan2(dy, dx);
     } else { x = s.x; y = s.y - 16; }
-    const key = (r.sta ? 's' : 'f') + Math.round(x / 26) + ':' + Math.round(y / 26), c = cells.get(key);
+    const key = (r.ban ? 'b' : r.sta ? 's' : 'f') + Math.round(x / 26) + ':' + Math.round(y / 26), c = cells.get(key);
     if (c) { c.cnt++; if (r.threat || r.sel) Object.assign(c, r, {x: c.x, y: c.y, cnt: c.cnt}); continue; }
     cells.set(key, {...r, x, y, off, ang, cnt: 1});
   }
@@ -669,11 +679,12 @@ function marks() {
   for (const c of cells.values()) {
     let d = mpool[i]; if (!d) { d = document.createElement('button'); d.className = 'mk'; d.addEventListener('click', e => { e.stopPropagation(); if (d._o) { R.focus = null; bus.emit('pick', d._o); } }); box.appendChild(d); mpool.push(d); }
     i++; d._o = c.o; d.style.display = 'grid'; d.style.transform = `translate(${c.x.toFixed(0)}px,${c.y.toFixed(0)}px)`; d.style.setProperty('--c', c.c);
-    const sig = c.icon + '|' + c.cnt + '|' + (ICONS ? ICONS.size : -1) + '|' + c.off;
-    if (d._sig !== sig) { d.innerHTML = iconHTML(c.icon, c.g) + (c.cnt > 1 ? `<em>${c.cnt}</em>` : '') + (c.off ? '<b class="arr"></b>' : ''); d._sig = sig; }
+    const sig = (c.ban ? 'ban' + c.emb + c.rank + c.rel : c.icon) + '|' + c.cnt + '|' + (ICONS ? ICONS.size : -1) + '|' + c.off;
+    if (d._sig !== sig && c.ban) { d.innerHTML = `<i class="emb" style="--u:url(icons/emblem-${c.emb}.png)"></i><em>${c.rank === 1 ? '♛' : c.rank}</em>` + (['alliance', 'guerre', 'tut', 'prot'].includes(c.rel) ? `<b class="relb ${c.rel}"></b>` : ''); d._sig = sig; }
+    else if (d._sig !== sig) { d.innerHTML = iconHTML(c.icon, c.g) + (c.cnt > 1 ? `<em>${c.cnt}</em>` : '') + (c.off ? '<b class="arr"></b>' : ''); d._sig = sig; }
     if (c.off) d.lastChild.style.transform = `rotate(${c.ang}rad) translateX(17px)`;
-    d.className = 'mk' + (c.hostile ? ' hos' : '') + (c.threat ? ' thr' : '') + (c.sel ? ' sel' : '') + (c.sta ? ' sta' : '') + (c.off ? ' off' : '');
-    d.title = c.sta ? 'Station de supervision' : (c.cnt > 1 ? c.cnt + ' flottes' : 'Flotte');
+    d.className = 'mk' + (c.ban ? ' ban r-' + c.rel : '') + (c.hostile ? ' hos' : '') + (c.threat ? ' thr' : '') + (c.sel ? ' sel' : '') + (c.sta ? ' sta' : '') + (c.off ? ' off' : '');
+    d.title = c.ban ? 'Capitale' : c.sta ? 'Station de supervision' : (c.cnt > 1 ? c.cnt + ' flottes' : 'Flotte');
   }
   for (; i < mpool.length; i++) mpool[i].style.display = 'none';
 }
