@@ -157,6 +157,8 @@ export const APROJ = {
 // extraction manuelle : trois améliorations d'empire, presque gratuites au début, exponentielles ensuite
 // cadence : un coup de pioche récupéré toutes les 5 s au départ, 1 s au maximum (niveau 10, très cher)
 // zones de supervision : une colonie supervise son système ; une station en revendique un sans le coloniser
+// vaisseau colonial : il emporte des colons de la planète de départ et des matériaux, la colonie démarre avec une petite ville
+export const COLONY = {pop: .3, keep: .25, cost: {M: 250, E: 120, C: 40}, b: {hab: 1, farm: 1, rec: 1}};
 export const STATION = {n: 'Station de supervision', cost: {M: 400, E: 150, C: 200}, R: 46, guns: 6, atk: 15, hp: 80, scout: 2 * 3600};
 export const MIS_N = {col: 'Colonisation', atk: 'Assaut', pve: 'Expédition PvE', scout: 'Reconnaissance', move: 'Transfert', mine: 'Expédition minière', ret: 'Retour', raid: 'Raid commun', sup: 'Station de supervision', int: 'Interception'};
 export const MINE_UP = {

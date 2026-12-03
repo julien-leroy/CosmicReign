@@ -1,5 +1,5 @@
 // ===== Simulation : économie, constructions, recherche, flottes, combats, PvE, IA, diplomatie =====
-import {PT, BLD, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, STARS, CAP_MOVE, AI_LEVELS, TUR, MINE_UP, ATK_CD, APROJ, STATION, MIS_N} from './data.js';
+import {PT, BLD, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, STARS, CAP_MOVE, AI_LEVELS, TUR, MINE_UP, ATK_CD, APROJ, STATION, MIS_N, COLONY} from './data.js';
 const LV = f => AI_LEVELS[f.lvl] || AI_LEVELS.normal;
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, addShips, setOwner, touchOwnership, planetRates, popMax, qSlots,
   bCost, bTime, bReq, projReq, techCap, techCost, techTime, shipCost, shipReq, canPay, pay, bioOk, range, colonyCap, spdM, atkM, hpM,
@@ -310,13 +310,16 @@ export function launch(f, fromPid, tk, tid, ships, mis) {
   if (mis === 'mine' && !fleetCargo(ships)) return 'Aucune soute dans cette flotte.';
   if (mis === 'sup') { if (tk !== 'p') return 'Une station se pose sur une planète.'; const e = supCheck(f, tid, true); if (e) return e; if (!canPay(f, STATION.cost)) return 'Ressources insuffisantes pour la station.'; }
   if (mis === 'int') { const t = G().fleets.find(x => x.id === tid); if (!t) return 'Cette flotte a disparu.'; const e = interceptWhy(f, t); if (e) return e; if (!MIL.some(k => ships[k] > 0)) return 'Il faut des vaisseaux de combat pour intercepter.'; }
-  if (mis === 'col' && tk === 'p') { const so = SY(P(tid).sys).sup; if (so && so.o !== f.id) return `Ce système est sous la supervision de ${F(so.o).name} : détruisez d’abord sa station.`; }
+  if (mis === 'col' && tk === 'p') { const st = P(tid).st; if (st && st.o !== f.id) return `${F(st.o).name} a posé une station sur cette planète : détruisez-la d’abord.`; }
+  if (mis === 'col') { if (p.pop < COLONY.pop + COLONY.keep) return `Il faut ${Math.round((COLONY.pop + COLONY.keep) * 10) / 10} M d’habitants sur la planète de départ : ${Math.round(COLONY.pop * 10) / 10} M partent avec le vaisseau.`; if (!canPay(f, COLONY.cost)) return 'Matériaux insuffisants pour équiper les colons.'; }
   if (mis === 'pve' && tk === 'z' && ZT[Z(tid).tier - 1].group) return 'Menace commune : lancez ou rejoignez un raid commun.';
   if (mis === 'atk' && tk === 'p' && P(tid).owner) { const w = atkWait(f, P(tid).owner); if (w > 0) return `Vous avez déjà attaqué ${F(P(tid).owner).name} récemment : prochain assaut possible dans ${dur(w / (G().speed || 1))}.`; }
   for (const k of SK) p.ships[k] -= ships[k] || 0;
   if (mis === 'sup') pay(f, STATION.cost);
+  let colon = null; if (mis === 'col') { pay(f, COLONY.cost); p.pop -= COLONY.pop; colon = {pop: COLONY.pop, res: {...COLONY.cost}}; }
   const a = SY(p.sys), b = tgtPos(tk, tid), T = travelTime(f, fromPid, tk, tid, ships);
   const fl = {id: G().nid++, owner: f.id, ships: Object.assign(zero(), ships), home: fromPid, mis, tk, tid, sx: a.x, sy: a.y, sz: a.z, ex: b.x, ey: b.y, ez: b.z, t: 0, T};
+  if (colon) fl.colon = colon;
   G().fleets.push(fl);
   if (mis === 'atk' && tk === 'p' && P(tid).owner) { const V = P(tid).owner; (f.atkT = f.atkT || {})[V] = G().t; } // le défenseur est prévenu quand la flotte entre dans sa zone
   return fl;
@@ -482,15 +485,17 @@ export function defPower(p) { const t = turretStats(p); return milPow(p.ships) *
 export const zonePower = z => milPow(z.guards) * zoneMult(z) * zoneMult(z);
 
 // ================= SUPERVISION =================
-// une civilisation supervise les systèmes où elle a une colonie ou une station : elle y voit toutes les flottes et ce qu'elles font.
-// Ailleurs, elle ne voit que les siennes. Entre alliés : le Réseau de veille partagé donne la vue des zones de l'autre,
+// la zone de supervision d'une civilisation, c'est le voisinage de ses colonies et de ses stations : elle y voit toutes les flottes
+// et ce qu'elles font, et elle est prévenue de chaque entrée. Ailleurs, elle ne voit que les siennes. La zone ne donne aucun droit :
+// n'importe qui peut coloniser une planète libre, tant qu'elle ne porte ni colonie ni station.
+// Une station se pose sur une planète libre (p.st) : elle l'interdit aux autres et étend la zone. Entre alliés : le Réseau de veille partagé donne la vue des zones de l'autre,
 // la Liaison tactique intégrée donne toutes ses flottes et les alertes de son territoire.
-export const supOf = s => s.owner || (s.sup && s.sup.o) || null;
+export const supOf = s => s.owner || (s.planets.map(P).find(p => p.st) || {st: {}}).st.o || null; // couleur du système sur la carte
 export const stationCap = f => 2 + (f.tech.adm || 0);
-export const stationsOf = fid => G().systems.filter(s => s.sup && s.sup.o === fid);
+export const stationsOf = fid => G().planets.filter(p => p.st && p.st.o === fid);
 let zc = {v: -1, g: null, m: {}};
 function zoneSys(fid) {
-  const g = G(); if (zc.v !== g.ov || zc.g !== g) { zc = {v: g.ov, g, m: {}}; for (const s of g.systems) { const o = supOf(s); if (o) (zc.m[o] = zc.m[o] || []).push(s); } }
+  const g = G(); if (zc.v !== g.ov || zc.g !== g) { zc = {v: g.ov, g, m: {}}; for (const s of g.systems) { const os = new Set(); for (const pid of s.planets) { const p = P(pid); if (p.owner) os.add(p.owner); if (p.st) os.add(p.st.o); } for (const o of os) (zc.m[o] = zc.m[o] || []).push(s); } }
   return zc.m[fid] || [];
 }
 const allies = fid => majors().filter(o => o.id !== fid && rel(fid, o.id) === 'alliance');
@@ -511,12 +516,10 @@ export function fleetVisible(fid, fl) {
 export function supCheck(f, pid, launching) {
   const p = P(pid); if (!p) return 'Cible inconnue';
   if (p.owner) return 'Une station se pose sur une planète libre.';
-  const s = SY(p.sys), o = supOf(s);
-  if (o === f.id) return 'Ce système est déjà dans votre zone de supervision.';
-  if (o) return `Système déjà supervisé par ${F(o).name}.`;
+  if (p.st) return p.st.o === f.id ? 'Vous avez déjà une station sur cette planète.' : `${F(p.st.o).name} a déjà une station sur cette planète.`;
   const n = stationsOf(f.id).length + (launching ? G().fleets.filter(x => x.owner === f.id && x.mis === 'sup').length : 0);
   if (n >= stationCap(f)) return `Limite de stations atteinte (${stationCap(f)}). Améliorez l’Administration.`;
-  if (launching && G().fleets.some(x => x.owner === f.id && x.mis === 'sup' && x.tk === 'p' && P(x.tid).sys === p.sys)) return 'Une station est déjà en route vers ce système.';
+  if (launching && G().fleets.some(x => x.owner === f.id && x.mis === 'sup' && x.tid === p.id)) return 'Une station est déjà en route vers cette planète.';
   return null;
 }
 export function interceptWhy(f, t) {
@@ -557,15 +560,15 @@ function witness(fl, what) {
   }
 }
 // la station se défend comme une batterie de tourelles qui se réarme lentement
-function stationFight(fl, s) {
-  const f = F(fl.owner), o = s.sup.o, g = G();
-  s.sup.n = Math.min(STATION.guns, (s.sup.n ?? STATION.guns) + (g.t - (s.sup.ht || g.t)) / H); s.sup.ht = g.t;
-  const r = battle(fl.ships, atkM(f), hpM(f), zero(), 1, 1, 0, 0, {n: s.sup.n, atk: STATION.atk, hp: STATION.hp});
-  fl.ships = r.A; s.sup.n = r.tur.n; bus.emit('fx', fl.ex, fl.ey, fl.ez, f.color);
-  if (s.sup.n < .5) { delete s.sup; touchOwnership(); plog(fl.owner, `Station de supervision de ${fn(o)} détruite dans ${esc(s.name)} : le système est libre.`, 'good'); plog(o, `Votre station de supervision de ${esc(s.name)} a été détruite par ${fn(fl.owner)} !`, 'war'); }
-  else plog(o, `Votre station de ${esc(s.name)} repousse un assaut de ${fn(fl.owner)}.`, 'good');
-  if (!shipCount(fl.ships)) { plog(fl.owner, `Votre flotte est anéantie par la station de ${esc(s.name)}.`, 'war'); removeFleet(fl); return; }
-  if (s.sup) plog(fl.owner, `La station de ${esc(s.name)} tient bon. Votre flotte se replie.`, 'war');
+function stationFight(fl, p) {
+  const f = F(fl.owner), S_ = p.st, o = S_.o, g = G();
+  S_.n = Math.min(STATION.guns, (S_.n ?? STATION.guns) + (g.t - (S_.ht || g.t)) / H); S_.ht = g.t;
+  const r = battle(fl.ships, atkM(f), hpM(f), zero(), 1, 1, 0, 0, {n: S_.n, atk: STATION.atk, hp: STATION.hp});
+  fl.ships = r.A; S_.n = r.tur.n; bus.emit('fx', fl.ex, fl.ey, fl.ez, f.color);
+  if (S_.n < .5) { delete p.st; touchOwnership(); plog(fl.owner, `Station de supervision de ${fn(o)} détruite sur ${esc(p.name)} : la planète est libre.`, 'good'); plog(o, `Votre station de supervision sur ${esc(p.name)} a été détruite par ${fn(fl.owner)} !`, 'war'); }
+  else plog(o, `Votre station sur ${esc(p.name)} repousse un assaut de ${fn(fl.owner)}.`, 'good');
+  if (!shipCount(fl.ships)) { plog(fl.owner, `Votre flotte est anéantie par la station de ${esc(p.name)}.`, 'war'); removeFleet(fl); return; }
+  if (p.st) plog(fl.owner, `La station de ${esc(p.name)} tient bon. Votre flotte se replie.`, 'war');
   sendHome(fl);
 }
 function interceptFight(I, t) {
@@ -594,10 +597,10 @@ function arrive(fl) {
     fl.hold = true; fl.t = fl.T; fl.wait = G().t + 6 * H; plog(o, `Interception : votre flotte attend la flotte de ${fn(t.owner)} à son point d’arrivée.`, 'info'); return;
   }
   if (fl.mis === 'sup') {
-    const e = supCheck(f, fl.tid, false), p = P(fl.tid), s = SY(p.sys);
+    const e = supCheck(f, fl.tid, false), p = P(fl.tid);
     if (e) { for (const r in STATION.cost) f.res[r] += STATION.cost[r]; plog(o, `Station non posée sur ${esc(p.name)} : ${e} Ressources remboursées.`, 'war'); sendHome(fl); return; }
-    s.sup = {o, pid: p.id, t: G().t, n: STATION.guns, ht: G().t}; touchOwnership();
-    plog(o, `Station de supervision posée sur ${esc(p.name)} : le système ${esc(s.name)} entre dans votre zone.`, 'good');
+    p.st = {o, t: G().t, n: STATION.guns, ht: G().t}; touchOwnership();
+    plog(o, `Station de supervision posée sur ${esc(p.name)} : la zone autour de ${esc(SY(p.sys).name)} est désormais sous votre surveillance, et la planète vous est réservée.`, 'good');
     witness(fl, `pose une station de supervision sur ${esc(p.name)}`); sendHome(fl); return;
   }
   if (fl.mis === 'mine') witness(fl, `pose une flotte minière sur ${esc(P(fl.tid).name)} pour l’exploiter`);
@@ -605,7 +608,7 @@ function arrive(fl) {
   else if (fl.mis === 'col') witness(fl, `tente de coloniser ${esc(P(fl.tid).name)}`);
   if (fl.mis === 'ret' || fl.mis === 'move') {
     const p = P(fl.tid);
-    if (p.owner === f.id) { unload(fl, f, p); addShips(p.ships, fl.ships); removeFleet(fl); }
+    if (p.owner === f.id) { unload(fl, f, p); if (fl.colon) { p.pop += fl.colon.pop; for (const r in fl.colon.res) f.res[r] += fl.colon.res[r]; } addShips(p.ships, fl.ships); removeFleet(fl); }
     else sendHome(fl);
     return;
   }
@@ -617,10 +620,10 @@ function arrive(fl) {
   if (fl.mis === 'col') {
     const p = P(fl.tid);
     if (p.owner) { plog(o, `${esc(p.name)} est déjà occupée. Le vaisseau colonial fait demi-tour.`, 'war'); sendHome(fl); return; }
-    { const so = SY(p.sys).sup; if (so && so.o !== o) { plog(o, `${esc(SY(p.sys).name)} est sous la supervision de ${fn(so.o)} : colonisation impossible. Demi-tour.`, 'war'); sendHome(fl); return; } }
+    if (p.st && p.st.o !== o) { plog(o, `${fn(p.st.o)} a posé une station sur ${esc(p.name)} : colonisation impossible. Demi-tour.`, 'war'); sendHome(fl); return; }
     if (!bioOk(f, p)) { plog(o, `${esc(p.name)} est trop hostile pour vos colons.`, 'war'); sendHome(fl); return; }
     if (owned(f.id).length >= colonyCap(f)) { plog(o, `Limite de colonies atteinte (${colonyCap(f)}). Améliorez l’Administration.`, 'war'); sendHome(fl); return; }
-    fl.ships.col--; setOwner(p, f.id); p.pop = .4; p.b = {hab: 1}; p.q = []; p.wq = []; p.proj = {}; p.pq = null; p.yard = []; p.born = G().t;
+    fl.ships.col--; delete p.st; setOwner(p, f.id); p.pop = fl.colon ? fl.colon.pop : COLONY.pop; p.b = {...COLONY.b}; delete fl.colon; p.q = []; p.wq = []; p.proj = {}; p.pq = null; p.yard = []; p.born = G().t;
     p.ships = Object.assign(zero(), fl.ships); removeFleet(fl);
     if (hum(o)) { log(`Nouvelle colonie fondée : ${esc(p.name)} !`, 'good', o); bus.emit('colony', p, o); }
     return;
@@ -657,7 +660,7 @@ function pveFight(fl) {
 }
 function assault(fl) {
   const p = P(fl.tid), f = F(fl.owner), o = fl.owner, g = G();
-  if (!p.owner) { const s = SY(p.sys); if (s.sup && s.sup.o !== o && atWar(o, s.sup.o)) { stationFight(fl, s); return; } }
+  if (!p.owner && p.st && p.st.o !== o && atWar(o, p.st.o)) { stationFight(fl, p); return; }
   if (!p.owner || p.owner === f.id || !atWar(f.id, p.owner)) { plog(o, `Assaut annulé sur ${esc(p.name)} : cible non hostile.`); sendHome(fl); return; }
   const X = F(p.owner), victim = p.owner;
   const pow = milPow(fl.ships) * atkM(f), dp = defPower(p), t0 = p.tur || 0;
@@ -826,7 +829,7 @@ function pickResearch(f) {
 }
 export function colonTargets(f, fromPid) {
   const a = SY(P(fromPid).sys), R = range(f, P(fromPid)), g = G();
-  return g.planets.filter(p => !p.owner && bioOk(f, p) && d3(a, SY(p.sys)) <= R && !g.fleets.some(fl => fl.mis === 'col' && fl.tid === p.id))
+  return g.planets.filter(p => !p.owner && (!p.st || p.st.o === f.id) && bioOk(f, p) && d3(a, SY(p.sys)) <= R && !g.fleets.some(fl => fl.mis === 'col' && fl.tid === p.id))
     .map(p => [p, PT[p.type].hab * p.size + PT[p.type].rich.M + PT[p.type].rich.C - d3(a, SY(p.sys)) / 60]).sort((x, y) => y[1] - x[1]).map(x => x[0]);
 }
 function aiThink(f) {

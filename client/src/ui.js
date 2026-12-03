@@ -1,7 +1,7 @@
 import {planetLook, FEATS, speciesOf, wealthOf} from './terrain.js';
 import {SET, QUALS, saveSettings} from './settings.js';
 // ===== Interface : barre du haut, panneaux, tiroirs, départ, tutoriel =====
-import {RES, RN, PT, STARS, BLD, BORDER, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, DOCS, SPEEDS, PCOLORS, GSIZES, TUR, MINE_UP, APROJ, STATION, MIS_N} from './data.js';
+import {RES, RN, PT, STARS, BLD, BORDER, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, DOCS, SPEEDS, PCOLORS, GSIZES, TUR, MINE_UP, APROJ, STATION, MIS_N, COLONY} from './data.js';
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates, popMax, workers, habOf, qSlots, waitCap, bCost, bTime, bReq, projReq,
   techCap, techCost, techTime, shipCost, shipReq, canPay, range, colonyCap, bioOk, esc, fmt, dur, d3, clamp, bus, log, save, wipeSave,
   generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites, foodOf, startWhy, startRisk, worldOpen, freeWorlds, stamMs, allyProj} from './state.js';
@@ -184,10 +184,10 @@ function targetCheck(T, tk, tid) {
   if (tk === 'p' && m === 'atk' && P(tid).owner && P(tid).owner !== 'me' && atkWait(me, P(tid).owner) > 0) return `Déjà attaqué récemment : prochain assaut contre cet empire dans ${rt(atkWait(me, P(tid).owner))}.`;
   if (tk === 'z') return m === 'pve' || m === 'scout' ? true : 'Mission inadaptée';
   const p = P(tid);
-  if (m === 'col') return p.owner ? 'Occupée' : !bioOk(me, p) ? `Biologie ${PT[p.type].bio} requise` : owned('me').length >= colonyCap(me) ? 'Limite de colonies' : true;
+  if (m === 'col') return p.owner ? 'Occupée' : p.st && p.st.o !== 'me' ? 'Station étrangère' : !bioOk(me, p) ? `Biologie ${PT[p.type].bio} requise` : owned('me').length >= colonyCap(me) ? 'Limite de colonies' : true;
   if (m === 'move') return p.owner === 'me' && p.id !== T.from ? true : '—';
   if (m === 'scout') return p.owner !== 'me' ? true : '—';
-  if (m === 'atk') { if (!p.owner) { const so = SY(p.sys).sup; return so && so.o !== 'me' ? (atWar('me', so.o) ? true : 'Pas en guerre') : '—'; } return p.owner === 'me' ? '—' : !atWar('me', p.owner) ? 'Pas en guerre' : true; }
+  if (m === 'atk') { if (!p.owner) { const so = p.st; return so && so.o !== 'me' ? (atWar('me', so.o) ? true : 'Pas en guerre') : '—'; } return p.owner === 'me' ? '—' : !atWar('me', p.owner) ? 'Pas en guerre' : true; }
   if (m === 'sup') return supCheck(me, tid, true) || (!canPay(me, STATION.cost) ? 'Ressources insuffisantes' : true);
   if (m === 'mine') return p.owner ? 'Planète libre requise' : p.rsv.M + p.rsv.C < 10 ? 'Gisements épuisés' : true;
   return '—';
@@ -200,6 +200,7 @@ function renderPlanetPanel() {
   el.hidden = false;
   const p = P(PV.pid), me = F('me'), mine = p.owner === 'me', ty = PT[p.type];
   let h = `<div class="ph"><div><h2>${esc(p.name)}</h2><div class="sub"><span class="chip" style="--c:${ty.col[1]}">${ty.n}</span><span>Taille ${p.size}/5</span><span>Habitabilité ${Math.round(habOf(p) * 100)} %</span>${p.owner ? fspan(p.owner) + (F(p.owner).capital === p.id ? ' · capitale' : '') : '<span class="mut">Libre</span>'}</div></div></div>`;
+  if (p.st && F(p.st.o)) h += `<div class="hint">Station de supervision de ${fspan(p.st.o)} : planète réservée (${Math.floor(p.st.n ?? STATION.guns)}/${STATION.guns} batteries).</div>`;
   if (p.owner && p.type !== 'gaz') h += `<div class="row" data-tip="species"><span>Habitants</span><span>${esc(speciesOf(p).name)}</span></div>`;
   { const fe = planetLook(p).feats; if (fe.length) h += `<div class="feats">${fe.map(k => `<span class="chip feat" title="${esc(FEATS[k].d)}">✦ ${FEATS[k].n}</span>`).join('')}</div>`; }
   if (!mine) {
@@ -476,7 +477,7 @@ function drFleets() {
   const landed = mine.filter(fl => fl.land);
   if (landed.length) h += `<h3>Expéditions minières</h3><div class="list">${landed.map(fl => `<button data-act="open" data-v="${fl.tid}"><span>${esc(P(fl.tid).name)}<br><small>Soute ${Math.floor(cargoOf(fl))} / ${fleetCargo(fl.ships)}${fl.finds ? ` · ${fl.finds} trouvaille${fl.finds > 1 ? 's' : ''}` : ''}</small></span><span>${Math.round(cargoOf(fl) / fleetCargo(fl.ships) * 100)} %</span></button>`).join('')}</div>`;
   if (spot.length) h += `<h3>Flottes repérées</h3><p class="mut sm">Vous ne voyez les flottes étrangères que dans vos zones de supervision (et celles de vos alliés reliés par un projet commun).</p><div class="list">${spot.map(f => row(f, F(f.owner).color)).join('')}</div>`;
-  { const sts = stationsOf('me'); h += `<h3>Stations de supervision · ${sts.length}/${stationCap(F('me'))}</h3>` + (sts.length ? `<div class="list">${sts.map(s => `<button data-act="locate" data-v="${s.sup.pid}"><span>${esc(s.name)}<br><small>sur ${esc(P(s.sup.pid).name)} · ${Math.floor(s.sup.n ?? STATION.guns)}/${STATION.guns} batteries</small></span></button>`).join('')}</div>` : `<div class="hint">Vos colonies supervisent leur système. Pour revendiquer un système sans le coloniser, envoyez une flotte « Poser une station » depuis l’onglet Flotte d’une planète.</div>`); }
+  { const sts = stationsOf('me'); h += `<h3>Stations de supervision · ${sts.length}/${stationCap(F('me'))}</h3>` + (sts.length ? `<div class="list">${sts.map(p => `<button data-act="locate" data-v="${p.id}"><span>${esc(p.name)}<br><small>${esc(SY(p.sys).name)} · ${Math.floor(p.st.n ?? STATION.guns)}/${STATION.guns} batteries</small></span></button>`).join('')}</div>` : `<div class="hint">Vos colonies surveillent leurs environs. Pour étendre votre zone et réserver une planète sans la coloniser, envoyez une flotte « Poser une station » depuis l’onglet Flotte d’une planète.</div>`); }
   mine = mine.filter(fl => !fl.land);
   h += `<h3>Vos flottes en vol</h3>` + (mine.length ? `<div class="list">${mine.map(f => row(f, 'inherit')).join('')}</div>` : `<div class="hint">Aucune flotte en vol.</div>`);
   h += `<h3>Garnisons</h3><div class="list">` + owned('me').filter(p => shipCount(p.ships)).map(p => `<button data-act="open" data-v="${p.id}"><span>${esc(p.name)}<br><small>${SK.filter(k => p.ships[k]).map(k => p.ships[k] + ' ' + SHIP[k].n.toLowerCase()).join(', ')}</small></span><span>${Math.round(milPow(p.ships))}</span></button>`).join('') + `</div>`;
@@ -671,8 +672,9 @@ function aim(tk, tid) {
   let warn = '';
   if (T.mis === 'pve') { const z = Z(tid), mine = milPow(T.ships) * atkM(me) * hpM(me), zp = z.sc.me != null ? zonePower(z) : zonePower({guards: ZT[z.tier - 1].g, tier: z.tier}); warn = `<p>Votre puissance : <b>${Math.round(mine)}</b> · Gardiens ${z.sc.me != null ? '' : '(estimation) '}: <b>${Math.round(zp)}</b>${mine < zp * 1.2 ? ' — <span class="warnc">risqué</span>' : ''}</p>`; }
   if (T.mis === 'mine') { const p = P(tid); warn = `<p>Soute : <b>${fleetCargo(T.ships)}</b> · sondes (trouvailles rares) : <b>${T.ships.son || 0}</b></p><p class="mut">Sur place, la flotte extrait seule et vous pouvez miner à la main dans la vue planète. Elle rentre décharger quand la soute est pleine.</p><p>Gisements restants : ${Math.round(p.rsv.M / p.res0.M * 100)} % métal${p.res0.C ? ` · ${Math.round(p.rsv.C / p.res0.C * 100)} % cristaux` : ''}</p>`; }
-  if (T.mis === 'sup') warn = `<p>Coût : ${costHTML(me, STATION.cost)} · stations ${stationsOf('me').length}/${stationCap(me)}</p><p class="mut">Le système ${esc(SY(P(tid).sys).name)} entrera dans votre zone de supervision : vous y verrez toutes les flottes et serez prévenu de chaque intrusion. Les vaisseaux rentrent ensuite.</p>`;
-  if (T.mis === 'atk' && !P(tid).owner) { const so = SY(P(tid).sys).sup; warn = `<p>Cible : la station de supervision de ${esc(F(so.o).name)} (${STATION.guns} batteries). Votre puissance : <b>${Math.round(milPow(T.ships) * atkM(me) * hpM(me))}</b></p>`; }
+  if (T.mis === 'sup') warn = `<p>Coût : ${costHTML(me, STATION.cost)} · stations ${stationsOf('me').length}/${stationCap(me)}</p><p class="mut">La zone autour de ${esc(SY(P(tid).sys).name)} entrera dans votre supervision : vous y verrez toutes les flottes et serez prévenu de chaque entrée. La planète vous est réservée ; les autres planètes restent colonisables par tous. Les vaisseaux rentrent ensuite.</p>`;
+  if (T.mis === 'col') warn = `<p>Le vaisseau emporte <b>${COLONY.pop} M de colons</b> de ${esc(P(T.from).name)} et des matériaux (${costHTML(me, COLONY.cost)}) : la colonie démarre avec Habitations, Fermes et Camp de récolteurs.</p><p class="mut">S’il ne peut pas se poser, colons et matériaux reviennent.</p>`;
+  if (T.mis === 'atk' && !P(tid).owner) { const so = P(tid).st; warn = `<p>Cible : la station de supervision de ${esc(F(so.o).name)} (${STATION.guns} batteries). Votre puissance : <b>${Math.round(milPow(T.ships) * atkM(me) * hpM(me))}</b></p>`; }
   else if (T.mis === 'atk') { const p = P(tid); warn = `<p>Votre puissance : <b>${Math.round(milPow(T.ships) * atkM(me) * hpM(me))}</b>${me.intel[tid] ? ` · Défense observée : <b>${Math.round(defPower(p))}</b>` : ' · défenses inconnues'}</p>`; }
   modal({title: `${missionName(T.mis)} : ${tn}`, html: `<p>Départ de ${esc(P(T.from).name)} · ${SK.filter(k => T.ships[k]).map(k => T.ships[k] + ' ' + SHIP[k].n.toLowerCase()).join(', ')}</p><p>Durée du trajet : <b>${rt(eta)}</b></p>${warn}`,
     choices: [{l: 'Lancer la flotte', p: 1, fn: () => { const r = doAction('launch', {from: T.from, tk, tid, ships: T.ships, mis: T.mis}); if (typeof r === 'string') { toast(r); return; } log(`${missionName(T.mis)} : flotte en route vers ${esc(tn)}, arrivée dans ${rt(eta)}.`); GX.target = null; UI.comp = zero(); GX.sel = null; }}, {l: 'Annuler'}]});
