@@ -247,8 +247,10 @@ export function initGalaxy(canvas) {
     // recliquer sur ce qui est déjà sélectionné le garde sélectionné (la planète tourne et la caméra se recentre : on tolère l'écart)
     const sel = GX.sel; if (sel && (!h || (h.k === 's' && sel.k === 'p'))) { const sp = sel.k === 'p' ? planetOnMap(sel.id) : (o => scr(o.x, o.y || 0, o.z))(objPos(sel)); if (sp && Math.hypot(sp.x - e.clientX, sp.y - e.clientY) < (touch ? 48 : 30)) h = sel; }
     if (L && now - L.t < 420 && Math.hypot(e.clientX - L.x, e.clientY - L.y) < (touch ? 40 : 24) && (h || L.h)) { lastTap = null; bus.emit('dpick', L.h || h); return; }
-    lastTap = {t: now, x: e.clientX, y: e.clientY, h}; bus.emit('pick', h);
-    if (touch && !GX.target) bus.emit('tapinfo', h && h.k === 'p' ? h : h ? null : territoryAt(e.clientX, e.clientY), e.clientX, e.clientY); // au doigt : fiche flottante de la planète ou de l'empire touché
+    // clic dans une zone de supervision (hors de tout objet) : on sélectionne le système de cette zone, la caméra s'y centre
+    const terr = !h && !GX.target ? territoryAt(e.clientX, e.clientY) : null;
+    lastTap = {t: now, x: e.clientX, y: e.clientY, h}; bus.emit('pick', h || (terr ? {k: 's', id: terr.sys} : null));
+    if (touch && !GX.target) bus.emit('tapinfo', h && h.k === 'p' ? h : h ? null : terr, e.clientX, e.clientY); // au doigt : fiche flottante de la planète ou de l'empire touché
   });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
 }
