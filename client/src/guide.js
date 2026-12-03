@@ -1,5 +1,7 @@
 // ===== Guide du joueur : les tableaux sont tirés des données du jeu, ils restent donc toujours à jour =====
 import {BLD, BORDER, PROJ, TECH, SHIP, SK, ZT, ARTS, DOCS, PT} from './data.js';
+import {initPWA} from './pwa.js';
+initPWA('site');
 
 const $ = s => document.querySelector(s);
 const cost = c => Object.entries(c).map(([k, v]) => `<span class="r"><i class="res-${k}"></i>${v.toLocaleString('fr-FR')}</span>`).join(' ');

@@ -2,9 +2,16 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Cosmic Reign</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#070b1c">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/app/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Cosmic Reign">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -207,7 +214,7 @@ code{background:rgba(255,255,255,.07);padding:1px 5px;border-radius:4px;font-siz
 #nav .btn{gap:5px}#nav .btn svg{flex:none}
 .badge{font-style:normal;background:var(--war);color:#fff;border-radius:99px;font-size:10px;font-weight:700;padding:0 5px;line-height:15px}
 @media (max-width:900px){
- :root{--toph:74px;--navh:60px}
+ :root{--toph:calc(74px + env(safe-area-inset-top));--navh:calc(60px + env(safe-area-inset-bottom))}
  /* barre du haut : ressources puis état, défilables, sans logo */
  #top{top:0;left:0;right:0;border-radius:0;border-width:0 0 1px;backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(8,12,26,.96);padding:6px 10px 5px;gap:4px;flex-wrap:wrap;padding-top:calc(6px + env(safe-area-inset-top))}
  #top .logo{display:none}

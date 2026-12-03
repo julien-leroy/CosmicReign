@@ -8,6 +8,7 @@ import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates,
 import {startBuild, cancelBuild, startProj, startResearch, queueShips, launch, travelTime, inRange, maxShield, zonePower, defPower, zoneMult,
   rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, fleetSpeed, capCost, CAP_CD, dispatch, OFFER, score, fleetCargo, fleetStam, fleetStamMax, turretStats, GOALS, openRaids, canJoinRaid, raidWindow, atkWait,
   fleetVisible, zoneAt, supOf, supCheck, stationCap, stationsOf, interceptWhy, stationTargets, stationETA, stationReach, staAtkWhy, rebelWait, missileWhy, missileDmg, missileRange} from './sim.js';
+import {goFullscreen} from './pwa.js';
 import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt, saveCam, restoreCam, diveTo, vignette, riseFrom, planetOnMap, iconImg, ranking} from './galaxy.js';
 import {PV, openPlanet, closePlanet, planetView, focusBuilding, planetIntro, planetCenter} from './planet.js';
 import {tunnel} from './tunnel.js';
@@ -550,6 +551,7 @@ function drSettings() {
     <div class="acts"><button class="btn pri" data-act="stsave">Enregistrer le profil</button><span class="mut sm" id="st-msg"></span></div>`;
   { const v = vol(), sl = (k, l, val) => `<label class="fl" for="vol-${k}">${l} <b id="vol-${k}-v">${Math.round(val * 100)} %</b></label><input type="range" class="rng" id="vol-${k}" data-vol="${k}" min="0" max="100" step="5" value="${Math.round(val * 100)}">`;
     h += `<h3>Son</h3>${sl('music', 'Musique', v.music)}${sl('sfx', 'Bruitages et alertes', v.sfx)}<div class="acts"><button class="btn ${v.mute ? 'pri' : ''}" data-act="mute">${v.mute ? 'Réactiver le son' : 'Couper tout le son'}</button></div><p class="mut sm">La musique suit votre position : galaxie, colonie, et combat dès qu’une bataille éclate ou qu’une attaque approche.</p>`; }
+  { const el = document.documentElement, full = !!(document.fullscreenElement || document.webkitFullscreenElement); if (el.requestFullscreen || el.webkitRequestFullscreen) h += `<h3>Affichage</h3><div class="acts"><button class="btn" data-act="fullscr">${full ? 'Quitter le plein écran' : 'Passer en plein écran'}</button></div>`; }
   h += `<h3>Qualité graphique</h3><div class="qopts">${Object.entries(QUALS).map(([k, q]) => `<button class="${SET.quality === k ? 'on' : ''}" data-act="stqual" data-v="${k}"><b>${q.n}</b><span>${q.d}</span></button>`).join('')}</div>
     <p class="mut sm">Le changement s’applique tout de suite. Le lissage des bords suit au prochain chargement de la page.</p>`;
   const perm = typeof Notification === 'undefined' ? 'none' : Notification.permission;
@@ -850,6 +852,7 @@ function act(b) {
       const r = doAction('profile', a); if (r) { toast(r); return; }
       document.documentElement.style.setProperty('--me', F('me').color); if (!NET.on) save(); last.drawer = null; toast('Profil enregistré.'); break;
     }
+    case 'fullscr': if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document); else goFullscreen(); setTimeout(() => { last.drawer = null; renderAll(true); }, 400); break;
     case 'tutoagain': G().tut = 0; UI.drawer = null; break;
     case 'map': goMap(); restoreCam(); break;
     case 'bmenu': { const B = document.body.classList, open = !UI.drawer && UI.ptab === 'b' && B.contains('sheet-full'); UI.drawer = null; UI.ptab = 'b'; if (open) B.remove('sheet-full'); else { B.remove('sheet-min'); B.add('sheet-full'); setTimeout(() => { const t = document.querySelector('#pside .tabs'); if (t) t.scrollIntoView({block: 'start', behavior: 'smooth'}); }, 60); } break; }

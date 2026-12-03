@@ -6,6 +6,7 @@ import {step, SIMF} from './sim.js';
 import {initGalaxy, buildGalaxy, renderGalaxy, setGalaxyVisible, focusOn, GX} from './galaxy.js';
 import {initPlanet, renderPlanet, PV} from './planet.js';
 import {UI, NET, renderAll, initStart, initNetStart, goPlanet, catchupSummary} from './ui.js';
+import {initPWA} from './pwa.js';
 
 const $ = s => document.querySelector(s);
 let lastT = performance.now(), uiT = 0, saveT = 0, srvT = 20, acc = 0, pollT = 3;
@@ -124,7 +125,11 @@ async function boot() {
   }
   initGalaxy($('#c')); initPlanet($('#pc')); setGalaxyVisible(true);
   if (!API) { const h = document.querySelector('.home'); if (h) h.remove(); }
-  const uni = new URLSearchParams(location.search).get('u');
+  initPWA('game');
+  let uni = new URLSearchParams(location.search).get('u');
+  // lancée depuis l'icône de l'appli : on reprend le dernier univers joué
+  if (!uni && new URLSearchParams(location.search).get('app') && API) { try { uni = localStorage.getItem('cr-last-u'); } catch (e) {} if (uni) history.replaceState(null, '', 'play.html?u=' + encodeURIComponent(uni)); }
+  if (uni) try { localStorage.setItem('cr-last-u', uni); } catch (e) {}
   if (API && uni) { requestAnimationFrame(loop); await netBoot(uni); return; }
   const local = loadSave(), remote = await serverLoad();
   const saved = [local, remote].filter(x => x && x.v === 3 && x.started).sort((a, b) => b.savedAt - a.savedAt)[0] || null;

@@ -1,5 +1,7 @@
 // ===== Site de présentation : univers ouverts, création, classement =====
 import {AIS, AI_LEVELS, AI_MAX, DOCS, GSIZES} from './data.js';
+import {initPWA} from './pwa.js';
+initPWA('site');
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' M' : n >= 1e4 ? Math.round(n / 1e3) + ' k' : String(Math.round(n));
