@@ -181,7 +181,7 @@ export const TRAVEL = {rate: .3, ev: [
   {k: 'storm', w: 12, n: 'Tempête ionique'}, {k: 'worm', w: 8, n: 'Couloir gravitationnel'}, {k: 'comet', w: 10, n: 'Comète cristalline'},
   {k: 'distress', w: 10, n: 'Signal de détresse'}]};
 // pillards de l'espace : l'empire qui écrase le classement attire des raids PvE, d'autant plus violents que l'écart est grand
-export const PILLAGE = {gap: 1.6, check: 30 * 60, cd: 8 * 3600, base: .35, loot: .12, minScore: 400};
+export const PILLAGE = {gap: 2, max: 5, check: 30 * 60, cd: 12 * 3600, base: .3, loot: .08, minPl: 5, minScore: 1500};
 export const EMBLEMS = 16; // icons/emblem-1..16.png, pictogrammes blancs teintés à la couleur de l'empire
 export const PCOLORS = ['#3ad1ff', '#ff7ad9', '#f2f4ff', '#c6ff4a', '#7aa7ff', '#8af5d0', '#ff9e8a', '#ffd9f0'];
 
