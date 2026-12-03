@@ -7,7 +7,7 @@ import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates,
   generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites, foodOf, startWhy, startRisk, worldOpen, freeWorlds, stamMs, allyProj} from './state.js';
 import {startBuild, cancelBuild, startProj, startResearch, queueShips, launch, travelTime, inRange, maxShield, zonePower, defPower, zoneMult,
   rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, capCost, CAP_CD, dispatch, OFFER, score, fleetCargo, fleetStam, fleetStamMax, turretStats, GOALS, openRaids, canJoinRaid, raidWindow, atkWait} from './sim.js';
-import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt, saveCam, restoreCam, diveTo, vignette} from './galaxy.js';
+import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt, saveCam, restoreCam, diveTo, vignette, riseFrom} from './galaxy.js';
 import {PV, openPlanet, closePlanet, planetView, focusBuilding, planetIntro} from './planet.js';
 
 const $ = s => document.querySelector(s);
@@ -785,6 +785,11 @@ bus.on('phover', (h, x, y) => {
   tip.style.display = 'block'; tip.style.left = (x + 16) + 'px'; tip.style.top = (y + 14) + 'px';
 });
 bus.on('pclick', h => { sheetUp(); if (h.k === 'b' && P(PV.pid).owner === 'me') { UI.drawer = null; UI.ptab = h.id === 'cha' ? 'y' : 'b'; renderAll(true); const el = document.getElementById('bld-' + h.id); if (el) { el.scrollIntoView({block: 'center', behavior: 'smooth'}); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1200); } } });
+// sortie d'une planète par le dézoom : vignette éclair, puis la carte s'ouvre sur la planète et recule
+bus.on('planetOut', () => {
+  if (UI.view !== 'planet' || UI.outing) return; const pid = PV.pid; UI.outing = true; vignette(true);
+  setTimeout(() => { UI.outing = false; goMap(); GX.sel = {k: 'p', id: pid}; riseFrom(pid); vignette(false); renderAll(true); }, 200);
+});
 bus.on('modal', m => modal(m));
 bus.on('toast', m => toast(m));
 bus.on('mined', () => renderAll());

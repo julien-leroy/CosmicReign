@@ -613,6 +613,10 @@ class FreeOrbit {
     addEventListener('pointerup', up); addEventListener('pointercancel', up);
     addEventListener('pointermove', e => { const d = this.drag; if (!d || d.id !== e.pointerId) return; const k = 2.6 / Math.max(300, el.clientHeight) * this.rotateSpeed / .5; this.vx = -(e.clientX - d.x) * k; this.vy = -(e.clientY - d.y) * k; this.apply(this.vx, this.vy); d.x = e.clientX; d.y = e.clientY; });
     addEventListener('pointerup', e => { if (this.drag && this.drag.id === e.pointerId) this.drag = null; });
+    // au dézoom maximal, insister encore fait remonter vers la carte galactique (molette ou pincement)
+    const out = amt => { const now = performance.now(); if (!this.push || now - this.push.t > 700) this.push = {v: 0, t: now}; this.push.v += amt; this.push.t = now; if (this.push.v > 1) { this.push = null; bus.emit('planetOut'); } };
+    el.addEventListener('wheel', e => { if (e.deltaY > 0 && !(R && R.intro) && this.cam.position.distanceTo(this.target) >= this.maxDistance - .08 && (this.zoomTo == null || this.zoomTo >= this.maxDistance - .08)) out(Math.min(.6, Math.abs(e.deltaY) / 260)); }, {passive: true});
+    addEventListener('pointermove', e => { if (this.pts.size !== 2 || !this.pts.has(e.pointerId)) { this.lp = null; return; } const [a, b] = [...this.pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (this.lp && d < this.lp && this.cam.position.distanceTo(this.target) >= this.maxDistance - .08 && !(R && R.intro)) out((this.lp - d) / 120); this.lp = d; });
     el.addEventListener('wheel', e => { e.preventDefault(); const len = this.cam.position.distanceTo(this.target); this.zoomTo = clamp((this.zoomTo || len) * Math.exp(Math.sign(e.deltaY) * Math.min(.3, Math.abs(e.deltaY) * .0012 * this.zoomSpeed)), this.minDistance, this.maxDistance); }, {passive: false});
   }
   apply(ax, ay) {

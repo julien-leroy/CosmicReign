@@ -476,6 +476,22 @@ function diveStep(dt) {
   if (k >= 1) { R.dive = null; document.getElementById('c').style.zIndex = ''; D.done(); }
   return true;
 }
+// remontée : on quitte une planète en dézoomant au-delà du maximum ; la carte s'ouvre tout près d'elle puis recule vite
+export function riseFrom(pid) {
+  if (!R) return; const p = P(pid), s = SY(p.sys), a = p.ang + performance.now() / 1000 * .02 / (p.orb + 1), r = orbitR(p.orb);
+  const at = new THREE.Vector3(s.x + Math.cos(a) * r, s.y || 0, s.z + Math.sin(a) * r), dir = R.cam.position.clone().sub(R.ctl.target).normalize();
+  if (dir.y < .35) { dir.y = .5; dir.normalize(); }
+  R.focus = null; R.dive = null; R.selKey = selKey(); R.ctl.target.copy(at); R.cam.position.copy(at).addScaledVector(dir, planetR(p) * 2.4);
+  R.rise = {el: 0, dur: 420, L0: planetR(p) * 2.4, L1: 30, dir, pid};
+}
+function riseStep(dt) {
+  const D = R.rise; if (!D) return false; D.el += Math.min(dt * 1000, 40);
+  const k = Math.min(1, D.el / D.dur), e = 1 - Math.pow(1 - k, 3), p = P(D.pid), s = SY(p.sys), a = p.ang + performance.now() / 1000 * .02 / (p.orb + 1), r = orbitR(p.orb);
+  R.ctl.target.set(s.x + Math.cos(a) * r * (1 - e), s.y || 0, s.z + Math.sin(a) * r * (1 - e)); // on glisse de la planète vers son système
+  R.cam.position.copy(R.ctl.target).addScaledVector(D.dir, D.L0 * Math.pow(D.L1 / D.L0, e));
+  if (k >= 1) R.rise = null;
+  return true;
+}
 export function objPos(o) { return o.k === 'z' ? Z(o.id) : o.k === 's' ? SY(o.id) : SY(P(o.id).sys); }
 // la vue de la carte est conservée quand on passe sur une planète puis qu'on revient
 export function saveCam() { if (R) R.saved = {p: R.cam.position.clone(), t: R.ctl.target.clone()}; }
@@ -585,7 +601,7 @@ export function renderGalaxy(dt) {
     R.ctl.maxDistance = D; const off = R.cam.position.clone().sub(R.ctl.target), L = off.length();
     if (L > D) { off.setLength(D); R.cam.position.copy(R.ctl.target).add(off); }
     if (!R.focus && !R.dive && !GX.target) { const k = clamp((L - D * .72) / (D * .28), 0, 1); if (k > 0 && R.ctl.target.lengthSq() > .01) { const d = R.ctl.target.clone().multiplyScalar(-.08 * k); R.ctl.target.add(d); R.cam.position.add(d); } } }
-  if (!diveStep(dt)) { followSel(); viewOffset(); R.ctl.update(); } else R.cam.lookAt(R.ctl.target); R.renderer.render(R.scene, R.cam); labels();
+  if (!diveStep(dt) && !riseStep(dt)) { followSel(); viewOffset(); R.ctl.update(); } else R.cam.lookAt(R.ctl.target); R.renderer.render(R.scene, R.cam); labels();
 }
 export function setGalaxyVisible(v) { GX.visible = v; document.getElementById('c').style.display = v ? 'block' : 'none'; document.getElementById('labels').style.display = v ? 'block' : 'none'; }
 export function screenOf(o) { const p = objPos(o); return scr(p.x, p.y, p.z); }
