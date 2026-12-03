@@ -2,7 +2,7 @@ import {planetLook, gen, dirFromUV} from './terrain.js';
 // ===== Carte galactique (Three.js) : disque spiral en relief, nébuleuses, niveaux de détail =====
 import {PT, STARS, ZT} from './data.js';
 import {st, F, P, SY, Z, majors, owned, range, bus, esc, rnd, clamp} from './state.js';
-import {fleetPos, atWar} from './sim.js';
+import {fleetPos, atWar, fleetVisible} from './sim.js';
 import {galaxyShape, sample, armAngle as shapeArm} from './gshape.js';
 import {Q} from './settings.js';
 
@@ -380,24 +380,28 @@ function buildTerritory() {
   const del = window.d3.Delaunay.from(pts), vor = del.voronoi([-560 * GK, -560 * GK, 560 * GK, 560 * GK]);
   const lines = {}, fills = {};
   for (let i = 0; i < n; i++) {
-    const s = G.systems[i]; if (!s.owner) continue;
+    const s = G.systems[i], so = s.owner || (s.sup && s.sup.o); if (!so) continue;
     const poly = vor.cellPolygon(i); if (!poly) continue;
     // on limite la cellule à un rayon autour de l'étoile (frontières plus organiques)
     const cl = poly.map(([x, z]) => { const dx = x - s.x, dz = z - s.z, d = Math.hypot(dx, dz), m = 42; return d > m ? [s.x + dx / d * m, s.z + dz / d * m] : [x, z]; });
     const shape = new THREE.Shape(cl.slice(0, -1).map(([x, z]) => new THREE.Vector2(x, -z)));
     const gg = new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2); gg.translate(0, -4.5, 0);
-    (fills[s.owner] = fills[s.owner] || []).push(gg);
+    (fills[so] = fills[so] || []).push(gg);
     const nbs = [...del.neighbors(i)];
     for (let k = 0; k < cl.length - 1; k++) {
       const p = cl[k], q = cl[k + 1], mx = (p[0] + q[0]) / 2, mz = (p[1] + q[1]) / 2, di = Math.hypot(mx - s.x, mz - s.z);
       let j = -1, bd = Infinity;
       for (const c of nbs) { const e = Math.abs(Math.hypot(mx - pts[c][0], mz - pts[c][1]) - di); if (e < bd) { bd = e; j = c; } }
-      const oj = j >= 0 && j < n && bd < 1 ? G.systems[j].owner : null;
-      if (oj === s.owner) continue;
-      const arr = lines[s.owner] = lines[s.owner] || [];
+      const oj = j >= 0 && j < n && bd < 1 ? (G.systems[j].owner || (G.systems[j].sup && G.systems[j].sup.o)) : null;
+      if (oj === so) continue;
+      const arr = lines[so] = lines[so] || [];
       const P1 = [p[0] + (s.x - p[0]) * .04, p[1] + (s.z - p[1]) * .04], Q1 = [q[0] + (s.x - q[0]) * .04, q[1] + (s.z - q[1]) * .04];
       arr.push(P1[0], -4.4, P1[1], Q1[0], -4.4, Q1[1]);
     }
+  }
+  for (const s of G.systems) if (s.sup && F(s.sup.o)) {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(7.5, 8.4, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({color: F(s.sup.o).color, transparent: true, opacity: .8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide}));
+    ring.position.set(s.x, (s.y || 0) - 1, s.z); T.add(ring);
   }
   for (const fid in fills) {
     for (const gg of fills[fid]) T.add(new THREE.Mesh(gg, new THREE.MeshBasicMaterial({color: F(fid).color, transparent: true, opacity: fid === 'me' ? .1 : .065, depthWrite: false, side: THREE.DoubleSide})));
@@ -484,6 +488,8 @@ let lastTap = null;
 export function pickAt(x, y, rad = 14) {
   if (!R || !st.G) return null;
   let best = null, bd = 1e9;
+  for (const [id, m] of R.fleets) { const s = scr(m.position.x, m.position.y, m.position.z); if (!s) continue; const dd = Math.hypot(s.x - x, s.y - y); if (dd < rad && dd < bd) { bd = dd; best = {k: 'f', id}; } }
+  if (best) return best;
   if (R.detailK > .3) for (const [sid, d] of R.detail) for (const q of d.planets) {
     const w = q.m.getWorldPosition(new THREE.Vector3()), s = scr(w.x, w.y, w.z); if (!s) continue;
     const dd = Math.hypot(s.x - x, s.y - y); if (dd < rad && dd < bd) { bd = dd; best = {k: 'p', id: q.p.id}; }
@@ -542,7 +548,7 @@ function aimedPlanet() {
   for (const [, d] of R.detail) for (const q of d.planets) { q.m.getWorldPosition(v); const dd = v.distanceTo(R.ctl.target); if (dd < bd) { bd = dd; best = q.p.id; } }
   return bd < 40 ? best : null;
 }
-export function objPos(o) { return o.k === 'z' ? Z(o.id) : o.k === 's' ? SY(o.id) : SY(P(o.id).sys); }
+export function objPos(o) { if (o.k === 'f') { const fl = st.G.fleets.find(x => x.id === o.id); return fl ? fleetPos(fl) : {x: 0, y: 0, z: 0}; } return o.k === 'z' ? Z(o.id) : o.k === 's' ? SY(o.id) : SY(P(o.id).sys); }
 // la vue de la carte est conservée quand on passe sur une planète puis qu'on revient
 export function saveCam() { if (R) R.saved = {p: R.cam.position.clone(), t: R.ctl.target.clone()}; }
 export function restoreCam() { if (R && R.saved) { R.focus = null; R.cam.position.copy(R.saved.p); R.ctl.target.copy(R.saved.t); R.ctl.update(); R.selKey = selKey(); } }
@@ -617,6 +623,7 @@ const coneGeo = (() => { const g = new THREE.ConeGeometry(1.6, 4.6, 4); g.rotate
 function fleets() {
   const G = st.G, seen = new Set(), segs = [], cols = [], tmp = new THREE.Vector3();
   for (const fl of G.fleets) {
+    if (!fleetVisible('me', fl)) continue; // brouillard : hors de nos zones de supervision, on ne voit rien
     seen.add(fl.id);
     let m = R.fleets.get(fl.id);
     if (!m) { m = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({color: F(fl.owner).color})); R.fleetG.add(m); R.fleets.set(fl.id, m); }

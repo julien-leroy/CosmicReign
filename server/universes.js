@@ -1,7 +1,7 @@
 // Univers partagés : chaque univers est simulé ici, en continu, avec le même code que le client.
 import crypto from 'node:crypto';
 import {st, F, P, majors, owned, generate, newFaction, startOk, startWhy, freeWorlds, aiPseudo} from '../client/src/state.js';
-import {step, presim, joinPlayer, dispatch, score} from '../client/src/sim.js';
+import {step, presim, joinPlayer, dispatch, score, fleetVisible} from '../client/src/sim.js';
 
 const U = new Map();
 const AI_KEYS = new Set(['ai', 'lvl', 'aiT', 'dipT', 'tgt', 'st', 'home', 'lastOffer', 'inbox', 'allyAsk', 'msgAt']);
@@ -43,7 +43,9 @@ export function persist(db) { db.tx(() => { for (const u of U.values()) db.saveU
 export function snapshot(u, token) {
   const m = u.members.get(token), fid = m ? m.fid : null;
   // les empires IA se présentent comme des joueurs : rien dans l'instantané ne les distingue
-  const txt = JSON.stringify(u.G, function (k, v) {
+  const txt = withG(u, () => JSON.stringify(u.G, function (k, v) {
+    // brouillard : seules les flottes visibles depuis ses zones de supervision (et celles de ses alliés selon leurs projets)
+    if (k === 'fleets' && Array.isArray(v) && this === u.G) return fid ? v.filter(fl => fleetVisible(fid, fl)) : [];
     // messages : le joueur ne reçoit que le canal général, ses messages privés et ceux de son alliance
     if (k === 'msgs' && Array.isArray(v)) return v.filter(m => !m.to || m.from === fid || m.to === fid || (m.tos && m.tos.includes(fid))).slice(-150);
     if (this && this.rel && typeof this.rel === 'object' && 'doc' in this) {
@@ -52,7 +54,7 @@ export function snapshot(u, token) {
       if (k === 'human') return !this.npc;
     }
     return v;
-  });
+  }));
   const g = fid ? txt.split(`"${fid}"`).join('"me"') : txt;
   const meta = info(u); meta.joined = !!fid;
   return `{"meta":${JSON.stringify(meta)},"G":${g}}`;

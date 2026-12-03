@@ -150,10 +150,15 @@ export const ATK_CD = {1: 3600, 3: 1800, 10: 600};
 // projets d'alliance : financés à deux, actifs tant que l'alliance tient
 export const APROJ = {
   route: {n: 'Route commerciale', d: 'Un couloir marchand relie vos deux empires : +6 % de métal, d’énergie et de cristaux pour chacun (jusqu’à +18 % avec plusieurs routes).', cost: {M: 24000, E: 18000, C: 9000}},
+  rad1: {n: 'Réseau de veille partagé', d: 'Vos stations mutualisent leurs relevés : chacun voit les flottes présentes dans la zone de supervision de l’autre.', cost: {M: 3000, E: 2500, C: 1200}},
+  rad2: {n: 'Liaison tactique intégrée', req: 'rad1', d: 'Vous voyez toutes les flottes de votre allié où qu’elles soient et ce qu’elles font, et vous êtes prévenu dès qu’une menace entre sur son territoire.', cost: {M: 16000, E: 14000, C: 8000}},
   accel: {n: 'Accélérateur de particules', d: 'Un anneau propulse les flottes entre vos deux territoires : vitesse ×2,5 et portée ×1,5 pour tout trajet d’une planète de l’un vers une planète de l’autre.', cost: {M: 40000, E: 45000, C: 20000}}
 };
 // extraction manuelle : trois améliorations d'empire, presque gratuites au début, exponentielles ensuite
 // cadence : un coup de pioche récupéré toutes les 5 s au départ, 1 s au maximum (niveau 10, très cher)
+// zones de supervision : une colonie supervise son système ; une station en revendique un sans le coloniser
+export const STATION = {n: 'Station de supervision', cost: {M: 400, E: 150, C: 200}, R: 46, guns: 6, atk: 15, hp: 80, scout: 2 * 3600};
+export const MIS_N = {col: 'Colonisation', atk: 'Assaut', pve: 'Expédition PvE', scout: 'Reconnaissance', move: 'Transfert', mine: 'Expédition minière', ret: 'Retour', raid: 'Raid commun', sup: 'Station de supervision', int: 'Interception'};
 export const MINE_UP = {
   cd: {n: 'Cadence d’extraction', d: 'Vos équipes récupèrent plus vite : un coup de pioche toutes les {v}.', max: 10, v: L => Math.max(1, 5 * Math.pow(.85, L)), cost: L => ({M: Math.round(40 * Math.pow(2.3, L)), E: Math.round(25 * Math.pow(2.3, L))})},
   yld: {n: 'Outils d’extraction', d: 'Chaque coup rapporte davantage : rendement {v}.', max: 12, v: L => 1 + .25 * L, cost: L => ({M: Math.round(60 * Math.pow(2, L)), C: Math.round(10 * Math.pow(2, L))})},
