@@ -1,8 +1,9 @@
 import {planetLook, gen, dirFromUV} from './terrain.js';
 // ===== Carte galactique (Three.js) : disque spiral en relief, nébuleuses, niveaux de détail =====
 import {PT, STARS, ZT} from './data.js';
+export {battleCenter};
 import {st, F, P, SY, Z, majors, owned, range, bus, esc, rnd, clamp, embOf, zero} from './state.js';
-import {fleetPos, atWar, fleetVisible, supOf, score, rel, battleVisible} from './sim.js';
+import {fleetPos, atWar, fleetVisible, supOf, score, rel, battleVisible, battlePos} from './sim.js';
 import {BATTLE, COMBAT} from './data.js';
 import {galaxyShape, sample, armAngle as shapeArm} from './gshape.js';
 import {Q, phone} from './settings.js';
@@ -747,8 +748,8 @@ function marks() {
   for (const x of ranking()) { const f = x.f; if (f.capital == null) continue; const s = SY(P(f.capital).sys), r = f.id === me ? 'self' : rel(me, f.id);
     req.push({id: 'b' + f.id, o: {k: 's', id: s.id}, p: {x: s.x, y: (s.y || 0) + 14, z: s.z}, icon: null, g: 'ban', c: f.color, ban: 1, emb: embOf(f), rank: x.rank, rel: f.vassalOf === me ? 'prot' : F(me).vassalOf === f.id ? 'tut' : r, edge: false, n: 0, sel: false}); }
   // batailles visibles : une icône d'épées croisées au-dessus de la planète (pulsante si on y est engagé)
-  for (const B of G.battles || []) { if (B.end || !battleVisible(me, B)) continue; const pp = objPos({k: 'p', id: B.pid}), mine = B.att === me || B.def === me || (B.side || []).includes(me);
-    req.push({id: 'w' + B.id, o: {k: 'p', id: B.pid}, bat: B.id, p: {x: pp.x, y: pp.y + 7, z: pp.z}, icon: 'battle', g: 'bat', c: '#ff5a5f', hostile: false, threat: mine, edge: mine, n: 0, sel: false}); }
+  for (const B of G.battles || []) { if (B.end || !battleVisible(me, B)) continue; const pp = battleCenter(B), mine = B.att === me || B.def === me || (B.side || []).includes(me);
+    req.push({id: 'w' + B.id, o: B.kind === 'z' ? {k: 'z', id: B.zid} : B.kind === 's' ? {k: 's', id: B.sid} : {k: 'p', id: B.pid}, bat: B.id, p: {x: pp.x, y: pp.y + 7, z: pp.z}, icon: 'battle', g: 'bat', c: '#ff5a5f', hostile: false, threat: mine, edge: mine, n: 0, sel: false}); }
   for (const s of G.systems) if (s.sta && F(s.sta.o)) req.push({id: 's' + s.id, o: {k: 's', id: s.id}, p: {x: s.x + 9, y: (s.y || 0) + 6, z: s.z}, icon: 'station', g: 'station', c: F(s.sta.o).color, hostile: atWar(me, s.sta.o), edge: false, n: 0, sta: 1, sel: GX.sel && GX.sel.k === 's' && GX.sel.id === s.id});
   // regroupe les pastilles qui se superposent
   const cells = new Map(), W = innerWidth, Hh = innerHeight, pad = 22;
@@ -848,17 +849,25 @@ function planetWorld(pid) {
   const p = P(pid), d = R.detail.get(p.sys); if (d) { const q = d.planets.find(q => q.p.id === pid); if (q) return q.m.getWorldPosition(new THREE.Vector3()); }
   const s = SY(p.sys); return new THREE.Vector3(s.x, s.y || 0, s.z);
 }
+// centre de la scène : la planète, la station (à côté de son étoile) ou le cœur de la zone PvE
+function battleCenter(B) {
+  if (B.kind === 's') { const s = SY(B.sid); return new THREE.Vector3(s.x + 9, (s.y || 0) + 3, s.z + 2); }
+  if (B.kind === 'z') { const z = Z(B.zid); return new THREE.Vector3(z.x, z.y || 0, z.z); }
+  return planetWorld(B.pid);
+}
+export const defShips = B => B.kind === 'z' ? Z(B.zid).guards : B.kind === 's' ? ((SY(B.sid).sta || {}).ships || zero()) : P(B.pid).ships;
+export const defColor = B => B.kind === 'z' ? ZT[Z(B.zid).tier - 1].col : F(B.def) ? F(B.def).color : '#ff5a5f';
 function bForces(B) {
-  const G = st.G, A = zero(), D = zero(), p = P(B.pid);
+  const G = st.G, A = zero(), D = zero(), ds = defShips(B);
   for (const fl of G.fleets) if (fl.bat === B.id) for (const k of MILK) A[k] += fl.ships[k] || 0;
-  for (const k of MILK) D[k] += p.ships[k] || 0;
+  for (const k of MILK) D[k] += ds[k] || 0;
   return {A, D, nA: MILK.reduce((a, k) => a + A[k], 0), nD: MILK.reduce((a, k) => a + D[k], 0)};
 }
 const MILK = ['chs', 'fre', 'cro', 'cui'];
 function initBattleV(B) {
   const g = new THREE.Group(); R.scene.add(g);
   const mk = col => { const m = new THREE.InstancedMesh(shipGeoB, new THREE.MeshBasicMaterial({color: col}), BCAP); m.count = 0; m.frustumCulled = false; g.add(m); return m; };
-  const V = {B, g, mA: mk(F(B.att) ? F(B.att).color : '#ff5a5f'), mD: mk(F(B.def) ? F(B.def).color : '#3ad1ff'), A: [], D: [], shots: [], booms: [], r: B.round, ph: Math.random() * 6.28, endAt: 0};
+  const V = {B, g, mA: mk(F(B.att) ? F(B.att).color : '#ff5a5f'), mD: mk(defColor(B)), core: B.kind === 's' ? .9 : B.kind === 'z' ? 1.6 : 1.4, A: [], D: [], shots: [], booms: [], r: B.round, ph: Math.random() * 6.28, endAt: 0};
   V.shield = new THREE.Mesh(new THREE.SphereGeometry(2.6, 24, 16), new THREE.MeshBasicMaterial({color: '#7fd8ff', transparent: true, opacity: .08, depthWrite: false, blending: THREE.AdditiveBlending})); g.add(V.shield);
   const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(600 * 6), 3)); lg.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(600 * 6), 3)); lg.setDrawRange(0, 0);
   V.lines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false})); V.lines.frustumCulled = false; g.add(V.lines);
@@ -872,10 +881,10 @@ function syncShips(V, arr, n, side) {
 function aliveOf(arr) { return arr.filter(s => !s.dead && !s.dying); }
 function shipPos(V, s, side, t, out) {
   const ph = V.B.phase, chg = ph === 'fight' || ph === 'bomb';
-  let rad = side === 'A' ? (chg ? 5.6 + Math.sin(t * .9 + s.rr * 9) * 1.4 : 11 + s.rr * 2) : 3.4 + s.rr * .9;
+  let rad = side === 'A' ? (chg ? 4.6 + Math.max(0, Math.sin(t * .7 + s.rr * 9)) * 4.2 + Math.sin(t * 2.1 + s.rr * 5) * .5 : 11 + s.rr * 2) : 2.9 + s.rr * 1.1 + Math.sin(t * 1.7 + s.rr * 11) * .5;
   if (side === 'A' && s.inT) { const k = Math.min(1, (performance.now() - s.inT) / 2500); rad += (1 - k) * 14; }
   const a = s.a + t * s.sp * (side === 'A' ? 1 : -1.3);
-  return out.set(Math.cos(a) * rad, s.h + (side === 'D' ? Math.sin(t * 1.3 + s.rr * 7) * .4 : 0), Math.sin(a) * rad);
+  return out.set(Math.cos(a) * rad, s.h + Math.sin(t * (side === 'D' ? 1.3 : .9) + s.rr * 7) * (side === 'D' ? .5 : 1.1), Math.sin(a) * rad);
 }
 function boomAt(V, pos, big) {
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: R.glow, color: big ? '#ffb347' : '#ffd38a', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending}));
@@ -885,15 +894,15 @@ function battleScene(dt) {
   const G = st.G, now = performance.now(), t = now / 1000, live = new Set(), far = R.cam.position.distanceTo(R.ctl.target) > 700, tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), S1 = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
   for (const B of G.battles || []) {
     if (!battleVisible('me', B)) continue; live.add(B.id);
-    const V = BV.get(B.id) || initBattleV(B); V.B = B; V.g.visible = !far; V.g.position.copy(planetWorld(B.pid));
+    const V = BV.get(B.id) || initBattleV(B); V.B = B; V.g.visible = !far; V.g.position.copy(battleCenter(B));
     if (B.end && !V.endAt) V.endAt = now;
     const f = bForces(B); syncShips(V, V.A, B.end ? 0 : f.nA, 'A'); syncShips(V, V.D, f.nD, 'D');
     // une nouvelle manche calculée : on programme ses tirs et ses pertes sur la durée de la manche
     const h = B.hist && B.hist[B.hist.length - 1];
     if (h && h.r > V.r) {
-      V.r = h.r; const dur = clamp(BATTLE.round / (G.speed || 1), 4, 12) * 1000, aA = aliveOf(V.A), aD = aliveOf(V.D);
+      V.r = h.r; const dur = Math.max(4, BATTLE.round / (G.speed || 1)) * 1000, aA = aliveOf(V.A), aD = aliveOf(V.D);
       for (const [side, k, tg, n, hit] of h.ev) {
-        const vis = Math.min(n, k === 'tur' || k === 'def' ? 6 : 9), hv = Math.round(vis * hit / Math.max(1, n));
+        const vis = Math.min(n, k === 'tur' || k === 'def' ? 14 : 22), hv = Math.round(vis * hit / Math.max(1, n));
         const from = side === 'A' ? aA : aD, to = side === 'A' ? aD : aA;
         for (let i = 0; i < vis; i++) V.shots.push({at: now + Math.random() * dur * .9, side, k, tg, hit: i < hv, from: from.length ? from[Math.floor(Math.random() * from.length)] : null, to: to.length ? to[Math.floor(Math.random() * to.length)] : null, ground: k === 'tur' || k === 'def'});
       }
@@ -916,16 +925,21 @@ function battleScene(dt) {
       }
       m.count = i; m.instanceMatrix.needsUpdate = true;
     }
+    // feu nourri : entre deux manches calculées, les escadres continuent d'échanger des tirs (sans pertes : seules celles du calcul comptent)
+    if ((B.phase === 'fight' || B.phase === 'bomb') && !B.end) { const aA = aliveOf(V.A), aD = aliveOf(V.D), rate = clamp((aA.length + aD.length) * .45, 2, 26);
+      for (let i = 0, nn = Math.floor(rate * dt + Math.random()); i < nn; i++) { const side = Math.random() < aA.length / Math.max(1, aA.length + aD.length) ? 'A' : 'D', from = side === 'A' ? aA : aD, to = side === 'A' ? aD : aA;
+        if (!from.length) continue; const tg = !to.length ? (side === 'A' ? 'tur' : null) : null; if (!to.length && side === 'D') continue;
+        V.shots.push({at: now, side, k: MILK[Math.floor(Math.random() * 3)], tg: tg || 'x', hit: Math.random() < .45, from: from[Math.floor(Math.random() * from.length)], to: to.length ? to[Math.floor(Math.random() * to.length)] : null}); } }
     // bouclier
-    const p = P(B.pid), shOn = (p.shield || 0) > 1 && !B.end; V.shield.visible = shOn; if (shOn) V.shield.material.opacity += (.08 - V.shield.material.opacity) * .1;
+    const p = B.kind === 'p' || !B.kind ? P(B.pid) : {shield: 0}, shOn = (p.shield || 0) > 1 && !B.end; V.shield.visible = shOn; if (shOn) V.shield.material.opacity += (.08 - V.shield.material.opacity) * .1;
     // tirs : un trait bref ; manqué, il file à côté
     const pos = V.lines.geometry.attributes.position, col = V.lines.geometry.attributes.color; let n = 0; const cA = new THREE.Color(F(B.att) ? F(B.att).color : '#fff'), cc = new THREE.Color();
     V.shots = V.shots.filter(sh => now < sh.at + 260);
     for (const sh of V.shots) {
       if (now < sh.at || n >= 600) continue; const age = (now - sh.at) / 260;
-      if (sh.ground) { const a = Math.random() * 6.28; tmp.set(Math.cos(a) * 1.6, 1.2, Math.sin(a) * 1.6); } else if (sh.from && !sh.from.dead) shipPos(V, sh.from, sh.side, t, tmp); else continue;
+      if (sh.ground) { const a = Math.random() * 6.28; tmp.set(Math.cos(a) * V.core, V.core * .7, Math.sin(a) * V.core); } else if (sh.from && !sh.from.dead) shipPos(V, sh.from, sh.side, t, tmp); else continue;
       if (sh.tg === 'sh') { tmp2.copy(tmp).setLength(2.6); if (age < .2) V.shield.material.opacity = Math.min(.45, V.shield.material.opacity + .05); }
-      else if (sh.tg === 'tur') tmp2.copy(tmp).setLength(1.4);
+      else if (sh.tg === 'tur') tmp2.copy(tmp).setLength(V.core);
       else if (sh.to && !sh.to.dead) shipPos(V, sh.to, sh.side === 'A' ? 'D' : 'A', t, tmp2); else continue;
       if (!sh.hit) tmp2.add(new THREE.Vector3((Math.random() - .5) * 3, (Math.random() - .5) * 2, (Math.random() - .5) * 3));
       const head = tmp.clone().lerp(tmp2, Math.min(1, age * 1.6)), tail = tmp.clone().lerp(tmp2, Math.max(0, age * 1.6 - .35));

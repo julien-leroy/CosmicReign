@@ -8,8 +8,9 @@ import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates,
   generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites, foodOf, startWhy, startRisk, worldOpen, freeWorlds, stamMs, allyProj, embOf} from './state.js';
 import {startBuild, cancelBuild, startProj, startResearch, queueShips, launch, travelTime, inRange, maxShield, zonePower, defPower, zoneMult,
   rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, fleetSpeed, capCost, CAP_CD, dispatch, OFFER, score, fleetCargo, fleetStam, fleetStamMax, turretStats, GOALS, openRaids, canJoinRaid, raidWindow, atkWait,
-  fleetVisible, zoneAt, supOf, supCheck, stationCap, stationsOf, interceptWhy, stationTargets, stationETA, stationReach, staAtkWhy, rebelWait, missileWhy, missileDmg, missileRange, metF, protLeft, battleAt, battleOf, battleVisible} from './sim.js';
+  fleetVisible, zoneAt, supOf, supCheck, stationCap, stationsOf, interceptWhy, stationTargets, stationETA, stationReach, staAtkWhy, rebelWait, missileWhy, missileDmg, missileRange, metF, protLeft, battleAt, battleOf, battleVisible, battleFor, bName} from './sim.js';
 import {goFullscreen} from './pwa.js';
+import {SV, openSite, closeSite} from './siteview.js';
 import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt, saveCam, restoreCam, diveTo, vignette, riseFrom, planetOnMap, iconImg, ranking} from './galaxy.js';
 import {PV, openPlanet, closePlanet, planetView, focusBuilding, planetIntro, planetCenter} from './planet.js';
 import {tunnel} from './tunnel.js';
@@ -241,8 +242,8 @@ function stationSide(s) {
     const from = owned('me').slice().sort((a, b) => d3(SY(a.sys), s) - d3(SY(b.sys), s))[0];
     return from ? `<div class="hint">Système libre, voisin de votre zone : une station de supervision peut s’y déployer.<div class="acts"><button class="btn sm" data-act="stgo" data-v="${s.id}" data-from="${from.id}">Envoyer une station (${rt(stationETA(me, from.id, s.id))})</button></div></div>` : '';
   }
-  const mine = sta.o === 'me', g = shipCount(sta.ships || {});
-  let h = `<h3>Station de supervision</h3><div class="row"><span>Propriétaire</span>${fspan(sta.o)}</div><div class="row"><span>Défenses</span><b>${Math.floor(sta.n ?? STATION.guns)}/${STATION.guns} batteries</b></div>`;
+  const mine = sta.o === 'me', g = shipCount(sta.ships || {}), SB = battleFor('s', s.id);
+  let h = (SB && battleVisible('me', SB) ? battleBox(SB) : '') + `<h3>Station de supervision</h3><div class="acts"><button class="btn sm" data-act="site" data-v="s:${s.id}">Observer la station</button></div><div class="row"><span>Propriétaire</span>${fspan(sta.o)}</div><div class="row"><span>Défenses</span><b>${Math.floor(sta.n ?? STATION.guns)}/${STATION.guns} batteries</b></div>`;
   h += `<div class="row"><span>Garnison</span><b>${g ? SK.filter(k => sta.ships[k]).map(k => sta.ships[k] + ' ' + SHIP[k].n.toLowerCase()).join(', ') : 'aucune'}</b></div>`;
   h += `<div class="row"><span>Prélèvement sur les colonies étrangères</span><b>${Math.round(sta.tax * 100)} %</b></div>`;
   if (mine) h += `<div class="acts">${taxBtns('sttax', s.id, sta.tax)}${g ? `<button class="btn sm" data-act="stback" data-v="${s.id}">Rappeler la garnison</button>` : ''}</div><p class="mut sm">Pour renforcer la garnison : onglet Flotte d’une planète, « Renforcer une station ». Une station sans garnison tombe vite face à une flotte ennemie.</p>`;
@@ -282,6 +283,7 @@ function sideZone(zid) {
   const z = Z(zid), zt = ZT[z.tier - 1], me = F('me'), g = G(), T = GX.target;
   const sc = z.sc.me != null;
   let h = `<div class="ph"><div><h2>${esc(z.name)}</h2><div class="sub"><span class="chip" style="--c:${zt.col}">Danger ${'★'.repeat(z.tier)}</span>${z.cd > g.t ? `<span class="chip" style="--c:#8d97b8">Pillée · revient dans ${rt(z.cd - g.t)}</span>` : ''}</div></div><button class="x" data-act="close" aria-label="Fermer">×</button></div>`;
+  { const ZB = battleFor('z', zid); if (ZB && battleVisible('me', ZB)) h += battleBox(ZB); h += `<div class="acts"><button class="btn sm" data-act="site" data-v="z:${zid}">Observer la zone</button></div>`; }
   h += `<p class="mut">${esc(zt.d)}</p>`;
   h += `<h3>Forces gardiennes</h3>`;
   h += sc ? `<div class="ships">${MIL.filter(k => z.guards[k]).map(k => `<div><b>${z.guards[k]}</b><span>${mi('ship-' + k)} ${SHIP[k].n}</span></div>`).join('') || '<div><b>0</b><span>aucune</span></div>'}</div><div class="row"><span>Puissance estimée</span><b>${Math.round(zonePower(z))}</b></div>` : `<div class="hint">Forces inconnues. Envoyez une Sonde pour les révéler (puissance typique ≈ ${Math.round(zonePower({guards: zt.g, tier: z.tier}))}).</div>`;
@@ -874,7 +876,7 @@ function renderCrumb() {
 export function goPlanet(pid, emerge) {
   const fromMap = UI.view === 'map' && GX.visible;
   if (UI.view === 'map') saveCam();
-  UI.view = 'planet'; UI.comp = zero(); openPlanet(pid, emerge); $('#tip').style.display = 'none'; $('#ghud').hidden = true; $('#ghud').dataset.st = ''; document.body.classList.remove('sheet-full');
+  closeSite(); UI.view = 'planet'; UI.comp = zero(); openPlanet(pid, emerge); $('#tip').style.display = 'none'; $('#ghud').hidden = true; $('#ghud').dataset.st = ''; document.body.classList.remove('sheet-full');
   const land = () => { setGalaxyVisible(false); planetIntro(); vignette(false); };
   if (!window.__CR_NOANIM) { sfx('warpIn', 300); tunnel('in', () => (fromMap && planetOnMap(pid)) || planetCenter(), () => planetCenter()); }
   if (fromMap && !window.__CR_NOANIM) diveTo(pid, land); else { setGalaxyVisible(false); if (!window.__CR_NOANIM) { vignette(true); setTimeout(land, 200); } }
@@ -931,6 +933,8 @@ function act(b) {
     case 'fullscr': if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document); else goFullscreen(); setTimeout(() => { last.drawer = null; renderAll(true); }, 400); break;
     case 'tutoagain': G().tut = 0; UI.drawer = null; tutoMin(false); break;
     case 'tutmin': tutoMin(true); break;
+    case 'site': { const [k, id] = v.split(':'); openSite(k, +id); break; }
+    case 'svclose': closeSite(); break;
     case 'bretreat': err(doAction('bretreat', {b: +v})); break;
     case 'bthr': err(doAction('bthr', {b: +v, v: +b.dataset.t})); break;
     case 'tutopen': tutoMin(false); UI.drawer = null; document.body.classList.remove('sheet-full'); UI.msgOpen = false; break;
@@ -1049,6 +1053,7 @@ document.addEventListener('click', e => { if (e.detail !== 0) return; const b = 
 addEventListener('keydown', e => {
   if (!G() || e.target.tagName === 'INPUT' || UI.modalOpen) return;
   if (e.key === 'Escape') {
+    if (SV.open) { closeSite(); return; }
     if (UI.drawer) UI.drawer = null;
     else if (GX.target) { const from = GX.target.from; GX.target = null; if (from != null) goPlanet(from); return; }
     else if (UI.view === 'planet' && (F('me').joined || UI.mode === 'choose')) { goMap(); restoreCam(); }
@@ -1103,9 +1108,9 @@ function planetCard(pid) {
 // fiche d'une bataille : les deux camps, leurs forces restantes et les pertes
 const SHN = {chs: 'chasseurs', fre: 'frégates', cro: 'croiseurs', cui: 'cuirassés'};
 function bSide(B, side) {
-  const g = G(), p = P(B.pid), T = zero(); let n = 0;
+  const g = G(), T = zero(); let n = 0;
   if (side === 'A') { for (const fl of g.fleets) if (fl.bat === B.id) for (const k of MIL) T[k] += fl.ships[k] || 0; }
-  else for (const k of MIL) T[k] += p.ships[k] || 0;
+  else { const ds = B.kind === 'z' ? Z(B.zid).guards : B.kind === 's' ? ((SY(B.sid).sta || {}).ships || zero()) : P(B.pid).ships; for (const k of MIL) T[k] += ds[k] || 0; }
   for (const k of MIL) n += T[k];
   return {T, n, pw: milPow(T)};
 }
@@ -1118,14 +1123,14 @@ function battleBox(B) {
   return h + '</div>';
 }
 export function battleCard(B) {
-  const p = P(B.pid), a = F(B.att), d = F(B.def), A = bSide(B, 'A'), D = bSide(B, 'D'), tot = Math.max(1, A.pw + D.pw + (p.tur || 0) * 15 + (p.shield || 0) / 5);
-  const ph = B.end ? (B.how === 'won' ? 'Planète tombée' : B.how === 'lost' ? 'Assaillants anéantis' : 'Assaillants repliés') : B.phase === 'approach' ? 'Approche : les assaillants encerclent la planète' : B.phase === 'bomb' ? 'Bombardement' : `Combat · manche ${B.round}`;
+  const p = B.kind === 'p' || !B.kind ? P(B.pid) : {tur: B.kind === 's' ? Math.round((SY(B.sid).sta || {}).n || 0) : 0, shield: 0}, a = F(B.att), zt = B.kind === 'z' ? ZT[Z(B.zid).tier - 1] : null, d = zt ? {name: 'Gardiens', color: zt.col} : F(B.def), A = bSide(B, 'A'), D = bSide(B, 'D'), tot = Math.max(1, A.pw + D.pw + (p.tur || 0) * 15 + (p.shield || 0) / 5);
+  const ph = B.end ? (B.how === 'won' ? (B.kind === 'z' ? 'Zone nettoyée' : B.kind === 's' ? 'Station détruite' : 'Planète tombée') : B.how === 'lost' ? 'Assaillants anéantis' : 'Assaillants repliés') : B.phase === 'approach' ? 'Approche : les assaillants encerclent leur cible' : B.phase === 'bomb' ? (B.kind === 's' ? 'Les derniers modules cèdent' : 'Bombardement') : B.phase === 'loot' ? 'Fouille des épaves' : `Combat · manche ${B.round}`;
   const comp = T => MIL.filter(k => T[k]).map(k => `${T[k]} ${SHN[k]}`).join(', ') || 'aucun vaisseau';
   const lost = (sd) => { let n = 0; for (const h of B.hist || []) for (const t in h.K[sd]) if (t !== 'tur') n += h.K[sd][t]; return n; };
-  return `<div class="gh-h" style="--c:#ff5a5f"><span class="gh-em bat">⚔</span><div><b>Bataille de ${esc(p.name)}</b><small>${esc(ph)}</small></div></div>
+  return `<div class="gh-h" style="--c:#ff5a5f"><span class="gh-em bat">⚔</span><div><b>${B.kind === 'z' ? 'Expédition à' : 'Bataille de'} ${esc(bName(B))}</b><small>${esc(ph)}</small></div></div>
     <div class="bvs"><i style="width:${Math.round(A.pw / tot * 100)}%;background:${a.color}"></i><i style="width:${Math.round((tot - A.pw) / tot * 100)}%;background:${d.color}"></i></div>
     <div class="bcamp"><b style="color:${a.color}">${embI(a)}${esc(a.name)}</b><small>${comp(A.T)}</small></div>
-    <div class="bcamp"><b style="color:${d.color}">${embI(d)}${esc(d.name)}</b><small>${comp(D.T)}${p.tur ? ` · ${p.tur} tourelle${p.tur > 1 ? 's' : ''}` : ''}${p.shield > 1 ? ` · bouclier ${fmt(p.shield)}` : ''}</small></div>
+    <div class="bcamp"><b style="color:${d.color}">${zt ? '' : embI(d)}${esc(d.name)}</b><small>${comp(D.T)}${p.tur ? ` · ${p.tur} ${B.kind === 's' ? 'batterie' : 'tourelle'}${p.tur > 1 ? 's' : ''}` : ''}${p.shield > 1 ? ` · bouclier ${fmt(p.shield)}` : ''}</small></div>
     <p class="gh-sub">Dernières manches : ${lost('A')} pertes chez l’assaillant, ${lost('D')} chez le défenseur.</p>`;
 }
 function ghud(o, x, y, sticky) {

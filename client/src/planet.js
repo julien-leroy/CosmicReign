@@ -1314,12 +1314,12 @@ function battlePlanet(p, dt, t) {
   const now = performance.now(), c = V3(siteOf(p)), {E, N} = tangent(siteOf(p)), e = V3(E), nn = V3(N), tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), S1 = new THREE.Vector3(1, 1, 1);
   const cnt = side => { let n = 0; if (side === 'A') { for (const fl of st.G.fleets) if (fl.bat === B.id) for (const k of ['chs', 'fre', 'cro', 'cui']) n += fl.ships[k] || 0; } else for (const k of ['chs', 'fre', 'cro', 'cui']) n += p.ships[k] || 0; return n; };
   for (const [arr, side] of [[W.A, 'A'], [W.D, 'D']]) { const want = Math.min(PBC, B.end && side === 'A' ? 0 : cnt(side)), alive = arr.filter(s => !s.dead).length; for (let i = alive; i < want; i++) arr.push({a: Math.random() * 6.283, rr: Math.random(), sp: .12 + Math.random() * .12, h: Math.random()}); }
-  const pos = (s, side, out) => { const chg = B.phase !== 'approach', rad = side === 'A' ? (chg ? .32 + s.rr * .3 : .8 + s.rr * .3) : .18 + s.rr * .25, alt = side === 'A' ? RP + .9 + s.h * .7 : RP + .35 + s.h * .25, a = s.a + t * s.sp * (side === 'A' ? 1 : -1.4);
+  const pos = (s, side, out) => { const chg = B.phase !== 'approach', rad = side === 'A' ? (chg ? .26 + Math.max(0, Math.sin(t * .8 + s.rr * 9)) * .35 + s.rr * .15 : .8 + s.rr * .3) : .18 + s.rr * .25 + Math.sin(t * 1.6 + s.rr * 7) * .05, alt = side === 'A' ? RP + .9 + s.h * .7 : RP + .35 + s.h * .25, a = s.a + t * s.sp * (side === 'A' ? 1 : -1.4);
     return out.copy(c).addScaledVector(e, Math.cos(a) * rad).addScaledVector(nn, Math.sin(a) * rad).normalize().multiplyScalar(alt); };
   const ground = out => { const a = Math.random() * 6.283, r = .04 + Math.random() * .16; return out.copy(c).addScaledVector(e, Math.cos(a) * r).addScaledVector(nn, Math.sin(a) * r).normalize().multiplyScalar(RP + .03); };
   const h = B.hist && B.hist[B.hist.length - 1];
-  if (h && h.r > W.r) { W.r = h.r; const dur = Math.min(12, Math.max(4, BATTLE.round / (st.G.speed || 1))) * 1000, aA = W.A.filter(s => !s.dead && !s.dying), aD = W.D.filter(s => !s.dead && !s.dying);
-    for (const [side, k, tg, n, hit] of h.ev) { const vis = Math.min(n, 8), hv = Math.round(vis * hit / Math.max(1, n)), from = side === 'A' ? aA : aD, to = side === 'A' ? aD : aA;
+  if (h && h.r > W.r) { W.r = h.r; const dur = Math.max(4, BATTLE.round / (st.G.speed || 1)) * 1000, aA = W.A.filter(s => !s.dead && !s.dying), aD = W.D.filter(s => !s.dead && !s.dying);
+    for (const [side, k, tg, n, hit] of h.ev) { const vis = Math.min(n, 18), hv = Math.round(vis * hit / Math.max(1, n)), from = side === 'A' ? aA : aD, to = side === 'A' ? aD : aA;
       for (let i = 0; i < vis; i++) W.shots.push({at: now + Math.random() * dur * .9, side, k, tg, hit: i < hv, from: from[Math.floor(Math.random() * from.length)] || null, to: to[Math.floor(Math.random() * to.length)] || null, ground: k === 'tur' || k === 'def'}); }
     for (const side of ['A', 'D']) for (const tg in h.K[side]) { if (tg === 'tur') { for (let i = 0; i < Math.min(3, h.K[side][tg]); i++) W.shots.push({boom: 1, at: now + dur * (.3 + Math.random() * .6)}); continue; }
       const pool = (side === 'A' ? W.A : W.D).filter(s => !s.dead && !s.dying); for (let i = 0; i < Math.min(pool.length, Math.max(1, Math.round(h.K[side][tg] * Math.min(1, PBC / Math.max(1, cnt(side) + h.K[side][tg]))))); i++) pool[i].dying = now + dur * (.25 + Math.random() * .7); } }
@@ -1327,6 +1327,10 @@ function battlePlanet(p, dt, t) {
     for (const s of arr) { if (s.dead) continue; pos(s, side, tmp); if (s.dying && now >= s.dying) { s.dead = 1; smoke(tmp.clone(), .7); continue; }
       if (i >= PBC) continue; tmp2.copy(tmp).normalize(); Q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3().crossVectors(tmp2, c).normalize().lengthSq() > .5 ? new THREE.Vector3().crossVectors(tmp2, c).normalize() : e); M4.compose(tmp, Q, S1); m.setMatrixAt(i++, M4); }
     m.count = i; m.instanceMatrix.needsUpdate = true; }
+  // feu nourri entre deux manches calculées (sans pertes)
+  if ((B.phase === 'fight' || B.phase === 'bomb') && !B.end) { const aA = W.A.filter(x => !x.dead && !x.dying), aD = W.D.filter(x => !x.dead && !x.dying), rate = Math.min(22, Math.max(2, (aA.length + aD.length) * .4));
+    for (let i = 0, nn = Math.floor(rate * dt + Math.random()); i < nn; i++) { const side = !aD.length || Math.random() < .55 ? 'A' : 'D', from = side === 'A' ? aA : aD, to = side === 'A' ? aD : aA; if (!from.length) continue;
+      W.shots.push({at: now, side, k: ['chs', 'fre', 'cro'][Math.floor(Math.random() * 3)], tg: to.length ? 'x' : 'tur', hit: Math.random() < .45, from: from[Math.floor(Math.random() * from.length)], to: to.length ? to[Math.floor(Math.random() * to.length)] : null, ground: side === 'D' && Math.random() < .3}); } }
   const shOn = (p.shield || 0) > 1 && !B.end; W.shield.visible = shOn || W.shield.material.opacity > .01; W.shield.material.opacity *= .92;
   const lp = W.lines.geometry.attributes.position, lc = W.lines.geometry.attributes.color, cc = new THREE.Color(); let n = 0;
   W.shots = W.shots.filter(x => now < x.at + 300);
