@@ -4,7 +4,7 @@ import {PT, STARS, ZT} from './data.js';
 import {st, F, P, SY, Z, majors, owned, range, bus, esc, rnd, clamp, embOf} from './state.js';
 import {fleetPos, atWar, fleetVisible, supOf, score, rel} from './sim.js';
 import {galaxyShape, sample, armAngle as shapeArm} from './gshape.js';
-import {Q} from './settings.js';
+import {Q, phone} from './settings.js';
 
 const THREE = window.THREE;
 export const GX = {visible: true, sel: null, target: null, hover: null};
@@ -180,7 +180,7 @@ export function initGalaxy(canvas) {
     for (let i = 0, nf = Math.round(14 * Q().far); i < nf; i++) {
       const [c, o] = far[i % far.length], sp = new THREE.Sprite(new THREE.SpriteMaterial({map: R.clouds[i % 3], color: c, transparent: true, opacity: o, depthWrite: false, blending: THREE.AdditiveBlending}));
       const u = rnd(-.6, .6), th = rnd(0, 6.283), s = Math.sqrt(1 - u * u); sp.position.set(Math.cos(th) * s * 3800, u * 3800, Math.sin(th) * s * 3800);
-      const k = rnd(1400, 2600); sp.scale.set(k, k * rnd(.5, 1), 1); sp.material.rotation = rnd(0, 6); scene.add(sp);
+      const k = rnd(1400, 2600); sp.scale.set(k, k * rnd(.5, 1), 1); sp.material.rotation = rnd(0, 6); scene.add(sp); sp.userData.op = o; (R.farNeb = R.farNeb || []).push(sp);
     }
     for (let i = 0; i < 6; i++) { // galaxies lointaines
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: soft, color: pick2(['#c8b8ff', '#ffd8b0', '#b0d8ff']), transparent: true, opacity: .5, depthWrite: false, blending: THREE.AdditiveBlending}));
@@ -188,6 +188,7 @@ export function initGalaxy(canvas) {
       sp.scale.set(rnd(60, 120), rnd(18, 40), 1); sp.material.rotation = rnd(0, 3); scene.add(sp);
     }
   }
+  buildSky();
   // --- le disque galactique : construit pour chaque univers (buildDisc), selon sa forme et la qualité ---
   const D = new THREE.Group(); scene.add(D); R.disc = D;
   R.world = new THREE.Group(); scene.add(R.world);
@@ -324,7 +325,60 @@ function buildDisc(G) {
   for (const [k, o, c] of [[420, .32, '#ffb070'], [210, .55, '#ffcf99'], [80, .9, '#fff4e0']]) spr(R.glow, c, o, 0, 0, 0, k, S.bar ? .75 : 1, S.bar ? -S.bar.ang : 0, true, 4);
   if (S.bar) spr(R.glow, '#ffd9a8', .35, 0, 0, 0, S.bar.len * 2.6, .28, -S.bar.ang, true, 4);
 }
-export function rebuildQuality() { if (R && st.G) { buildDisc(st.G); R.resize(); } }
+export function rebuildQuality() { if (R) buildSky(); if (R && st.G) { buildDisc(st.G); R.resize(); } }
+
+// ---------- ciel de nébuleuse (panorama) : très loin, tamisé, désaturé, en lente rotation ----------
+// Il s'assombrit encore quand on zoome pour laisser la place à l'action. Résolution selon la qualité (absent en Économie).
+const SKY = {base: .62, sat: .7, close: .5};
+function buildSky() {
+  const q = Q(), res = q.sky && phone() ? Math.min(2, q.sky) : q.sky;
+  if (R.sky && R.sky.userData.res === res) return;
+  if (R.sky) { R.scene.remove(R.sky); R.sky.geometry.dispose(); const m = R.sky.material; if (m.uniforms.map.value) m.uniforms.map.value.dispose(); m.dispose(); R.sky = null; }
+  for (const sp of R.farNeb || []) sp.material.opacity = sp.userData.op * (res ? .35 : 1); // les nappes lointaines procédurales s'effacent devant le panorama
+  if (!res) return;
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {map: {value: null}, k: {value: 0}, sat: {value: SKY.sat}},
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform sampler2D map; uniform float k, sat; varying vec2 vUv;
+      void main(){ vec3 c = texture2D(map, vUv).rgb; float l = dot(c, vec3(.299, .587, .114));
+        c = mix(vec3(l), c, sat); c = c * c * 1.25 + c * .15; c = c / (1.0 + c * 2.2); // les noirs restent noirs, les gros soleils du panorama sont écrasés (ils ne doivent pas passer pour des étoiles de la carte)
+        gl_FragColor = vec4(c * k, 1.0); }`,
+    side: THREE.BackSide, depthWrite: false, depthTest: false});
+  const m = new THREE.Mesh(new THREE.SphereGeometry(6000, 64, 32), mat); m.renderOrder = -100; m.frustumCulled = false; m.userData.res = res;
+  m.rotation.set(.35, 0, .12); R.scene.add(m); R.sky = m; R.skyK = 0;
+  new THREE.TextureLoader().load(`sky/nebula-${res}k.jpg`, tx => { if (R.sky !== m) { tx.dispose(); return; } tx.anisotropy = 4; mat.uniforms.map.value = tx; m.userData.ready = performance.now(); });
+}
+let skyLast = 0;
+function skyFx(t) {
+  const dt = Math.min(.1, Math.max(0, t - skyLast)); skyLast = t;
+  const m = R.sky; if (!m || !m.userData.ready) return;
+  m.position.copy(R.cam.position); m.rotation.y = t * .004; // lente dérive
+  const fade = clamp((performance.now() - m.userData.ready) / 2500, 0, 1), want = SKY.base * (1 - SKY.close * (R.zk || 0)) * fade;
+  R.skyK += (want - R.skyK) * (1 - Math.exp(-dt * 4)); m.material.uniforms.k.value = R.skyK;
+}
+// ---------- vie du ciel et lisibilité : étoiles filantes au loin, ondes de repérage sur les zones, vignette au zoom ----------
+function liveFx(t, dt) {
+  const fx = Q().fx;
+  // vignette : en zoom rapproché, les bords de l'écran s'assombrissent et l'œil va au centre de l'action
+  const vg = document.getElementById('gxvig'); if (vg) vg.style.opacity = (.85 * (R.zk || 0)).toFixed(3);
+  if (!fx) return;
+  // ondes de repérage : un anneau s'élargit de temps en temps autour de chaque zone d'intérêt
+  if (R.zones && st.G) st.G.zones.forEach((z, i) => { const Zr = R.zones[i]; if (!Zr) return;
+    if (!Zr.ping) { Zr.ping = new THREE.Mesh(R.pingGeo || (R.pingGeo = new THREE.RingGeometry(.92, 1, 64).rotateX(-Math.PI / 2)), new THREE.MeshBasicMaterial({color: ZT[z.tier - 1].col, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide})); Zr.g.add(Zr.ping); }
+    const per = 5.5, u = ((t + i * 1.37) % per) / 1.8, cool = z.cd > st.G.t; Zr.ping.visible = u < 1 && !cool;
+    if (u < 1) { Zr.ping.scale.setScalar(4 + u * (22 + z.tier * 6)); Zr.ping.material.opacity = .5 * (1 - u) * (1 - u) * (.6 + .4 * (R.zk || 0)); } });
+  // étoiles filantes : rares traits de lumière qui traversent le lointain
+  R.shoot = R.shoot || []; R.shootT = R.shootT || t + 3;
+  if (t > R.shootT) { R.shootT = t + (fx >= 1 ? 4 : 8) + Math.random() * 7;
+    const dir = new THREE.Vector3(Math.random() - .5, Math.random() * .6 - .2, Math.random() - .5).normalize(), side = new THREE.Vector3(-dir.z, Math.random() - .5, dir.x).normalize();
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(6), 3)); g.setAttribute('color', new THREE.Float32BufferAttribute([1, .95, .85, 0, 0, 0], 3));
+    const l = new THREE.Line(g, new THREE.LineBasicMaterial({vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false})); l.frustumCulled = false; l.renderOrder = -50; R.scene.add(l);
+    R.shoot.push({l, p: dir.multiplyScalar(3000), v: side.multiplyScalar(900 + Math.random() * 700), t: 0, life: .9 + Math.random() * .6}); }
+  for (let i = R.shoot.length - 1; i >= 0; i--) { const s = R.shoot[i]; s.t += dt; const u = s.t / s.life;
+    if (u >= 1) { R.scene.remove(s.l); s.l.geometry.dispose(); s.l.material.dispose(); R.shoot.splice(i, 1); continue; }
+    const head = s.p.clone().addScaledVector(s.v, s.t).add(R.cam.position), tail = head.clone().addScaledVector(s.v, -.18), a = s.l.geometry.attributes.position;
+    a.setXYZ(0, head.x, head.y, head.z); a.setXYZ(1, tail.x, tail.y, tail.z); a.needsUpdate = true; s.l.material.opacity = Math.sin(u * Math.PI) * .8 * (1 - .6 * (R.zk || 0)); }
+}
 addEventListener('cr-quality', rebuildQuality);
 export function buildGalaxy() {
   const G = st.G, W = R.world;
@@ -750,7 +804,7 @@ function animProps(t) {
 }
 export function renderGalaxy(dt) {
   if (!R) return;
-  if (!st.G || !R.starMat) { for (const m of R.mats) m.uniforms.time.value = performance.now() / 1000; R.ctl.autoRotate = true; R.ctl.autoRotateSpeed = .25; R.ctl.update(); R.renderer.render(R.scene, R.cam); return; }
+  if (!st.G || !R.starMat) { for (const m of R.mats) m.uniforms.time.value = performance.now() / 1000; R.zk = 0; skyFx(performance.now() / 1000); R.ctl.autoRotate = true; R.ctl.autoRotateSpeed = .25; R.ctl.update(); R.renderer.render(R.scene, R.cam); return; }
   R.ctl.autoRotate = false;
   const G = st.G, t = performance.now() / 1000;
   if (G.dirty) refreshOwnership();
@@ -758,7 +812,7 @@ export function renderGalaxy(dt) {
   animProps(performance.now() / 1000);
   updateDetail(t); fleets();
   for (const m of R.mats) m.uniforms.time.value = t;
-  depthFx();
+  depthFx(); skyFx(t); liveFx(t, dt);
   G.zones.forEach((z, i) => { const Zr = R.zones[i], cool = z.cd > G.t; Zr.layers.forEach((s, k) => { s.material.opacity = (k === 3 ? .55 : .45) * (cool ? .3 : 1) * (k === 3 ? (.75 + .25 * Math.sin(t * 2 + i)) : 1); if (k < 3) s.material.rotation = t * (.04 + k * .03) * (k % 2 ? -1 : 1) + i; }); });
   // sélection
   if (GX.sel) { const p = objPos(GX.sel); R.selRing.visible = true; R.selRing.position.set(p.x, p.y, p.z); R.selRing.rotation.y = t * .5; const s = GX.sel.k === 'z' ? 2.2 : GX.sel.k === 'p' ? .5 : 1; R.selRing.scale.setScalar(s * (1 + Math.sin(t * 3) * .04)); } else R.selRing.visible = false;
@@ -785,5 +839,5 @@ export function renderGalaxy(dt) {
     if (!R.focus && !R.dive && !GX.target) { const k = clamp((L - D * .72) / (D * .28), 0, 1); if (k > 0 && R.ctl.target.lengthSq() > .01) { const d = R.ctl.target.clone().multiplyScalar(-.08 * k); R.ctl.target.add(d); R.cam.position.add(d); } } }
   if (!diveStep(dt) && !riseStep(dt)) { followSel(); viewOffset(); R.ctl.update(); } else R.cam.lookAt(R.ctl.target); R.renderer.render(R.scene, R.cam); labels(); marks();
 }
-export function setGalaxyVisible(v) { GX.visible = v; document.getElementById('c').style.display = v ? 'block' : 'none'; document.getElementById('labels').style.display = v ? 'block' : 'none'; }
+export function setGalaxyVisible(v) { GX.visible = v; document.getElementById('c').style.display = v ? 'block' : 'none'; document.getElementById('labels').style.display = v ? 'block' : 'none'; const vg = document.getElementById('gxvig'); if (vg) vg.style.display = v ? 'block' : 'none'; }
 export function screenOf(o) { const p = objPos(o); return scr(p.x, p.y, p.z); }

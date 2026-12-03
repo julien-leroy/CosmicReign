@@ -33,5 +33,7 @@ fs.writeFileSync(path.join(mdst, 'manifest.json'), fs.readFileSync(path.join(msr
 console.log('artifact/models copié');
 // icônes (client/public/icons, importées par « npm run icons »)
 { const isrc = path.join(root, 'client', 'public', 'icons'), idst = path.join(root, 'artifact', 'icons'); fs.mkdirSync(idst, {recursive: true}); if (fs.existsSync(isrc)) for (const f of fs.readdirSync(isrc)) fs.copyFileSync(path.join(isrc, f), path.join(idst, f)); console.log('artifact/icons copié'); }
+// ciel de nébuleuse (client/public/sky)
+{ const ssrc = path.join(root, 'client', 'public', 'sky'), sdst = path.join(root, 'artifact', 'sky'); fs.mkdirSync(sdst, {recursive: true}); if (fs.existsSync(ssrc)) for (const f of fs.readdirSync(ssrc)) fs.copyFileSync(path.join(ssrc, f), path.join(sdst, f)); console.log('artifact/sky copié'); }
 // musiques (client/public/audio)
 { const asrc = path.join(root, 'client', 'public', 'audio'), adst = path.join(root, 'artifact', 'audio'); fs.mkdirSync(adst, {recursive: true}); if (fs.existsSync(asrc)) for (const f of fs.readdirSync(asrc)) fs.copyFileSync(path.join(asrc, f), path.join(adst, f)); console.log('artifact/audio copié'); }

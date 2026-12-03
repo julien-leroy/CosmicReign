@@ -25,6 +25,7 @@ button{font:inherit;color:inherit}
 @keyframes rise{to{transform:translate(-50%,-260%);opacity:0}}
 #emtxt{position:fixed;left:calc((100% - 430px)/2);top:22%;transform:translateX(-50%);font:600 24px "Chakra Petch",sans-serif;color:#fff;text-shadow:0 2px 12px #000;pointer-events:none;opacity:0;transition:opacity .4s;z-index:2}
 #labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+#gxvig{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse 75% 70% at 50% 50%,transparent 45%,rgba(1,2,8,.55) 80%,rgba(1,2,8,.85) 100%)}
 #rank{position:fixed;left:14px;top:126px;width:268px;z-index:3;padding:10px 12px;font-size:12.5px}
 #rank .rh{display:flex;align-items:center;justify-content:space-between;gap:8px;background:none;border:0;color:var(--ink);font:600 13px "Chakra Petch",sans-serif;width:100%;padding:0;cursor:pointer}
 #rank ol{list-style:none;margin:8px 0 6px;padding:0;display:flex;flex-direction:column;gap:2px}
@@ -275,6 +276,7 @@ code{background:rgba(255,255,255,.07);padding:1px 5px;border-radius:4px;font-siz
 <canvas id="c"></canvas>
 <canvas id="pc"></canvas>
 <div id="warp" aria-hidden="true"><i></i></div>
+<div id="gxvig" aria-hidden="true"></div>
 <div id="labels"></div>
 <div id="emtxt"></div>
 
