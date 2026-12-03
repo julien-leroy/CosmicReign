@@ -909,7 +909,7 @@ export function initPlanet(canvas) {
   R.lightsTex = new THREE.CanvasTexture(R.lightsCnv); R.lightsTex.generateMipmaps = false; R.lightsTex.minFilter = THREE.LinearFilter; window.__CRP = R; window.__CR_FOCUS = k => focusBuilding(k);
   loadModels().then(n => { if (n) console.log(`${n} modèle(s) 3D chargé(s)`); });
   const fx = document.createElement('div'); fx.id = 'pfx'; document.body.appendChild(fx); R.fx = fx;
-  const resize = () => { const w = innerWidth, h = innerHeight; if (window.CR_QUAL) renderer.setPixelRatio(window.CR_QUAL.dpr); renderer.setSize(w, h, false); cam.aspect = w / h; const side = w > 900 ? 430 : 0; if (side) cam.setViewOffset(w, h, side / 2, 0, w, h); else cam.setViewOffset(w, h, 0, h * .15, w, h); /* téléphone : la planète remonte au-dessus du panneau */ cam.updateProjectionMatrix(); };
+  const resize = () => { const w = innerWidth, h = innerHeight; if (window.CR_QUAL) renderer.setPixelRatio(window.CR_QUAL.dpr); renderer.setSize(w, h, false); cam.aspect = w / h; const side = w > 900 ? 430 : 0; if (side) cam.setViewOffset(w, h, side / 2, 0, w, h); else { R.offY = phoneOffY(); cam.setViewOffset(w, h, 0, R.offY, w, h); } /* téléphone : l'action remonte au-dessus du panneau */ cam.updateProjectionMatrix(); };
   addEventListener('resize', resize); resize(); R.resize = resize;
   let down = null;
   canvas.addEventListener('pointerdown', e => { down = {x: e.clientX, y: e.clientY}; if (R) R.fly = null; });
@@ -1259,6 +1259,25 @@ export function planetView(mode) {
   return `${k === 'M' ? 'Filon de métal' : 'Gisement de cristaux'} ${n + 1}/${list.length} · richesse ×${s.rich}`;
 }
 export function closePlanet() { if (R && PV.open) R.lastLen = R.cam.position.length(); PV.open = false; if (R) R.renderer.domElement.style.display = 'none'; }
+// téléphone : le centre de l'action est le milieu de l'espace vraiment visible, entre la barre du haut et le haut du panneau de la planète
+function visMid() {
+  const h = innerHeight, top = (document.getElementById('top') || {getBoundingClientRect: () => ({bottom: 70})}).getBoundingClientRect().bottom || 70;
+  const ps = document.getElementById('pside'), nav = document.getElementById('nav');
+  let bottom = nav ? nav.getBoundingClientRect().top || h : h;
+  if (ps && !ps.hidden && !document.body.classList.contains('sheet-full')) { const t = ps.getBoundingClientRect().top; if (t > top + 120) bottom = Math.min(bottom, t); }
+  return (top + bottom) / 2;
+}
+function phoneOffY() { return Math.max(0, Math.min(innerHeight * .3, innerHeight / 2 - visMid())); }
+// le point d'action (le sol sous la caméra : village, bâtiment visé) est ramené au milieu de la zone visible,
+// y compris quand la vue penche vers l'horizon en zoomant
+function phoneView() {
+  if (!R || innerWidth > 900 || document.body.classList.contains('sheet-full')) return;
+  if (R.offY == null) R.offY = phoneOffY();
+  const h = innerHeight, A = R.cam.position.clone().normalize().multiplyScalar(RP).project(R.rcam || R.cam), yNow = (1 - A.y) / 2 * h;
+  const want = clamp(yNow + R.offY - visMid(), -h * .15, h * .45);
+  if (Math.abs(want - R.offY) < .5) return; R.offY += (want - R.offY) * .18; // glisse en douceur quand le panneau monte ou descend
+  R.cam.setViewOffset(innerWidth, innerHeight, 0, R.offY, innerWidth, innerHeight); R.cam.updateProjectionMatrix();
+}
 export function planetCenter() { // centre écran du globe (il est décalé par le panneau latéral ou, sur téléphone, remonté)
   if (!R) return null; const v = new THREE.Vector3().project(R.rcam || R.cam); return {x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight};
 }
@@ -1277,7 +1296,7 @@ export function renderPlanet(dt) {
   // l'étoile tourne autour de la planète : cycle jour/nuit de 4 minutes
   const th = ((Date.now() / 1000) / 240 + (p.seed % 1000) / 1000) * 6.283;
   const sunDir = new THREE.Vector3(Math.sin(th), .32, Math.cos(th)).normalize(); if (window.__CR_SUN) sunDir.copy(window.__CR_SUN).normalize();
-  moveTractor(p, t, sunDir); mineDust(p, sunDir); if (R.lampGlow) R.lampGlow.uniforms.sunDir.value.copy(sunDir);
+  phoneView(); moveTractor(p, t, sunDir); mineDust(p, sunDir); if (R.lampGlow) R.lampGlow.uniforms.sunDir.value.copy(sunDir);
   R.sun.position.copy(sunDir).multiplyScalar(100); R.sunSprite.position.copy(sunDir).multiplyScalar(900);
   R.planetMat.uniforms.sunDir.value.copy(sunDir); R.atmoMat.uniforms.sunDir.value.copy(sunDir);
   R.planetMat.uniforms.camPos.value.copy((R.rcam || R.cam).position); R.planetMat.uniforms.time.value = t;

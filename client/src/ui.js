@@ -743,25 +743,50 @@ function renderLog() {
   if (GX.target && UI.view === 'map') { b.style.display = 'block'; b.textContent = `${missionName(GX.target.mis)} depuis ${tOrig(GX.target).name} : choisissez une cible dans le cercle de portée (Échap pour annuler).`; }
   else b.style.display = 'none';
 }
+// Tutoriel : chaque conseil attend le bon moment (la bonne vue, l'étape précédente accomplie) et passe tout seul au suivant
+// quand le joueur l'a fait. On peut le réduire en pastille (jamais le fermer) : un clic sur la pastille ou sur l'icône d'aide le rouvre.
+// view : vue où le conseil a du sens ('planet' ou 'map') ; done : accompli → on enchaîne
 const TUTO = [
-  {t: 'Une civilisation émerge', x: p => `Vos premiers colons viennent de fonder un village sur ${esc(p.name)}. Ils ne sont qu’une poignée et ne rapportent presque rien : à vous de les nourrir, de les loger et de bâtir la ville. Les emplacements des bâtiments sont déjà prévus par le relief ; quand la population grandit, de nouveaux hameaux et des routes apparaissent.`},
+  {t: 'Une civilisation émerge', view: 'planet', x: p => `Vos premiers colons viennent de fonder un village sur ${esc(p.name)}. Ils ne sont qu’une poignée et ne rapportent presque rien : à vous de les nourrir, de les loger et de bâtir la ville. Les emplacements des bâtiments sont prévus par le relief ; quand la population grandit, des hameaux et des routes apparaissent.`},
   {t: 'Les ressources', x: () => 'En haut : Métal, Énergie, Cristaux et Science, avec la production par heure. Chaque construction coûte des ressources et du temps, et l’univers continue de tourner quand vous fermez la page.', hl: '#res'},
-  {t: 'À la sueur du front', x: () => 'Au début, vos mines tournent au ralenti. Cliquez sur les filons de métal (colonnes dorées) ou de cristaux (colonnes cyan) pour extraire à la main. Faites tourner la planète à la souris, ou utilisez « Filon suivant » : certains gisements lointains sont bien plus riches. Mais chaque coup vide la planète et abîme son écosystème.', hl: '#tg-stam'},
-  {t: 'Nourrir son peuple', x: () => 'La cueillette ne nourrit que quelques familles. Construisez des Fermes : avec des vivres et de la place, la population fait vite des enfants. Mal nourris, les habitants meurent ou travaillent moins.', done: p => (p.b.farm || 0) >= 1 || p.q.some(q => q.k === 'farm'), hl: '#bld-farm', tab: 'b'},
-  {t: 'De la place pour grandir', x: () => 'Les Habitations font de la place pour de nouveaux habitants. Gardez toujours un peu d’avance sur les Fermes : sans vivres, les nouveaux logements restent vides.', done: p => (p.b.hab || 0) >= 1 || p.q.some(q => q.k === 'hab'), hl: '#bld-hab', tab: 'b'},
-  {t: 'Les premières récoltes', x: () => 'Le Camp de récolteurs envoie vos habitants explorer la planète : ils rapportent métal, énergie et un peu de cristaux sans que vous ayez à cliquer. Au niveau 2, il ouvre la voie aux Mines et aux Centrales.', done: p => (p.b.rec || 0) >= 1 || p.q.some(q => q.k === 'rec'), hl: '#bld-rec', tab: 'b'},
-  {t: 'La science', x: () => 'Quand la ville tient debout (Habitations 2, Fermes 2), construisez un Centre de recherche (il demande des Cristaux), puis un Laboratoire de propulsion. La recherche Propulsion 1 (bouton Recherche en haut) permet de quitter votre monde.', done: p => p.b.lab || p.q.some(q => q.k === 'lab'), hl: '#bld-lab', tab: 'b'},
-  {t: 'Vers les étoiles', x: () => 'Le Chantier spatial (Mine niveau 2) construit votre premier Vaisseau colonial. Ensuite, dans l’onglet Flotte : Coloniser, puis choisissez une planète dans le cercle de portée.'},
-  {t: 'La galaxie', x: () => 'Le bouton Carte (ou Échap) vous ramène à la galaxie. Zoomez à la molette : les systèmes révèlent leurs planètes. Les nébuleuses colorées sont des zones PvE : faciles en bordure, redoutables vers le cœur, elles rapportent ressources, technologies et artefacts.'}
+  {t: 'À la sueur du front', view: 'planet', x: () => 'Au début, vos mines tournent au ralenti. Touchez les filons de métal (colonnes dorées) ou de cristaux (colonnes cyan) pour extraire à la main. « Filon suivant » fait tourner la planète vers le prochain gisement. Mais chaque coup vide la planète et abîme son écosystème. Donnez trois coups de pioche pour continuer.', done: () => (UI.mined || 0) >= 3, hl: '#tg-stam'},
+  {t: 'Nourrir son peuple', view: 'planet', x: () => 'La cueillette ne nourrit que quelques familles. Construisez des Fermes (bouton Construire) : avec des vivres et de la place, la population fait vite des enfants. Mal nourris, les habitants meurent ou travaillent moins.', done: p => (p.b.farm || 0) >= 1 || p.q.some(q => q.k === 'farm'), hl: '#bld-farm', tab: 'b'},
+  {t: 'De la place pour grandir', view: 'planet', x: () => 'Les Habitations font de la place pour de nouveaux habitants. Gardez toujours un peu d’avance sur les Fermes : sans vivres, les nouveaux logements restent vides.', done: p => (p.b.hab || 0) >= 1 || p.q.some(q => q.k === 'hab'), hl: '#bld-hab', tab: 'b'},
+  {t: 'Les premières récoltes', view: 'planet', x: () => 'Le Camp de récolteurs envoie vos habitants explorer la planète : ils rapportent métal, énergie et un peu de cristaux sans que vous ayez à cliquer. Au niveau 2, il ouvre la voie aux Mines et aux Centrales.', done: p => (p.b.rec || 0) >= 1 || p.q.some(q => q.k === 'rec'), hl: '#bld-rec', tab: 'b'},
+  {t: 'La science', view: 'planet', x: () => 'Quand la ville tient debout (Habitations 2, Fermes 2), construisez un Centre de recherche (il demande des Cristaux), puis un Laboratoire de propulsion. La recherche Propulsion 1 (bouton Recherche) permet de quitter votre monde.', done: p => p.b.lab || p.q.some(q => q.k === 'lab'), hl: '#bld-lab', tab: 'b'},
+  {t: 'Vers les étoiles', view: 'planet', x: () => 'Le Chantier spatial (Mine niveau 2) construit votre premier Vaisseau colonial. Ensuite, dans l’onglet Flotte : Coloniser, puis choisissez une planète dans le cercle de portée.', done: p => (p.b.cha || 0) >= 1 || p.q.some(q => q.k === 'cha') || (p.ships.col || 0) > 0},
+  {t: 'La galaxie', view: 'map', x: () => 'Zoomez pour révéler les planètes des systèmes. Les nébuleuses colorées sont des zones PvE : faciles en bordure, redoutables vers le cœur. Les autres empires ne montrent de loin que leur nom, leur emblème et leur zone : envoyez une sonde ou une flotte dans leur zone pour les rencontrer.'}
 ];
+const TUTN = TUTO.length;
+export const tutoActive = () => { const g = G(); return !!(g && g.started && F('me') && F('me').capital != null && UI.mode === 'play' && g.tut >= 0 && g.tut < TUTN); };
+function tutoMin(v) { UI.tutMin = v; try { localStorage.setItem('cr-tut-min', v ? '1' : ''); } catch (e) {} }
+try { UI.tutMin = !!localStorage.getItem('cr-tut-min'); } catch (e) {}
 function renderTuto() {
   const el = $('#tuto'), g = G();
   document.querySelectorAll('.tg-hl').forEach(e => e.classList.remove('tg-hl'));
-  if (!g || !g.started || g.tut < 0 || g.tut >= TUTO.length || UI.modalOpen || PV.emerge) { el.hidden = true; last.tuto = null; return; }
-  const s = TUTO[g.tut], cap = P(F('me').capital ?? 0), done = s.done && s.done(cap);
-  el.hidden = false;
-  setHTML(el, `<small>Tutoriel ${g.tut + 1}/${TUTO.length}</small><h3>${s.t}</h3><p>${s.x(cap)}</p><div class="acts"><button class="btn sm" data-act="tskip">Passer le tutoriel</button><button class="btn sm ${!s.done || done ? 'pri' : ''}" data-act="tnext">${g.tut === TUTO.length - 1 ? 'Terminer' : done ? 'Bien joué, suivant' : s.done ? 'Suivant (passer cette étape)' : 'Suivant'}</button></div>`);
-  if (s.hl) { const t = $(s.hl); if (t) t.classList.add('tg-hl'); }
+  // pas pendant le choix du monde natal, ni pendant la fondation ou une fenêtre
+  if (!tutoActive() || UI.modalOpen || PV.emerge) { el.hidden = true; last.tuto = null; return; }
+  const s = TUTO[g.tut], cap = P(F('me').capital), done = !!(s.done && s.done(cap)), here = !s.view || UI.view === s.view;
+  // accompli : on félicite un instant puis on enchaîne tout seul
+  if (done && UI.tutDone !== g.tut) { UI.tutDone = g.tut; const k = g.tut; setTimeout(() => { const G_ = G(); if (G_ && G_.tut === k) { G_.tut++; UI.tutDone = null; if (!NET.on) save(); renderAll(true); } }, 2600); }
+  // sur téléphone, un panneau ouvert en grand ou un tiroir réduit le tutoriel le temps de s'en servir
+  const phoneBusy = innerWidth <= 900 && (UI.drawer || document.body.classList.contains('sheet-full') || UI.msgOpen);
+  const min = UI.tutMin || phoneBusy;
+  el.hidden = false; el.classList.toggle('min', min); el.classList.toggle('ok', done);
+  { const r = $('#rank'); el.style.top = innerWidth > 900 && UI.view === 'map' && r && !r.hidden ? Math.round(r.getBoundingClientRect().bottom + 10) + 'px' : ''; } // sur la carte, sous le classement
+  const head = `<small>Tutoriel ${g.tut + 1}/${TUTN}</small>`;
+  if (min) { setHTML(el, `<button class="tmin" data-act="tutopen" aria-label="Rouvrir le tutoriel">${ICON.help}<span>${done ? '✓ ' : ''}${g.tut + 1}/${TUTN} · ${esc(s.t)}</span></button>`); return; }
+  let body, acts;
+  if (done) { body = `<p class="tok">✓ Bien joué ! Conseil suivant dans un instant…</p>`; acts = ''; }
+  else if (!here) {
+    body = `<p>${s.view === 'planet' ? 'La suite se passe sur votre planète.' : 'La suite se passe sur la carte galactique.'}</p>`;
+    acts = s.view === 'planet' ? `<button class="btn sm pri" data-act="home">Aller sur ma planète</button>` : `<button class="btn sm pri" data-act="map">Ouvrir la carte</button>`;
+  } else {
+    body = `<p>${s.x(cap)}</p>`;
+    acts = s.done ? `<span class="mut sm">Passe tout seul à la suite une fois fait.</span>` : `<button class="btn sm pri" data-act="tnext">${g.tut === TUTN - 1 ? 'Terminer' : 'Suivant'}</button>`;
+  }
+  setHTML(el, `<div class="thd">${head}<button class="tx" data-act="tutmin" aria-label="Réduire le tutoriel" title="Réduire">−</button></div><h3>${s.t}</h3>${body}<div class="acts">${acts}<button class="btn sm ghost" data-act="tskip">Passer le tutoriel</button></div>`);
+  if (here && !done && s.hl) { const t = $(s.hl); if (t) t.classList.add('tg-hl'); }
 }
 
 export function renderAll(force) {
@@ -769,7 +794,7 @@ export function renderAll(force) {
   if (!G() || !F('me')) return;
   setMusic(UI.view === 'planet' ? 'planet' : 'galaxy');
   if (F('me').rebelUntil > G().t || G().fleets.some(f => f.owner !== 'me' && (f.mis === 'atk' || f.mis === 'pill' || f.mis === 'missile') && f.tk === 'p' && P(f.tid).owner === 'me' && fleetVisible('me', f))) combat(20);
-  watchEvents(); renderTop(); renderSide(); renderPlanetPanel(); renderDrawer(); renderLog(); renderTuto(); renderCrumb(); renderRank(); renderProt();
+  watchEvents(); renderTop(); renderSide(); renderPlanetPanel(); renderDrawer(); renderLog(); renderCrumb(); renderRank(); renderProt(); renderTuto();
   $('#back').hidden = UI.view !== 'planet'; $('#pviews').hidden = UI.view !== 'planet' || UI.mode === 'choose';
 }
 
@@ -868,12 +893,14 @@ function act(b) {
       document.documentElement.style.setProperty('--me', F('me').color); if (!NET.on) save(); last.drawer = null; toast('Profil enregistré.'); break;
     }
     case 'fullscr': if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document); else goFullscreen(); setTimeout(() => { last.drawer = null; renderAll(true); }, 400); break;
-    case 'tutoagain': G().tut = 0; UI.drawer = null; break;
+    case 'tutoagain': G().tut = 0; UI.drawer = null; tutoMin(false); break;
+    case 'tutmin': tutoMin(true); break;
+    case 'tutopen': tutoMin(false); UI.drawer = null; document.body.classList.remove('sheet-full'); UI.msgOpen = false; break;
     case 'map': goMap(); restoreCam(); break;
     case 'bmenu': { const B = document.body.classList, open = !UI.drawer && UI.ptab === 'b' && B.contains('sheet-full'); UI.drawer = null; UI.ptab = 'b'; if (open) B.remove('sheet-full'); else { B.remove('sheet-min'); B.add('sheet-full'); setTimeout(() => { const t = document.querySelector('#pside .tabs'); if (t) t.scrollIntoView({block: 'start', behavior: 'smooth'}); }, 60); } break; }
     case 'gobuild': goBuild(v, b.dataset.p != null ? +b.dataset.p : null); return;
     case 'home': if (me.capital != null) goPlanet(me.capital); break;
-    case 'help': showHelp(); break;
+    case 'help': if (tutoActive() && (UI.tutMin || (innerWidth <= 900 && (UI.drawer || document.body.classList.contains('sheet-full'))))) { tutoMin(false); UI.drawer = null; document.body.classList.remove('sheet-full'); break; } showHelp(); break;
     case 'msgs': UI.msgOpen = !UI.msgOpen; saveSettings({msgOpen: UI.msgOpen}); last.mlist = null; break;
     case 'mch': UI.mch = v; last.mlist = null; break;
     case 'showall': saveSettings({showAll: !SET.showAll}); for (const k in last) last[k] = null; break;
@@ -931,7 +958,7 @@ function act(b) {
     case 'untarget': GX.target = null; break;
     case 'dip': { const r = doAction('dip', {v, f: b.dataset.f}); if (r) toast(r); break; }
     case 'tnext': G().tut++; break;
-    case 'tskip': G().tut = -1; break;
+    case 'tskip': if (UI.tskip !== G().tut) { UI.tskip = G().tut; toast('Touchez encore « Passer le tutoriel » pour confirmer. Vous pourrez le revoir depuis les Réglages.'); break; } UI.tskip = null; G().tut = -1; break;
     case 'cview': GX.sel = {k: 's', id: P(+v).sys}; focusOn({k: 'p', id: +v}, 150); break;
     case 'cvisit': goPlanet(+v); break;
     case 'settle': settle(+v); break;
@@ -1075,7 +1102,7 @@ bus.on('planetOut', () => {
 bus.on('modal', m => modal(m));
 bus.on('toast', m => toast(m));
 bus.on('mined', () => renderAll());
-PV.onMine = (k, si) => { const p = P(PV.pid); if (p.owner === 'me') return doAction('mine', {pid: PV.pid, k, s: si}); const fl = landedAt(p.id); return fl ? doAction('fmine', {fl: fl.id, k, s: si}) : 'Posez une flotte avec une soute (Expédition minière) pour exploiter cette planète.'; };
+PV.onMine = (k, si) => { const p = P(PV.pid); if (p.owner === 'me') { const r = doAction('mine', {pid: PV.pid, k, s: si}); if (typeof r !== 'string') UI.mined = (UI.mined || 0) + 1; return r; } const fl = landedAt(p.id); return fl ? doAction('fmine', {fl: fl.id, k, s: si}) : 'Posez une flotte avec une soute (Expédition minière) pour exploiter cette planète.'; };
 // curseurs de volume : effet immédiat en glissant, enregistré au lâcher
 const volKey = k => k === 'music' ? 'musicVol' : 'sfxVol';
 document.addEventListener('input', e => { const r = e.target.closest && e.target.closest('[data-vol]'); if (!r) return; previewVolume({[volKey(r.dataset.vol)]: r.value / 100}); const o = document.getElementById(`vol-${r.dataset.vol}-v`); if (o) o.textContent = r.value + ' %'; if (r.dataset.vol === 'sfx') sfx('click', 90); });
