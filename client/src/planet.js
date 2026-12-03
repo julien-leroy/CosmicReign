@@ -510,7 +510,7 @@ function buildPeople(p, SV, plan, group) {
       vec2 rot(vec2 v, float a){ float c=cos(a), s=sin(a); return vec2(v.x*c-v.y*s, v.x*s+v.y*c); }
       void main(){ vec3 pos, fw; float mv, vis, act; route(pos, fw, mv, vis, act); vec3 up=normalize(pos); vec3 rt=normalize(cross(up,fw));
         float R=aQ.z; float fish=(R>1.5&&R<2.5)?act:0.0; float talkOn=R>3.5?act*step(0.0,sin(time*1.1+aP.x*9.0)*(R>4.5?-1.0:1.0)):0.0;
-        float sp=(birth<0.0?1.0:smoothstep(aP.z,aP.z+.5,time-birth))*aP.w*vis; int g=int(gait+.5); int ip=int(part+.5);
+        float bk=birth<0.0?1.0:clamp((time-birth-aP.z)/.45,0.0,1.0); float bx=bk-1.0; float sp=(bk>=1.0?1.0:(bk<=0.0?0.0:1.0+3.4*bx*bx*bx+2.4*bx*bx))*aP.w*vis; int g=int(gait+.5); int ip=int(part+.5);
         float ph=time*(g==3?22.0:13.0)+aP.x*40.0; float sw=abs(sin(ph)); float bob=0.0; vec3 q=position;
         if(ip==12&&fish<.5) q=vec3(0.0,piv.y*.6,0.0);
         if(ip==12) q.y+=sin(time*1.6+aP.x*20.0)*.0015*(q.z);
@@ -532,6 +532,7 @@ function buildPeople(p, SV, plan, group) {
     fragmentShader: 'varying vec3 vC; varying float vL; void main(){ gl_FragColor=vec4(vC*vL,1.0); }'}));
   mat.uniforms.gait.value = GAIT[S.gait]; mat.uniforms.piv.value.copy(SG.piv);
   const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; group.add(m); R.peopleMesh = m;
+  R.ppuff = PV.emerge ? Array.from({length: Math.min(N, 36)}, (_, i) => ({z: PP[i * 4 + 2], p: new THREE.Vector3(A[i * 3], A[i * 3 + 1], A[i * 3 + 2])})) : null;
   // bulles de dialogue au-dessus des bavards (une langue alien par espèce)
   if (talk.length && Q().fx > 0) {
     const bg = new THREE.InstancedBufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0], 3)); bg.instanceCount = talk.length;
@@ -728,7 +729,7 @@ export function initPlanet(canvas) {
       float th=1.0-cov, e=fwidth(n)*.8+1e-4;
       float m=smoothstep(th-e,th+e,n), m2=smoothstep(th+.09-e,th+.09+e,n), m3=smoothstep(th+.2-e,th+.2+e,n);
       float l=clamp(sl*1.1+.15,0.0,1.0);
-      vec3 c=mix(color,tint,.25)*mix(.84,1.0,m2)*(.12+l*.95);
+      vec3 c=mix(mix(color,tint,.25),vec3(1.0),.4)*mix(.84,1.0,m2)*(.12+l*.95);
       // éclairs : quelques cellules d'orage s'allument côté nuit, dans les nuages épais
       float night=smoothstep(.12,-.3,sl); vec3 cell=floor(d*16.0+seed); float h=fract(sin(dot(cell,vec3(12.9898,78.233,37.719))+floor(t*2.5)*3.7)*43758.5453);
       float fl=step(1.0-.006*storm,h)*m3*night*(.55+.45*sin(t*47.0+h*30.0));
@@ -873,6 +874,7 @@ function buildColony(p) {
     const cell = plan.slots[k]; placeAt(m, p, cell.d);
     if (cell.platform) { const pf = new THREE.Mesh(new THREE.CylinderGeometry(1.1, .9, .25, 16), mats().dark); pf.position.y = -.1; m.add(pf); }
     m.userData.hit = {k: 'b', id: k}; m.userData.idx = i; m.userData.k = k;
+    { const sk = k + ':' + L + (building ? 'b' : ''), seen = R.bseen && R.bseen.pid === p.id ? R.bseen.set : null; if (seen && !seen.has(sk) && !PV.emerge) m.userData.popAt = performance.now() + 120; (R.bseenNext = R.bseenNext || new Set()).add(sk); }
     colony.add(m); R.hits.push(m); R.blds.push(m); R.anim.push(...m.userData.anim);
   });
   // village organique : maisons le long des rues, hameaux annexes et routes quand la population grandit
@@ -900,7 +902,7 @@ function buildColony(p) {
     items.forEach((f, i) => { placeAt(dummy, p, f.d); dummy.rotateY(yawAlong(dummy, f.t)); dummy.translateY(.05); dummy.updateMatrix(); inst.setMatrixAt(i, dummy.matrix); });
     colony.add(inst);
   }
-  R.hseen = {pid: p.id, n};
+  R.hseen = {pid: p.id, n}; R.bseen = {pid: p.id, set: R.bseenNext || new Set()}; R.bseenNext = null;
   // fosses de mine (épuisement), autour de la mine
   const mc = plan.slots.mine || plan.slots.gov, pits = mc ? Math.floor((1 - p.rsv.M / p.res0.M) * 12) : 0;
   for (let i = 0; i < pits; i++) { const d = new THREE.Mesh(new THREE.CircleGeometry(.18 + r() * .3, 18), mats().pit); d.rotation.x = -Math.PI / 2; const g = new THREE.Group(); g.add(d); const a = r() * 6.283, rr = .06 + r() * .1; placeAt(g, p, offset(mc.d, Math.cos(a) * rr, Math.sin(a) * rr), .02); colony.add(g); }
@@ -985,7 +987,7 @@ function setTerrain(p) {
 }
 export function openPlanet(pid, emerge) {
   if (PV.open && R.cam) R.lastLen = R.cam.position.length();
-  const p = P(pid); PV.pid = pid; PV.open = true; PV.t0 = performance.now(); PV.emerge = !!emerge;
+  const p = P(pid); PV.pid = pid; PV.open = true; PV.t0 = performance.now(); PV.emerge = !!emerge; R.emergeFly = 0;
   R.renderer.domElement.style.display = 'block';
   // maillage low poly (en cache) puis nuages peints dans le worker
   const ty = PT[p.type]; setTerrain(p);
@@ -1037,7 +1039,31 @@ function frameColony(k = 1) {
   R.cam.position.copy(d).multiplyScalar(13 * k).addScaledVector(V3(N), -2.5 * k); R.ctl.update();
 }
 // recentre la caméra sur un bâtiment (ou sur la ville pour un projet, sur le chantier spatial pour un vaisseau)
-function floatPuff(pos) {
+// « pop » : on grossit trop puis on revient (courbe en retour élastique)
+const popK = k => { if (k <= 0) return 0; if (k >= 1) return 1; const c = 2.4, x = k - 1; return 1 + (c + 1) * x * x * x + c * x * x; };
+function smoke(pos, size = 1) {
+  if (!R.puffs) {
+    const im = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({color: '#f3eee6', emissive: '#4a4640', flatShading: true}), 400);
+    im.count = 0; im.frustumCulled = false; R.scene.add(im); R.puffs = {im, list: [], m: new THREE.Matrix4(), q: new THREE.Quaternion(), s: new THREE.Vector3()};
+  }
+  const up = pos.clone().normalize(), base = pos.clone().addScaledVector(up, .02 * size), n = Math.round(5 + size * 2);
+  for (let i = 0; i < n && R.puffs.list.length < 400; i++) {
+    const e = new THREE.Vector3(Math.random() - .5, Math.random() - .5, Math.random() - .5); e.addScaledVector(up, -e.dot(up)).normalize();
+    R.puffs.list.push({p: base.clone().addScaledVector(e, .015 * size), v: e.multiplyScalar(.09 + Math.random() * .1).addScaledVector(up, .05 + Math.random() * .08).multiplyScalar(size), t0: performance.now() + Math.random() * 90, life: 520 + Math.random() * 380, s: (.028 + Math.random() * .02) * size});
+  }
+}
+function smokeStep(dt) {
+  const S = R.puffs; if (!S) return; const now = performance.now(); let n = 0;
+  S.list = S.list.filter(o => now - o.t0 < o.life);
+  for (const o of S.list) {
+    const k = (now - o.t0) / o.life; if (k < 0) continue;
+    o.p.addScaledVector(o.v, dt); o.v.multiplyScalar(Math.pow(.05, dt));
+    const sc = o.s * Math.sin(Math.min(1, k * 2.2) * Math.PI / 2) * (1 - k * k);
+    S.s.setScalar(Math.max(.0001, sc)); S.m.compose(o.p, S.q, S.s); S.im.setMatrixAt(n++, S.m);
+  }
+  S.im.count = n; S.im.instanceMatrix.needsUpdate = true;
+}
+function floatPuff(pos) { smoke(pos, 1); return;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({color: '#d8cdb8', transparent: true, opacity: .8, depthWrite: false})); sp.position.copy(pos).multiplyScalar(1.004); sp.scale.setScalar(.05); R.colony.add(sp);
   const t0 = performance.now(); const step = () => { const k = (performance.now() - t0) / 700; if (k >= 1 || !sp.parent) { if (sp.parent) sp.parent.remove(sp); return; } sp.scale.setScalar(.05 + k * .25); sp.material.opacity = .8 * (1 - k); requestAnimationFrame(step); }; requestAnimationFrame(step);
 }
@@ -1052,17 +1078,17 @@ export function focusBuilding(k) {
 const _d = new THREE.Vector3(), _u = new THREE.Vector3(), _t = new THREE.Vector3();
 function tiltCam() {
   const c = R.cam, rc = R.rcam || (R.rcam = c.clone()); rc.copy(c);
-  // transition très douce sur toute la plage de zoom (échelle logarithmique, courbe en S adoucie) :
-  // vue d'ensemble centrée tout en haut, puis on s'incline peu à peu vers le paysage jusqu'au zoom maximal
-  const L = c.position.length(), near = R.ctl.minDistance, far = R.intro ? R.intro.max : R.ctl.maxDistance, s0 = clamp(Math.log(far / L) / Math.log(far / near), 0, 1), k = s0 * s0 * s0 * (s0 * (s0 * 6 - 15) + 10), t = k;
-  if (t <= .001) return;
+  // trajectoire en parabole (sans crochet) : en zoomant, la caméra descend vers le sol pendant qu'elle recule doucement
+  // et s'incline vers l'horizon ; recul et inclinaison suivent le carré de la progression du zoom (échelle logarithmique)
+  const L = c.position.length(), near = R.ctl.minDistance, far = R.intro ? R.intro.max : R.ctl.maxDistance, u = clamp(Math.log(far / L) / Math.log(far / near), 0, 1), t = u * u;
+  if (t <= .0005) return;
   _d.copy(c.position).normalize(); _u.copy(c.up).addScaledVector(_d, -c.up.dot(_d)); if (_u.lengthSq() < 1e-8) return; _u.normalize();
-  const a = t * .92, dist = L - RP * t + t * 1.1; // un peu de recul en plus pour embrasser le paysage
-  _t.copy(_d).multiplyScalar(RP * t);
-  rc.position.copy(_t).addScaledVector(_d, Math.cos(a) * dist).addScaledVector(_u, -Math.sin(a) * dist);
+  const a = t * .92, h = L - RP, x = 2.6 * t;
+  rc.position.copy(_d).multiplyScalar(RP + h).addScaledVector(_u, -x);
+  _t.copy(rc.position).addScaledVector(_d, -Math.cos(a)).addScaledVector(_u, Math.sin(a));
   rc.up.copy(_d).multiplyScalar(Math.sin(a)).addScaledVector(_u, Math.cos(a)); rc.lookAt(_t);
 }
-export function planetIntro() { if (!R || !PV.open) return; R.fly = null; R.intro = {t0: performance.now(), dur: 1700, from: 150, to: R.ctl.maxDistance, max: R.ctl.maxDistance}; R.ctl.maxDistance = 200; R.cam.position.setLength(150); }
+export function planetIntro() { if (!R || !PV.open) return; R.fly = null; R.intro = {t0: performance.now(), dur: 1700, from: 150, to: R.ctl.maxDistance, max: R.ctl.maxDistance}; R.ctl.maxDistance = 200; R.cam.position.setLength(150); if (PV.emerge) PV.t0 = performance.now() + 2600; } // à la fondation, le village naît une fois la caméra posée
 function flyTo(dir, dist) { R.ctl.vx = R.ctl.vy = 0; R.ctl.zoomTo = null; R.fly = {dir: dir.clone().normalize(), dist: dist || clamp(R.cam.position.length(), RP + 3, 17)}; }
 export function planetView(mode) {
   if (!R || !PV.open) return null;
@@ -1108,11 +1134,17 @@ export function renderPlanet(dt) {
   mats().win.color.setRGB(.25 + .75 * night, .22 + .63 * night, .15 + .42 * night);
   R.amb.intensity = .22 + .3 * night;
   // apparition des bâtiments
-  for (const b of R.blds) { const a = PV.emerge ? clamp(em * 3.2 - b.userData.idx * .4, 0, 1) : 1; b.visible = a > 0; const s0 = b.userData.s0 || BS; b.scale.set(s0, s0 * Math.max(.02, a), s0); }
+  for (const b of R.blds) {
+    const a = PV.emerge ? clamp(em * 3.2 - b.userData.idx * .4, 0, 1) : 1; b.visible = a > 0; let s0 = b.userData.s0 || BS;
+    if (b.userData.popAt) { const k = clamp((performance.now() - b.userData.popAt) / 520, 0, 1); if (k > 0 && !b.userData.puffed) { b.userData.puffed = 1; smoke(b.position, 2.2); } s0 *= popK(k); b.visible = k > 0; if (k >= 1) b.userData.popAt = 0; }
+    b.scale.set(s0, s0 * Math.max(.02, a), s0);
+  }
   { const now = performance.now() / 1000, es = (performance.now() - PV.t0) / 1000;
     if (R.peopleMesh) R.peopleMesh.visible = R.cam.position.length() < RP + 13; // invisibles de loin : on ne les dessine pas
     if (R.peopleMat) { R.peopleMat.uniforms.time.value = now + (window.__PTOFF || 0); R.peopleMat.uniforms.birth.value = PV.emerge ? PV.t0 / 1000 : -1; R.peopleMat.uniforms.sunDir.value.copy(sunDir); }
-    for (const o of R.appear || []) { const k = clamp((es - o.userData.at) / .6, 0, 1), b = k < 1 ? Math.sin(k * Math.PI * .5) * (1 + Math.sin(k * Math.PI) * .25) : 1; o.scale.setScalar(Math.max(.001, b * o.userData.s)); if (k > 0 && !o.userData.puff) { o.userData.puff = 1; floatPuff(o.position); } } }
+    for (const o of R.appear || []) { const k = clamp((es - o.userData.at) / .45, 0, 1), b = popK(k); o.scale.setScalar(Math.max(.001, b * o.userData.s)); if (k > 0 && !o.userData.puff) { o.userData.puff = 1; smoke(o.position, 1); } } }
+  smokeStep(Math.min(dt, .05));
+  if (R.ppuff && PV.emerge) { const es2 = (performance.now() - PV.t0) / 1000; R.ppuff = R.ppuff.filter(o => { if (es2 >= o.z) { smoke(o.p, .55); return false; } return true; }); }
   if (R.fire) { const f = R.fire, s0 = f.userData.s0, k = 1 + Math.sin(t * 11) * .07 + Math.sin(t * 17.3) * .05; f.scale.set(s0.x * (2 - k), s0.y * k, s0.z * (2 - k)); f.rotation.y = t * .6; }
   if (R.fireGlow) R.fireGlow.material.opacity = .18 + Math.sin(t * 7) * .04 + Math.sin(t * 13) * .03;
   if (R.plazaRing) R.plazaRing.rotation.z = t * .5;
@@ -1132,13 +1164,12 @@ export function renderPlanet(dt) {
   // éclats de minage
   for (let i = R.smoke.length - 1; i >= 0; i--) { const m = R.smoke[i]; m.userData.t += dt; m.position.addScaledVector(m.userData.v, dt); m.userData.v.multiplyScalar(.96); m.rotation.x += dt * 5; if (m.userData.t > .9) { R.scene.remove(m); m.geometry.dispose(); R.smoke.splice(i, 1); } }
   R.ctl.update(); tiltCam(); R.renderer.render(R.scene, R.rcam);
-  if (PV.emerge && em < 1) { const d = R.cam.position.length(); if (d > 13) R.cam.position.multiplyScalar(1 - dt * .12); }
   if (R.intro) { // arrivée : on vient de loin et on plonge jusqu'à la vue d'ensemble de la planète
     const I = R.intro; I.el = (I.el || 0) + Math.min(dt * 1000, 40); const k = Math.min(1, I.el / I.dur), e = 1 - Math.pow(1 - k, 3);
-    R.ctl.vx = R.ctl.vy = 0; R.ctl.zoomTo = null; R.cam.position.setLength(I.from * Math.pow(I.to / I.from, e)); if (k >= 1) { R.ctl.maxDistance = I.max; R.intro = null; }
+    R.ctl.vx = R.ctl.vy = 0; R.ctl.zoomTo = null; R.cam.position.setLength(I.from * Math.pow(I.to / I.from, e)); if (k >= 1) { R.ctl.maxDistance = I.max; R.intro = null; if (PV.emerge) { flyTo(V3(siteOf(P(PV.pid))), RP + 4.2); R.fly.k = .025; } } // fondation : on glisse doucement vers le village
   }
   if (R.fly) { // déplacement doux autour du globe
-    const cur = R.cam.position.clone(), d = cur.length(), nd = d + (R.fly.dist - d) * .08, dir = cur.normalize().lerp(R.fly.dir, .08).normalize();
+    const fk = R.fly.k || .08, cur = R.cam.position.clone(), d = cur.length(), nd = d + (R.fly.dist - d) * fk, dir = cur.normalize().lerp(R.fly.dir, fk).normalize();
     R.cam.position.copy(dir.multiplyScalar(nd)); if (dir.angleTo(R.fly.dir) < .01 && Math.abs(nd - R.fly.dist) < .05) R.fly = null;
   }
   R.ctl.rotateSpeed = clamp((R.cam.position.length() - RP) / 13, .06, .5);

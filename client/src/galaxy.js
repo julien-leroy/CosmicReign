@@ -458,14 +458,19 @@ export function diveTo(pid, done) {
   const p = P(pid), sys = SY(p.sys), d = R.detail.get(p.sys), q = d && d.planets.find(x => x.p.id === pid);
   const to = q ? q.m.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(sys.x, sys.y || 0, sys.z);
   const off = R.cam.position.clone().sub(R.ctl.target);
-  R.focus = null; R.dive = {el: 0, dur: 900, fT: R.ctl.target.clone(), tT: to, L0: off.length(), L1: Math.max(1.4, planetR(p) * 2.2), dir: off.normalize(), done};
-  document.getElementById('c').style.zIndex = 1; warp(.9);
+  R.focus = null; R.dive = {el: 0, dur: 200, fT: R.ctl.target.clone(), tT: to, L0: off.length(), L1: Math.max(1.4, planetR(p) * 2.2), dir: off.normalize(), done};
+  document.getElementById('c').style.zIndex = 1; vignette(true);
 }
-function warp(at) { const w = document.getElementById('warp'); if (!w) return; w.style.transition = 'none'; w.style.opacity = 0; requestAnimationFrame(() => { w.style.transition = `opacity ${Math.round(at * 1000 * .35)}ms ease-in ${Math.round(at * 1000 * .65)}ms`; w.style.opacity = 1; }); }
+// vignette : un cadre sombre qui se referme très vite (fin de la plongée) puis se rouvre sur la planète
+export function vignette(close) {
+  const w = document.getElementById('warp'), c = w && w.firstElementChild; if (!c) return;
+  if (close) { w.style.visibility = 'visible'; c.style.transition = 'none'; c.style.transform = 'scale(1)'; c.getBoundingClientRect(); c.style.transition = 'transform 200ms cubic-bezier(.55,0,1,.45)'; c.style.transform = 'scale(0)'; }
+  else { c.style.transition = 'transform 650ms cubic-bezier(.2,.7,.3,1)'; c.style.transform = 'scale(1)'; clearTimeout(w._t); w._t = setTimeout(() => { w.style.visibility = 'hidden'; }, 700); }
+}
 function diveStep(dt) {
   const D = R.dive; if (!D) return false;
   D.el += Math.min(dt * 1000, 40); // pas de saut même si une image est lente (la planète se construit pendant la plongée)
-  const k = Math.min(1, D.el / D.dur), e = k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+  const k = Math.min(1, D.el / D.dur), e = k * k; // accélération franche : un zoom éclair
   R.ctl.target.lerpVectors(D.fT, D.tT, Math.min(1, e * 1.25));
   const L = D.L0 * Math.pow(D.L1 / D.L0, e); R.cam.position.copy(R.ctl.target).addScaledVector(D.dir, L);
   if (k >= 1) { R.dive = null; document.getElementById('c').style.zIndex = ''; D.done(); }
