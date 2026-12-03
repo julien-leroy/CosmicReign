@@ -654,7 +654,7 @@ export function renderGalaxy(dt) {
   if (GX.sel) { const p = objPos(GX.sel); R.selRing.visible = true; R.selRing.position.set(p.x, p.y, p.z); R.selRing.rotation.y = t * .5; const s = GX.sel.k === 'z' ? 2.2 : GX.sel.k === 'p' ? .5 : 1; R.selRing.scale.setScalar(s * (1 + Math.sin(t * 3) * .04)); } else R.selRing.visible = false;
   // mode ciblage : portée
   if (GX.target) {
-    const o = SY(P(GX.target.from).sys), rg = GX.target.mis === 'move' ? 0 : range(F('me'), P(GX.target.from));
+    const T = GX.target, tf = T.fl != null ? st.G.fleets.find(x => x.id === T.fl) : null, o = tf ? fleetPos(tf) : SY(P(T.from).sys), rg = T.mis === 'move' ? 0 : tf ? range(F('me')) : range(F('me'), P(T.from));
     R.rangeRing.visible = R.rangeFill.visible = rg > 0;
     R.rangeRing.position.set(o.x, -3, o.z); R.rangeRing.scale.setScalar(rg); R.rangeFill.position.set(o.x, -3.2, o.z); R.rangeFill.scale.setScalar(rg);
     R.rangeRing.material.color.set(F('me').color); R.rangeFill.material.color.set(F('me').color);

@@ -66,7 +66,7 @@ export function resMult(f, r) {
   if (r !== 'S') m *= 1 + tradeBonus(f);
   return m;
 }
-export const atkM = f => (1 + .1 * f.tech.arm + art(f, 'atk')) * (f.doc === 'mil' ? 1.1 : 1);
+export const atkM = f => (1 + .1 * f.tech.arm + art(f, 'atk')) * (f.doc === 'mil' ? 1.1 : 1) * (st.G && f.rebelUntil > st.G.t ? 1.8 : 1); // sursaut des rebelles
 export const hpM = f => 1 + .1 * f.tech.bli + art(f, 'hp');
 export const spdM = f => (1 + .15 * f.tech.pro + art(f, 'spd')) * (f.doc === 'exp' ? 1.2 : 1);
 export const range = (f, p) => f.tech.pro < 1 ? 0 : (50 + 35 * f.tech.pro) * (1 + art(f, 'rng')) * (f.doc === 'exp' ? 1.2 : 1) * (p && p.proj && p.proj.gate ? 1.5 : 1);

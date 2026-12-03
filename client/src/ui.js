@@ -1,13 +1,13 @@
 import {planetLook, FEATS, speciesOf, wealthOf} from './terrain.js';
 import {SET, QUALS, saveSettings} from './settings.js';
 // ===== Interface : barre du haut, panneaux, tiroirs, départ, tutoriel =====
-import {RES, RN, PT, STARS, BLD, BORDER, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, DOCS, SPEEDS, PCOLORS, GSIZES, TUR, MINE_UP, APROJ, STATION, MIS_N, COLONY} from './data.js';
+import {RES, RN, PT, STARS, BLD, BORDER, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, DOCS, SPEEDS, PCOLORS, GSIZES, TUR, MINE_UP, APROJ, STATION, MIS_N, COLONY, VASSAL} from './data.js';
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates, popMax, workers, habOf, qSlots, waitCap, bCost, bTime, bReq, projReq,
   techCap, techCost, techTime, shipCost, shipReq, canPay, range, colonyCap, bioOk, esc, fmt, dur, d3, clamp, bus, log, save, wipeSave,
   generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites, foodOf, startWhy, startRisk, worldOpen, freeWorlds, stamMs, allyProj} from './state.js';
 import {startBuild, cancelBuild, startProj, startResearch, queueShips, launch, travelTime, inRange, maxShield, zonePower, defPower, zoneMult,
-  rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, capCost, CAP_CD, dispatch, OFFER, score, fleetCargo, fleetStam, fleetStamMax, turretStats, GOALS, openRaids, canJoinRaid, raidWindow, atkWait,
-  fleetVisible, zoneAt, supOf, supCheck, stationCap, stationsOf, interceptWhy, stationTargets, stationETA, stationReach} from './sim.js';
+  rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, fleetSpeed, capCost, CAP_CD, dispatch, OFFER, score, fleetCargo, fleetStam, fleetStamMax, turretStats, GOALS, openRaids, canJoinRaid, raidWindow, atkWait,
+  fleetVisible, zoneAt, supOf, supCheck, stationCap, stationsOf, interceptWhy, stationTargets, stationETA, stationReach, staAtkWhy, rebelWait} from './sim.js';
 import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt, saveCam, restoreCam, diveTo, vignette, riseFrom, planetOnMap} from './galaxy.js';
 import {PV, openPlanet, closePlanet, planetView, focusBuilding, planetIntro, planetCenter} from './planet.js';
 import {tunnel} from './tunnel.js';
@@ -77,7 +77,7 @@ function renderSide() {
   el.hidden = false;
   let h = '';
   if (UI.mode === 'choose') h = sideChoose();
-  else if (GX.target && !GX.sel) h = `<h2>Choisir une cible</h2><p class="mut">${esc(missionName(GX.target.mis))} depuis ${esc(P(GX.target.from).name)}. Cliquez sur un système ou une zone dans le cercle de portée.</p><div class="acts"><button class="btn" data-act="untarget">Annuler</button></div>`;
+  else if (GX.target && !GX.sel) h = `<h2>Choisir une cible</h2><p class="mut">${esc(missionName(GX.target.mis))} depuis ${esc(tOrig(GX.target).name)}. Cliquez sur un système ou une zone dans le cercle de portée.</p><div class="acts"><button class="btn" data-act="untarget">Annuler</button></div>`;
   else if (GX.sel.k === 's') h = sideSystem(GX.sel.id);
   else if (GX.sel.k === 'z') h = sideZone(GX.sel.id);
   else if (GX.sel.k === 'f') h = sideFleet(GX.sel.id);
@@ -89,13 +89,18 @@ function sideFleet(id) {
   const g = G(), fl = g.fleets.find(x => x.id === id), me = F('me');
   if (!fl || !fleetVisible('me', fl)) { GX.sel = null; return '<p class="mut">Flotte hors de vue.</p>'; }
   const o = F(fl.owner), pos = fleetPos(fl), z = zoneAt('me', pos), mine = fl.owner === 'me', eta = Math.max(0, fl.T - fl.t);
-  const tn = fl.tk === 'p' ? P(fl.tid).name : fl.tk === 'z' ? Z(fl.tid).name : fl.tk === 'f' ? 'une flotte' : '?';
+  const tn = fl.tk === 'p' ? P(fl.tid).name : fl.tk === 'z' ? Z(fl.tid).name : fl.tk === 's' ? SY(fl.tid).name : fl.tk === 'f' ? 'une flotte' : '?';
   let h = `<h2>${mine ? 'Votre flotte' : 'Flotte de ' + esc(o.pseudo || o.name)}</h2><div class="sub">${fspan(fl.owner)}${z ? `<span class="chip" style="--c:#7fe7f2">${supOf(z) === 'me' ? 'Dans votre zone' : 'Zone alliée'} · ${esc(z.name)}</span>` : ''}</div>`;
   h += `<div class="row"><span>Mission</span><b>${esc(missionName(fl.mis))} → ${esc(tn)}</b></div>`;
   h += `<div class="row"><span>${fl.hold || fl.land ? 'Sur place' : 'Arrivée dans'}</span><b>${fl.hold || fl.land ? '—' : rt(eta)}</b></div>`;
   h += `<div class="row"><span>Composition</span><b>${SK.filter(k => fl.ships[k]).map(k => fl.ships[k] + ' ' + SHIP[k].n.toLowerCase()).join(', ') || '—'}</b></div>`;
   h += `<div class="row"><span>Puissance estimée</span><b>${Math.round(milPow(fl.ships) * atkM(o) * hpM(o))}</b></div>`;
-  if (mine) return h + `<div class="acts"><button class="btn" data-act="locfl" data-v="${fl.id}">Voir la cible</button></div>`;
+  if (mine) {
+    if (fl.land || fl.rid || fl.mis === 'sup') return h + `<p class="mut sm">${fl.mis === 'sup' ? 'La station avance vers son système.' : 'Cette flotte est engagée : elle ne peut pas changer d’ordre maintenant.'}</p>`;
+    const mil = MIL.some(k => fl.ships[k] > 0), o = (m, l, ok = true) => `<button class="btn sm" data-act="fgo" data-v="${fl.id}" data-m="${m}" ${ok ? '' : 'disabled'}>${l}</button>`;
+    return h + (fl.mis === 'pos' && fl.hold ? '<p class="mut sm">En garnison : elle défend ce système contre vos ennemis qui y arrivent.</p>' : '')
+      + `<h3>Nouvel ordre</h3><div class="acts">${o('pos', 'Se positionner ailleurs')}${o('atk', 'Attaquer', mil)}${o('pve', 'Expédition PvE', mil)}${o('gar', 'Renforcer une station', mil && stationsOf('me').length > 0)}${o('scout', 'Sonder', fl.ships.son > 0)}<button class="btn sm" data-act="fret" data-v="${fl.id}">Rentrer</button></div>`;
+  }
   if (fl.mis === 'atk' && fl.tk === 'p' && P(fl.tid).owner === 'me') h += `<div class="hint warn">Cette flotte vient attaquer ${esc(P(fl.tid).name)}.</div>`;
   const why = interceptWhy(me, fl), src = interceptFrom(fl);
   h += `<h3>Options</h3><div class="acts"><button class="btn" data-act="fwarn" data-v="${fl.id}">Avertir</button><button class="btn" data-act="dm" data-v="${fl.owner}">Message</button>`
@@ -142,14 +147,25 @@ function sideChoose() {
   return h;
 }
 function missionName(m) { return MIS_N[m] || m; }
+// origine d'un ciblage : une planète (lancement) ou une flotte déjà dehors (nouvel ordre)
+const tEtaDist = (o, tk, tid) => { const b = tk === 's' ? SY(tid) : tk === 'z' ? Z(tid) : tk === 'f' ? (G().fleets.find(x => x.id === tid) ? (t => ({x: t.ex, y: t.ey, z: t.ez}))(G().fleets.find(x => x.id === tid)) : o) : SY(P(tid).sys); return Math.hypot(b.x - o.x, (b.y || 0) - o.y, b.z - o.z); };
+function tOrig(T) {
+  if (T.fl != null) { const fl = G().fleets.find(x => x.id === T.fl); return {pos: fl ? fleetPos(fl) : {x: 0, y: 0, z: 0}, name: 'votre flotte', R: range(F('me')), fl}; }
+  return {pos: SY(P(T.from).sys), name: P(T.from).name, R: T.mis === 'move' ? Infinity : range(F('me'), P(T.from))};
+}
+function tEta(T, tk, tid) {
+  const me = F('me'), o = tOrig(T); if (!o.fl) return travelTime(me, T.from, tk, tid, T.ships);
+  const b = tk === 's' ? SY(tid) : tk === 'z' ? Z(tid) : tk === 'f' ? (() => { const t = G().fleets.find(x => x.id === tid); return t ? {x: t.ex, y: t.ey, z: t.ez} : o.pos; })() : SY(P(tid).sys);
+  return Math.hypot(b.x - o.pos.x, (b.y || 0) - o.pos.y, b.z - o.pos.z) / fleetSpeed(me, T.ships) * H + 120;
+}
 const landedAt = pid => G().fleets.find(fl => fl.owner === 'me' && fl.land && fl.tid === pid);
 const cargoOf = fl => fl.cargo ? fl.cargo.M + fl.cargo.C + fl.cargo.S + (fl.cargo.E || 0) : 0;
 function sideSystem(sid, hl) {
   const s = SY(sid), me = F('me'), T = GX.target;
   let h = `<div class="ph"><div><h2>${esc(s.name)}</h2><div class="sub"><span class="chip" style="--c:${STARS[s.star].c}">${STARS[s.star].n}</span>${s.owner ? fspan(s.owner) : '<span class="mut">Système libre</span>'}</div></div><button class="x" data-act="close" aria-label="Fermer">×</button></div>`;
   if (hl != null && !T) h += `<p class="mut sm">${esc(P(hl).name)} est sélectionnée : cliquez de nouveau dessus sur la carte, ou sur son bouton ci-dessous, pour l’ouvrir.</p>`;
-  if (T) { const o = SY(P(T.from).sys), d = d3(o, s), R = T.mis === 'move' ? Infinity : range(me, P(T.from)); h += `<div class="hint ${d > R ? 'warn' : ''}">${d > R ? `Hors de portée (${Math.round(d)} / ${Math.round(R)} al). Améliorez la Propulsion.` : `À ${Math.round(d)} al de ${esc(P(T.from).name)}.`}</div>`; }
-  if (T) { const ok = targetCheck(T, 's', sid); if (ok === true) h += `<div class="acts"><button class="btn pri" data-act="aim" data-k="s" data-v="${sid}">${T.mis === 'gar' ? 'Renforcer la station' : 'Attaquer la station'}</button></div>`; }
+  if (T) { const o = tOrig(T).pos, d = d3(o, s), R = tOrig(T).R; h += `<div class="hint ${d > R ? 'warn' : ''}">${d > R ? `Hors de portée (${Math.round(d)} / ${Math.round(R)} al). Améliorez la Propulsion.` : `À ${Math.round(d)} al de ${esc(P(T.from).name)}.`}</div>`; }
+  if (T) { const ok = targetCheck(T, 's', sid); if (ok === true) h += `<div class="acts"><button class="btn pri" data-act="aim" data-k="s" data-v="${sid}">${T.mis === 'gar' ? 'Renforcer la station' : T.mis === 'pos' ? 'Se positionner ici' : 'Attaquer la station'}</button></div>`; }
   h += stationSide(s);
   for (const pid of s.planets) {
     const p = P(pid), ty = PT[p.type], o = p.owner;
@@ -174,8 +190,8 @@ function stationSide(s) {
   h += `<div class="row"><span>Garnison</span><b>${g ? SK.filter(k => sta.ships[k]).map(k => sta.ships[k] + ' ' + SHIP[k].n.toLowerCase()).join(', ') : 'aucune'}</b></div>`;
   h += `<div class="row"><span>Prélèvement sur les colonies étrangères</span><b>${Math.round(sta.tax * 100)} %${sta.ally ? ' · alliés exemptés' : ''}</b></div>`;
   if (mine) h += `<div class="acts"><button class="btn sm" data-act="sttax" data-v="${s.id}" data-d="-.05" ${sta.tax <= 0 ? 'disabled' : ''}>Alléger −5 %</button><button class="btn sm" data-act="sttax" data-v="${s.id}" data-d=".05" ${sta.tax >= STATION.taxMax ? 'disabled' : ''}>Durcir +5 %</button><button class="btn sm" data-act="stally" data-v="${s.id}">${sta.ally ? 'Taxer aussi les alliés' : 'Exempter les alliés'}</button>${g ? `<button class="btn sm" data-act="stback" data-v="${s.id}">Rappeler la garnison</button>` : ''}</div><p class="mut sm">Pour renforcer la garnison : onglet Flotte d’une planète, « Renforcer une station ». Une station sans garnison tombe vite face à une flotte ennemie.</p>`;
-  else if (atWar('me', sta.o)) h += `<div class="acts"><button class="btn sm pri" data-act="statk" data-v="${s.id}">Attaquer la station</button></div><p class="mut sm">Détruisez-la (batteries et garnison) pour pouvoir y envoyer la vôtre.</p>`;
-  else h += `<p class="mut sm">Pour la détruire et prendre la place, il faut être en guerre contre ${esc(F(sta.o).name)}.</p>`;
+  else if (!staAtkWhy(me, s)) h += `<div class="acts"><button class="btn sm pri" data-act="statk" data-v="${s.id}">Attaquer la station</button></div><p class="mut sm">Détruisez-la (batteries et garnison) pour pouvoir y envoyer la vôtre${rel('me', sta.o) === 'alliance' ? ' : votre allié paiera alors vos règles, mais il ne l’appréciera pas' : ''}.</p>`;
+  else h += `<p class="mut sm">${esc(staAtkWhy(me, s))}</p>`;
   return h;
 }
 function sideZone(zid) {
@@ -197,14 +213,16 @@ function sideZone(zid) {
 }
 function targetCheck(T, tk, tid) {
   const me = F('me'), m = T.mis;
-  if (m !== 'move' && !inRange(me, T.from, tk, tid)) return 'Hors de portée';
+  if (T.fl != null) { const o = tOrig(T); if (!o.fl) return 'Flotte perdue'; if (tEtaDist(o.pos, tk, tid) > o.R) return 'Hors de portée'; if (m === 'pos') return tk === 's' ? true : 'Choisissez un système'; }
+  else if (m !== 'move' && !inRange(me, T.from, tk, tid)) return 'Hors de portée';
+  if (m === 'pos') return tk === 's' ? true : 'Choisissez un système';
   if (tk === 'z' && m === 'pve' && ZT[Z(tid).tier - 1].group) return 'Menace commune : organisez ou rejoignez un raid commun avec vos alliés.';
   if (tk === 'p' && m === 'atk' && P(tid).owner && P(tid).owner !== 'me' && atkWait(me, P(tid).owner) > 0) return `Déjà attaqué récemment : prochain assaut contre cet empire dans ${rt(atkWait(me, P(tid).owner))}.`;
   if (tk === 'z') return m === 'pve' || m === 'scout' ? true : 'Mission inadaptée';
-  if (tk === 's') { const sta = SY(tid).sta; if (m === 'gar') return sta && sta.o === 'me' ? true : 'Pas de station à vous ici'; if (m === 'atk') return !sta || sta.o === 'me' ? 'Aucune station ennemie' : atWar('me', sta.o) ? true : 'Pas en guerre'; return 'Mission inadaptée'; }
+  if (tk === 's') { const sta = SY(tid).sta; if (m === 'gar') return sta && sta.o === 'me' ? true : 'Pas de station à vous ici'; if (m === 'atk') return staAtkWhy(me, SY(tid)) || true; return 'Mission inadaptée'; }
   const p = P(tid);
   if (m === 'col') return p.owner ? 'Occupée' : !bioOk(me, p) ? `Biologie ${PT[p.type].bio} requise` : owned('me').length >= colonyCap(me) ? 'Limite de colonies' : true;
-  if (m === 'move') return p.owner === 'me' && p.id !== T.from ? true : '—';
+  if (m === 'move') return p.owner === 'me' && p.id !== T.from && T.fl == null ? true : '—';
   if (m === 'scout') return p.owner !== 'me' ? true : '—';
   if (m === 'atk') return !p.owner || p.owner === 'me' ? '—' : !atWar('me', p.owner) ? 'Pas en guerre' : true;
   if (m === 'mine') return p.owner ? 'Planète libre requise' : p.rsv.M + p.rsv.C < 10 ? 'Gisements épuisés' : true;
@@ -339,7 +357,7 @@ function tabFleet(p) {
   h += `<div class="row"><span>Puissance de la sélection</span><b>${Math.round(milPow(c) * atkM(me) * hpM(me))}</b></div>`;
   h += `<div class="row" data-tip="cargo"><span>Soute de la sélection</span><b>${fleetCargo(c)}${c.son ? ` · ${c.son} scanner${c.son > 1 ? 's' : ''}` : ''}</b></div>`;
   h += `<div class="row"><span>Portée</span><b>${me.tech.pro ? Math.round(range(me)) + ' al' : 'Propulsion 1 requise'}</b></div>`;
-  const M = [['col', 'Coloniser', p.ships.col > 0], ['pve', 'Expédition PvE', mil], ['atk', 'Attaquer une planète', mil], ['scout', 'Sonder', p.ships.son > 0], ['mine', 'Expédition minière', fleetCargo(c) > 0], ['gar', 'Renforcer une station', mil && stationsOf('me').length > 0], ['move', 'Transférer', n > 0]];
+  const M = [['col', 'Coloniser', p.ships.col > 0], ['pve', 'Expédition PvE', mil], ['atk', 'Attaquer une planète', mil], ['scout', 'Sonder', p.ships.son > 0], ['mine', 'Expédition minière', fleetCargo(c) > 0], ['gar', 'Renforcer une station', mil && stationsOf('me').length > 0], ['pos', 'Stationner dans un système', n > 0], ['move', 'Transférer', n > 0]];
   h += `${!mil && !c.col && !c.son ? '<p class="mut sm">Sélectionnez des vaisseaux de combat pour les expéditions et assauts.</p>' : ''}<div class="acts">${M.map(([m, l, ok]) => `<button class="btn ${m === 'col' && ok ? 'pri' : ''}" data-act="mission" data-v="${m}" ${ok && (me.tech.pro || m === 'move') ? '' : 'disabled'}>${l}</button>`).join('')}</div>`;
   if (!me.tech.pro) h += `<div class="hint">Recherchez Propulsion 1 pour quitter cette planète.</div>`;
   return h + stationBox(p);
@@ -478,7 +496,8 @@ function allyProjHTML(f) {
 }
 function drDiplo() {
   const me = F('me'), pm = Math.max(1, powerOf('me')); let h = '';
-  if (me.vassalOf) h += `<div class="hint warn">Vous versez ${Math.round(me.trib * 100)} % de votre production à ${esc(F(me.vassalOf).name)}.</div>`;
+  if (me.vassalOf) { const w = rebelWait(me); h += `<div class="hint warn">Vous versez ${Math.round(me.trib * 100)} % de votre production à ${esc(F(me.vassalOf).name)}, qui vous protège. ${w > 0 ? `Rébellion possible dans ${rt(w)}.` : `Vous pouvez vous rebeller : vos flottes frapperont ×${VASSAL.boostK} pendant ${Math.round(VASSAL.boost / 60)} minutes.`}</div>`; }
+  if (me.rebelUntil > G().t) h += `<div class="hint">Sursaut de rébellion : puissance ×${VASSAL.boostK} encore ${rt(me.rebelUntil - G().t)}. Reprenez vos systèmes !</div>`;
   for (const f of majors()) {
     if (f.id === 'me') continue;
     if (!f.joined) { h += `<div class="fac"><div class="fh"><span class="fn" style="--c:${f.color}">${esc(f.name)}</span><span class="chip" style="--c:#8d97b8">En exil</span></div></div>`; continue; }
@@ -486,8 +505,8 @@ function drDiplo() {
     const [st_, sc] = f.vassalOf === 'me' ? ['Votre vassal', '#4fe39a'] : me.vassalOf === f.id ? ['Votre suzerain', '#ffb02e'] : r === 'guerre' ? ['Guerre', '#ff5a5f'] : r === 'alliance' ? ['Alliance', '#3ad1ff'] : ['Paix', '#b9c6d6'];
     const b = (v, l, cls = '') => `<button class="btn sm ${cls}" data-act="dip" data-v="${v}" data-f="${f.id}">${l}</button>`;
     let a = '';
-    if (f.vassalOf === 'me') a = b('free', 'Libérer') + b('gift', 'Cadeau (500 M, 500 E)');
-    else if (me.vassalOf === f.id) a = b('rebel', 'Se rebeller', 'red');
+    if (f.vassalOf === 'me') a = `<span class="mut sm">Tribut ${Math.round((f.trib || 0) * 100)} %</span><button class="btn sm" data-act="vtax" data-v="-.05" data-f="${f.id}" ${f.trib <= VASSAL.taxMin ? 'disabled' : ''}>Alléger</button><button class="btn sm" data-act="vtax" data-v=".05" data-f="${f.id}" ${f.trib >= VASSAL.taxMax ? 'disabled' : ''}>Durcir</button>` + b('free', 'Libérer') + b('gift', 'Cadeau (500 M, 500 E)');
+    else if (me.vassalOf === f.id) a = rebelWait(me) > 0 ? `<span class="mut sm">Rébellion possible dans ${rt(rebelWait(me))}</span>` : b('rebel', 'Se rebeller', 'red');
     else if (r === 'guerre') a = b('peace', 'Proposer la paix') + b('demand', 'Exiger la vassalité', 'pri');
     else if (r === 'alliance') a = b('gift', 'Cadeau (500 M, 500 E)') + b('unally', 'Rompre', 'red');
     else a = b('war', 'Déclarer la guerre', 'red') + b('ally', 'Alliance') + b('gift', 'Cadeau (500 M, 500 E)');
@@ -501,7 +520,7 @@ function drDiplo() {
 }
 function drFleets() {
   let g = G(), mine = g.fleets.filter(f => f.owner === 'me'), threats = g.fleets.filter(f => f.owner !== 'me' && f.mis === 'atk' && f.tk === 'p' && P(f.tid).owner === 'me' && fleetVisible('me', f));
-  const tname = fl => fl.tk === 'z' ? Z(fl.tid).name : fl.tk === 'f' ? 'flotte' : P(fl.tid).name;
+  const tname = fl => fl.tk === 'z' ? Z(fl.tid).name : fl.tk === 's' ? SY(fl.tid).name : fl.tk === 'f' ? 'flotte' : P(fl.tid).name;
   const row = (fl, c) => `<button data-act="locfl" data-v="${fl.id}"><span>${fl.owner === 'me' ? '' : `<span style="color:${F(fl.owner).color}">${esc(F(fl.owner).name)}</span> → `}${esc(missionName(fl.mis === 'ret' ? 'ret' : fl.mis)).replace('ret', 'Retour')} · ${esc(tname(fl))}<br><small>${SK.filter(k => fl.ships[k]).map(k => fl.ships[k] + ' ' + SHIP[k].n.toLowerCase()).join(', ')}</small></span><span style="text-align:right;color:${c}">${rt(fl.T - fl.t)}</span></button>`;
   let h = '';
   const spot = g.fleets.filter(f => f.owner !== 'me' && !threats.includes(f) && fleetVisible('me', f));
@@ -632,7 +651,7 @@ function renderMsgs() {
 function renderLog() {
   renderMsgs();
   const b = $('#banner');
-  if (GX.target && UI.view === 'map') { b.style.display = 'block'; b.textContent = `${missionName(GX.target.mis)} depuis ${P(GX.target.from).name} : choisissez une cible dans le cercle de portée (Échap pour annuler).`; }
+  if (GX.target && UI.view === 'map') { b.style.display = 'block'; b.textContent = `${missionName(GX.target.mis)} depuis ${tOrig(GX.target).name} : choisissez une cible dans le cercle de portée (Échap pour annuler).`; }
   else b.style.display = 'none';
 }
 const TUTO = [
@@ -699,7 +718,7 @@ function startTarget(mis) {
 function aim(tk, tid) {
   const T = GX.target, me = F('me');
   const ok = targetCheck(T, tk, tid); if (ok !== true) { toast(ok); return; }
-  const eta = travelTime(me, T.from, tk, tid, T.ships);
+  const eta = tEta(T, tk, tid);
   const tn = tk === 'z' ? Z(tid).name : tk === 's' ? SY(tid).name : P(tid).name;
   let warn = '';
   if (T.mis === 'pve') { const z = Z(tid), mine = milPow(T.ships) * atkM(me) * hpM(me), zp = z.sc.me != null ? zonePower(z) : zonePower({guards: ZT[z.tier - 1].g, tier: z.tier}); warn = `<p>Votre puissance : <b>${Math.round(mine)}</b> · Gardiens ${z.sc.me != null ? '' : '(estimation) '}: <b>${Math.round(zp)}</b>${mine < zp * 1.2 ? ' — <span class="warnc">risqué</span>' : ''}</p>`; }
@@ -707,8 +726,8 @@ function aim(tk, tid) {
   if (T.mis === 'col') warn = `<p>Le vaisseau emporte <b>${COLONY.pop} M de colons</b> de ${esc(P(T.from).name)} et des matériaux (${costHTML(me, COLONY.cost)}) : la colonie démarre avec Habitations, Fermes et Camp de récolteurs.</p><p class="mut">S’il ne peut pas se poser, colons et matériaux reviennent.</p>`;
   if (T.mis === 'atk' && tk === 's') { const so = SY(tid).sta; warn = `<p>Cible : la station de supervision de ${esc(F(so.o).name)} (${Math.floor(so.n ?? STATION.guns)} batteries, garnison ${Math.round(milPow(so.ships || {}))}). Votre puissance : <b>${Math.round(milPow(T.ships) * atkM(me) * hpM(me))}</b></p>`; }
   else if (T.mis === 'atk') { const p = P(tid); warn = `<p>Votre puissance : <b>${Math.round(milPow(T.ships) * atkM(me) * hpM(me))}</b>${me.intel[tid] ? ` · Défense observée : <b>${Math.round(defPower(p))}</b>` : ' · défenses inconnues'}</p>`; }
-  modal({title: `${missionName(T.mis)} : ${tn}`, html: `<p>Départ de ${esc(P(T.from).name)} · ${SK.filter(k => T.ships[k]).map(k => T.ships[k] + ' ' + SHIP[k].n.toLowerCase()).join(', ')}</p><p>Durée du trajet : <b>${rt(eta)}</b></p>${warn}`,
-    choices: [{l: 'Lancer la flotte', p: 1, fn: () => { const r = doAction('launch', {from: T.from, tk, tid, ships: T.ships, mis: T.mis}); if (typeof r === 'string') { toast(r); return; } log(`${missionName(T.mis)} : flotte en route vers ${esc(tn)}, arrivée dans ${rt(eta)}.`); GX.target = null; UI.comp = zero(); GX.sel = null; }}, {l: 'Annuler'}]});
+  modal({title: `${missionName(T.mis)} : ${tn}`, html: `<p>Départ de ${esc(tOrig(T).name)} · ${SK.filter(k => T.ships[k]).map(k => T.ships[k] + ' ' + SHIP[k].n.toLowerCase()).join(', ')}</p><p>Durée du trajet : <b>${rt(eta)}</b></p>${warn}`,
+    choices: [{l: T.fl != null ? 'Donner l’ordre' : 'Lancer la flotte', p: 1, fn: () => { const r = T.fl != null ? doAction('fgo', {fl: T.fl, tk, tid, mis: T.mis}) : doAction('launch', {from: T.from, tk, tid, ships: T.ships, mis: T.mis}); if (typeof r === 'string') { toast(r); return; } log(`${missionName(T.mis)} : flotte en route vers ${esc(tn)}, arrivée dans ${rt(eta)}.`); GX.target = null; UI.comp = zero(); GX.sel = null; }}, {l: 'Annuler'}]});
 }
 
 // ================= ACTIONS =================
@@ -747,7 +766,7 @@ function act(b) {
     case 'open': UI.drawer = null; goPlanet(+v); break;
     case 'locsys': UI.drawer = null; if (UI.view !== 'map') goMap(); GX.sel = {k: 's', id: +v}; focusOn({k: 's', id: +v}, 160); break;
     case 'locate': UI.drawer = null; if (UI.view !== 'map') goMap(); GX.sel = {k: 'p', id: +v}; focusOn({k: 'p', id: +v}, 260); break;
-    case 'locfl': { const fl = G().fleets.find(f => f.id === +v); if (fl) { UI.drawer = null; if (UI.view !== 'map') goMap(); GX.sel = fl.owner !== 'me' ? {k: 'f', id: fl.id} : fl.tk === 'z' ? {k: 'z', id: fl.tid} : fl.tk === 'f' ? {k: 'f', id: fl.tid} : {k: 'p', id: fl.tid}; focusOn(GX.sel, 300); } break; }
+    case 'locfl': { const fl = G().fleets.find(f => f.id === +v); if (fl) { UI.drawer = null; if (UI.view !== 'map') goMap(); GX.sel = {k: 'f', id: fl.id}; focusOn(GX.sel, 300); } break; }
     case 'stsend': stationPick(+v); return;
     case 'stgo': { const from = +b.dataset.from, sid = +v, me_ = F('me'), sh = PV.pid === from && UI.view === 'planet' ? {...UI.comp} : {};
       const e = supCheck(me_, sid, true) || (!canPay(me_, STATION.cost) ? 'Ressources insuffisantes pour la station.' : null); if (e) { toast(e); return; }
@@ -760,6 +779,9 @@ function act(b) {
       for (const p of owned('me')) { const ships = {}; for (const k of MIL) if (p.ships[k]) ships[k] = p.ships[k]; if (!shipCount(ships) || !inRange(me_, p.id, 's', s.id)) continue; const pw = milPow(ships) * atkM(me_) * hpM(me_); if (!best || pw > best.pw) best = {p, ships, pw}; }
       if (!best) { toast('Aucune planète à portée avec des vaisseaux de combat.'); return; }
       GX.target = {from: best.p.id, mis: 'atk', ships: best.ships}; aim('s', s.id); return; }
+    case 'fgo': { const fl = G().fleets.find(x => x.id === +v); if (!fl) break; GX.target = {fl: fl.id, mis: b.dataset.m, ships: {...fl.ships}}; GX.sel = null; break; }
+    case 'fret': { const r = doAction('fgo', {fl: +v, mis: 'ret'}); toast(r || 'La flotte rentre.'); break; }
+    case 'vtax': { const X = F(b.dataset.f); const r = doAction('vtax', {f: b.dataset.f, tax: (X.trib || 0) + +v}); if (r) toast(r); break; }
     case 'fwarn': { const fl = G().fleets.find(f => f.id === +v); if (!fl) break; const z = zoneAt('me', fleetPos(fl), true); const r = doAction('chat', {to: fl.owner, m: `Votre flotte (${missionName(fl.mis)}) est entrée dans ma zone de supervision${z ? ' près de ' + z.name : ''}. Faites demi-tour.`}); toast(r || 'Avertissement envoyé.'); break; }
     case 'fint': { const fl = G().fleets.find(f => f.id === +v), src = fl && interceptFrom(fl); if (!src) { toast('Aucune flotte disponible pour intercepter.'); break; }
       modal({title: 'Intercepter', html: `<p>${src.n} vaisseaux de combat partent de ${esc(src.p.name)} (puissance ${Math.round(src.pw)}) et attendent la flotte de ${esc(F(fl.owner).name)} (puissance ${Math.round(milPow(fl.ships) * atkM(F(fl.owner)) * hpM(F(fl.owner)))}) à son point d’arrivée.</p><p>En position dans <b>${rt(src.T)}</b> · la cible arrive dans <b>${rt(Math.max(0, fl.T - fl.t))}</b>.</p>`,
@@ -837,7 +859,7 @@ addEventListener('keydown', e => {
   if (!G() || e.target.tagName === 'INPUT' || UI.modalOpen) return;
   if (e.key === 'Escape') {
     if (UI.drawer) UI.drawer = null;
-    else if (GX.target) { const from = GX.target.from; GX.target = null; goPlanet(from); return; }
+    else if (GX.target) { const from = GX.target.from; GX.target = null; if (from != null) goPlanet(from); return; }
     else if (UI.view === 'planet' && (F('me').joined || UI.mode === 'choose')) { goMap(); restoreCam(); }
     else GX.sel = null;
     renderAll();
@@ -865,14 +887,14 @@ bus.on('dpick', o => {
   if (o.k === 'p') { if (GX.target) { bus.emit('pick', o); return; } GX.sel = o; goPlanet(o.id); return; } // double clic sur une planète : on entre dedans
   if (o.k === 's') focusOn(o, 70); else if (o.k === 'z') focusOn(o, 160);
 });
-bus.on('rclick', () => { if (GX.target) { const f = GX.target.from; GX.target = null; goPlanet(f); } });
+bus.on('rclick', () => { if (GX.target) { const f = GX.target.from; GX.target = null; if (f != null) goPlanet(f); } });
 bus.on('hover', (o, x, y) => {
   const tip = $('#tip'); tip.classList.remove('wide'); if (!o || UI.view !== 'map') { tip.style.display = 'none'; return; }
   let h = '';
   if (o.k === 's') { const s = SY(o.id); h = `<b>${esc(s.name)}</b><br>${STARS[s.star].n} · ${s.planets.length} planète${s.planets.length > 1 ? 's' : ''}${s.owner ? '<br>' + fspan(s.owner) : ''}`; }
   else if (o.k === 'z') { const z = Z(o.id); h = `<b>${esc(z.name)}</b> ${'★'.repeat(z.tier)}<br>${z.cd > G().t ? 'Pillée, revient dans ' + rt(z.cd - G().t) : 'Zone PvE'}`; }
   else { const p = P(o.id), fe = planetLook(p).feats; h = `<b>${esc(p.name)}</b><br>${PT[p.type].n} · taille ${p.size}${p.owner ? '<br>' + fspan(p.owner) : ''}${fe.length ? `<br><span style="color:#ffd36a">✦ ${fe.map(k => FEATS[k].n).join(' · ')}</span>` : ''}`; }
-  if (GX.target) { const ok = targetCheck(GX.target, o.k === 'z' ? 'z' : 'p', o.k === 's' ? SY(o.id).planets[0] : o.id); if (o.k !== 's') h += `<br><span class="${ok === true ? 'okc' : 'warnc'}">${ok === true ? 'Cible valide · trajet ' + rt(travelTime(F('me'), GX.target.from, o.k === 'z' ? 'z' : 'p', o.id, GX.target.ships)) : esc(ok)}</span>`; }
+  if (GX.target) { const ok = targetCheck(GX.target, o.k === 'z' ? 'z' : 'p', o.k === 's' ? SY(o.id).planets[0] : o.id); if (o.k !== 's') h += `<br><span class="${ok === true ? 'okc' : 'warnc'}">${ok === true ? 'Cible valide · trajet ' + rt(tEta(GX.target, o.k === 'z' ? 'z' : 'p', o.id)) : esc(ok)}</span>`; }
   tip.innerHTML = h; tip.style.display = 'block'; tip.style.left = (x + 16) + 'px'; tip.style.top = (y + 14) + 'px';
 });
 bus.on('phover', (h, x, y) => {
