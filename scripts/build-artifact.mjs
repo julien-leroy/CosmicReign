@@ -33,3 +33,5 @@ fs.writeFileSync(path.join(mdst, 'manifest.json'), fs.readFileSync(path.join(msr
 console.log('artifact/models copié');
 // icônes (client/public/icons, importées par « npm run icons »)
 { const isrc = path.join(root, 'client', 'public', 'icons'), idst = path.join(root, 'artifact', 'icons'); fs.mkdirSync(idst, {recursive: true}); if (fs.existsSync(isrc)) for (const f of fs.readdirSync(isrc)) fs.copyFileSync(path.join(isrc, f), path.join(idst, f)); console.log('artifact/icons copié'); }
+// musiques (client/public/audio)
+{ const asrc = path.join(root, 'client', 'public', 'audio'), adst = path.join(root, 'artifact', 'audio'); fs.mkdirSync(adst, {recursive: true}); if (fs.existsSync(asrc)) for (const f of fs.readdirSync(asrc)) fs.copyFileSync(path.join(asrc, f), path.join(adst, f)); console.log('artifact/audio copié'); }

@@ -11,12 +11,18 @@ import {startBuild, cancelBuild, startProj, startResearch, queueShips, launch, t
 import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt, saveCam, restoreCam, diveTo, vignette, riseFrom, planetOnMap, iconImg} from './galaxy.js';
 import {PV, openPlanet, closePlanet, planetView, focusBuilding, planetIntro, planetCenter} from './planet.js';
 import {tunnel} from './tunnel.js';
+import {sfx, setMusic, combat, setVolume, previewVolume, vol} from './audio.js';
 
 const $ = s => document.querySelector(s);
 // mode en ligne : branché par main.js quand le jeu est servi par un serveur Cosmic Reign
 export const NET = {on: false, send: null, join: null, uni: null};
 export function doAction(type, a) {
   const r = dispatch('me', type, a);          // effet immédiat (prédiction locale)
+  if (typeof r === 'string') sfx('deny', 150);
+  else if (['build', 'ships', 'research', 'mineup'].includes(type)) sfx('build', 120);
+  else if (['launch', 'fgo'].includes(type)) sfx(type === 'launch' && a.mis === 'sup' ? 'build' : 'launch', 300);
+  else if (type === 'mine' || type === 'fmine') sfx('mine', 60);
+  else if (type === 'dip' && a.v === 'rebel') { sfx('rage'); combat(600); }
   if (NET.on) NET.send(type, a).then(err => { if (err && (r == null || typeof r === 'object')) toast(err); });
   return r;
 }
@@ -511,6 +517,8 @@ function drSettings() {
     ${NET.on ? `<label class="fl" for="st-pseudo">Pseudo (affiché au classement)</label><input class="inp" id="st-pseudo" maxlength="20" value="${esc(me.pseudo || pseudo)}">` : ''}
     <label class="fl">Couleur</label><div class="sw" id="st-sw">${PCOLORS.map(c => `<button type="button" style="--c:${c}" class="${c === me.color ? 'on' : ''}" data-act="stcolor" data-v="${c}" aria-label="Couleur ${c}"></button>`).join('')}<label class="swc" title="Autre couleur"><input type="color" id="st-color" value="${me.color}"></label></div>
     <div class="acts"><button class="btn pri" data-act="stsave">Enregistrer le profil</button><span class="mut sm" id="st-msg"></span></div>`;
+  { const v = vol(), sl = (k, l, val) => `<label class="fl" for="vol-${k}">${l} <b id="vol-${k}-v">${Math.round(val * 100)} %</b></label><input type="range" class="rng" id="vol-${k}" data-vol="${k}" min="0" max="100" step="5" value="${Math.round(val * 100)}">`;
+    h += `<h3>Son</h3>${sl('music', 'Musique', v.music)}${sl('sfx', 'Bruitages et alertes', v.sfx)}<div class="acts"><button class="btn ${v.mute ? 'pri' : ''}" data-act="mute">${v.mute ? 'Réactiver le son' : 'Couper tout le son'}</button></div><p class="mut sm">La musique suit votre position : galaxie, colonie, et combat dès qu’une bataille éclate ou qu’une attaque approche.</p>`; }
   h += `<h3>Qualité graphique</h3><div class="qopts">${Object.entries(QUALS).map(([k, q]) => `<button class="${SET.quality === k ? 'on' : ''}" data-act="stqual" data-v="${k}"><b>${q.n}</b><span>${q.d}</span></button>`).join('')}</div>
     <p class="mut sm">Le changement s’applique tout de suite. Le lissage des bords suit au prochain chargement de la page.</p>`;
   const perm = typeof Notification === 'undefined' ? 'none' : Notification.permission;
@@ -595,13 +603,15 @@ function watchEvents() {
   for (const l of me.log || []) {
     if (seen.ids.has(l.id)) continue; seen.ids.add(l.id);
     if (l.c === 'goal') { modal({title: 'Objectif accompli !', text: l.m.replace(/<[^>]+>/g, ''), choices: [{l: 'Continuer', p: 1}, {l: 'Voir les objectifs', fn: () => { UI.drawer = 'goals'; renderAll(true); }}]}); notify('Objectif accompli', l.m); }
-    else if (l.c === 'alert') { toast(l.m.replace(/<[^>]+>/g, '')); notify('Attaque en approche !', l.m); }
-    else if (l.c === 'zone') { toast(l.m.replace(/<[^>]+>/g, '')); notify('Zone de supervision', l.m); }
-    else if (l.c === 'war' || l.c === 'crisis') notify('Cosmic Reign : alerte', l.m);
-    else if (l.c === 'gold' || l.c === 'art') notify('Cosmic Reign', l.m);
+    else if (l.c === 'alert') { sfx('alert', 1500); combat(); toast(l.m.replace(/<[^>]+>/g, '')); notify('Attaque en approche !', l.m); }
+    else if (l.c === 'zone') { sfx('zone', 1200); toast(l.m.replace(/<[^>]+>/g, '')); notify('Zone de supervision', l.m); }
+    else if (l.c === 'war' || l.c === 'crisis') { sfx('war', 1500); notify('Cosmic Reign : alerte', l.m); }
+    else if (l.c === 'gold' || l.c === 'art') { sfx('goal', 1500); notify('Cosmic Reign', l.m); }
+    else if (l.c === 'good') sfx('done', 800);
   }
   for (const m of G().msgs || []) {
     if (seen.ids.has('m' + m.id)) continue; seen.ids.add('m' + m.id); if (!seen.msgInit || m.from === 'me') continue;
+    if (m.to === 'me' || m.to === 'ally') sfx('message', 800);
     if (m.to === 'me') { const f = F(m.from); notify('Message de ' + (f ? f.pseudo || f.name : '?'), m.m); if (!UI.msgOpen || UI.mch !== 'dm' || UI.mdm !== m.from) toast(`Message de ${f ? f.pseudo || f.name : '?'} : ${m.m.slice(0, 80)}`); }
     else if (m.to === 'ally') notify('Alliance', m.m);
   }
@@ -720,6 +730,8 @@ function renderTuto() {
 export function renderAll(force) {
   if (force) for (const k in last) last[k] = null;
   if (!G() || !F('me')) return;
+  setMusic(UI.view === 'planet' ? 'planet' : 'galaxy');
+  if (F('me').rebelUntil > G().t || G().fleets.some(f => f.owner !== 'me' && f.mis === 'atk' && f.tk === 'p' && P(f.tid).owner === 'me' && fleetVisible('me', f))) combat(20);
   watchEvents(); renderTop(); renderSide(); renderPlanetPanel(); renderDrawer(); renderLog(); renderTuto(); renderCrumb();
   $('#back').hidden = UI.view !== 'planet'; $('#pviews').hidden = UI.view !== 'planet' || UI.mode === 'choose';
 }
@@ -740,7 +752,7 @@ export function goPlanet(pid, emerge) {
   if (UI.view === 'map') saveCam();
   UI.view = 'planet'; UI.comp = zero(); openPlanet(pid, emerge); $('#tip').style.display = 'none'; document.body.classList.remove('sheet-full');
   const land = () => { setGalaxyVisible(false); planetIntro(); vignette(false); };
-  if (!window.__CR_NOANIM) { tunnel('in', () => (fromMap && planetOnMap(pid)) || planetCenter(), () => planetCenter()); }
+  if (!window.__CR_NOANIM) { sfx('warpIn', 300); tunnel('in', () => (fromMap && planetOnMap(pid)) || planetCenter(), () => planetCenter()); }
   if (fromMap && !window.__CR_NOANIM) diveTo(pid, land); else { setGalaxyVisible(false); if (!window.__CR_NOANIM) { vignette(true); setTimeout(land, 200); } }
   if (P(pid).owner !== 'me') UI.ptab = 'b';
   renderAll(true);
@@ -775,6 +787,7 @@ function aim(tk, tid) {
 // ================= ACTIONS =================
 function act(b) {
   const a = b.dataset.act, v = b.dataset.v, me = F('me');
+  sfx(a === 'drawer' ? (UI.drawer === v ? 'close' : 'open') : 'click', 30);
   if (b.closest('#modal') && UI.modalOpen) { $('#modal').hidden = true; UI.modalOpen = false; setTimeout(showModal, 0); } // un bouton dans une fenêtre la referme avant d'agir
   const P0 = PV.pid != null ? P(PV.pid) : null;
   const err = r => { if (typeof r === 'string') toast(r); };
@@ -825,6 +838,7 @@ function act(b) {
     case 'fret': { const r = doAction('fgo', {fl: +v, mis: 'ret'}); toast(r || 'La flotte rentre.'); break; }
     case 'vtax': { const r = doAction('vtax', {f: v, tax: +b.dataset.t}); if (r) toast(r); break; }
     case 'empires': modal({title: 'Empires de la galaxie', html: empiresHTML(), choices: [{l: 'Fermer'}], wide: 1}); return;
+    case 'mute': setVolume({mute: !vol().mute}); last.drawer = null; break;
     case 'fwarn': { const fl = G().fleets.find(f => f.id === +v); if (!fl) break; const z = zoneAt('me', fleetPos(fl), true); const r = doAction('chat', {to: fl.owner, m: `Votre flotte (${missionName(fl.mis)}) est entrée dans ma zone de supervision${z ? ' près de ' + z.name : ''}. Faites demi-tour.`}); toast(r || 'Avertissement envoyé.'); break; }
     case 'fint': { const fl = G().fleets.find(f => f.id === +v), src = fl && interceptFrom(fl); if (!src) { toast('Aucune flotte disponible pour intercepter.'); break; }
       modal({title: 'Intercepter', html: `<p>${src.n} vaisseaux de combat partent de ${esc(src.p.name)} (puissance ${Math.round(src.pw)}) et attendent la flotte de ${esc(F(fl.owner).name)} (puissance ${Math.round(milPow(fl.ships) * atkM(F(fl.owner)) * hpM(F(fl.owner)))}) à son point d’arrivée.</p><p>En position dans <b>${rt(src.T)}</b> · la cible arrive dans <b>${rt(Math.max(0, fl.T - fl.t))}</b>.</p>`,
@@ -951,14 +965,18 @@ bus.on('pclick', h => { sheetUp(); if (h.k === 'b' && P(PV.pid).owner === 'me') 
 bus.on('galaxyIn', pid => { if (UI.view !== 'map' || GX.target) return; GX.sel = {k: 'p', id: pid}; goPlanet(pid); });
 bus.on('planetOut', () => {
   if (UI.view !== 'planet' || UI.outing) return; const pid = PV.pid; UI.outing = true; vignette(true);
-  tunnel('out', () => planetCenter(), () => UI.view === 'map' ? planetOnMap(pid) : null);
+  sfx('warpOut', 300); tunnel('out', () => planetCenter(), () => UI.view === 'map' ? planetOnMap(pid) : null);
   setTimeout(() => { UI.outing = false; goMap(); GX.sel = {k: 'p', id: pid}; riseFrom(pid); vignette(false); renderAll(true); }, 200);
 });
 bus.on('modal', m => modal(m));
 bus.on('toast', m => toast(m));
 bus.on('mined', () => renderAll());
 PV.onMine = (k, si) => { const p = P(PV.pid); if (p.owner === 'me') return doAction('mine', {pid: PV.pid, k, s: si}); const fl = landedAt(p.id); return fl ? doAction('fmine', {fl: fl.id, k, s: si}) : 'Posez une flotte avec une soute (Expédition minière) pour exploiter cette planète.'; };
-bus.on('fx', (x, y, z, c) => fxAt(x, y, z, c));
+// curseurs de volume : effet immédiat en glissant, enregistré au lâcher
+const volKey = k => k === 'music' ? 'musicVol' : 'sfxVol';
+document.addEventListener('input', e => { const r = e.target.closest && e.target.closest('[data-vol]'); if (!r) return; previewVolume({[volKey(r.dataset.vol)]: r.value / 100}); const o = document.getElementById(`vol-${r.dataset.vol}-v`); if (o) o.textContent = r.value + ' %'; if (r.dataset.vol === 'sfx') sfx('click', 90); });
+document.addEventListener('change', e => { const r = e.target.closest && e.target.closest('[data-vol]'); if (r) setVolume({[volKey(r.dataset.vol)]: r.value / 100}); });
+bus.on('fx', (x, y, z, c) => { fxAt(x, y, z, c); if (G() && F('me') && zoneAt('me', {x, z})) { sfx('boom', 700); combat(60); } }); // seules les batailles qu'on voit font du bruit
 bus.on('colony', p => toast(`Nouvelle colonie : ${p.name}`));
 bus.on('emerged', () => renderAll(true));
 
