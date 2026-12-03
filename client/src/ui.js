@@ -1,13 +1,14 @@
 import {planetLook, FEATS, speciesOf, wealthOf} from './terrain.js';
 import {SET, QUALS, saveSettings} from './settings.js';
 // ===== Interface : barre du haut, panneaux, tiroirs, départ, tutoriel =====
+import {BATTLE} from './data.js';
 import {RES, RN, PT, STARS, BLD, BORDER, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, DOCS, SPEEDS, PCOLORS, GSIZES, TUR, MINE_UP, APROJ, STATION, MIS_N, COLONY, VASSAL, EMBLEMS} from './data.js';
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates, popMax, workers, habOf, qSlots, waitCap, bCost, bTime, bReq, projReq,
   techCap, techCost, techTime, shipCost, shipReq, canPay, range, colonyCap, bioOk, esc, fmt, dur, d3, clamp, bus, log, save, wipeSave,
   generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites, foodOf, startWhy, startRisk, worldOpen, freeWorlds, stamMs, allyProj, embOf} from './state.js';
 import {startBuild, cancelBuild, startProj, startResearch, queueShips, launch, travelTime, inRange, maxShield, zonePower, defPower, zoneMult,
   rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, fleetSpeed, capCost, CAP_CD, dispatch, OFFER, score, fleetCargo, fleetStam, fleetStamMax, turretStats, GOALS, openRaids, canJoinRaid, raidWindow, atkWait,
-  fleetVisible, zoneAt, supOf, supCheck, stationCap, stationsOf, interceptWhy, stationTargets, stationETA, stationReach, staAtkWhy, rebelWait, missileWhy, missileDmg, missileRange, metF, protLeft} from './sim.js';
+  fleetVisible, zoneAt, supOf, supCheck, stationCap, stationsOf, interceptWhy, stationTargets, stationETA, stationReach, staAtkWhy, rebelWait, missileWhy, missileDmg, missileRange, metF, protLeft, battleAt, battleOf, battleVisible} from './sim.js';
 import {goFullscreen} from './pwa.js';
 import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt, saveCam, restoreCam, diveTo, vignette, riseFrom, planetOnMap, iconImg, ranking} from './galaxy.js';
 import {PV, openPlanet, closePlanet, planetView, focusBuilding, planetIntro, planetCenter} from './planet.js';
@@ -148,6 +149,7 @@ function sideFleet(id) {
   h += `<div class="row"><span>Composition</span><b>${SK.filter(k => fl.ships[k]).map(k => fl.ships[k] + ' ' + SHIP[k].n.toLowerCase()).join(', ') || '—'}</b></div>`;
   h += `<div class="row"><span>Puissance estimée</span><b>${Math.round(milPow(fl.ships) * atkM(o) * hpM(o))}</b></div>`;
   if (mine) {
+    if (fl.bat) { const B = battleOf(fl.bat); if (B && !B.end) return h + battleBox(B); }
     if (fl.land || fl.rid || fl.mis === 'sup') return h + `<p class="mut sm">${fl.mis === 'sup' ? 'La station avance vers son système.' : 'Cette flotte est engagée : elle ne peut pas changer d’ordre maintenant.'}</p>`;
     const mil = MIL.some(k => fl.ships[k] > 0), o = (m, l, ok = true) => `<button class="btn sm" data-act="fgo" data-v="${fl.id}" data-m="${m}" ${ok ? '' : 'disabled'}>${l}</button>`;
     return h + (fl.mis === 'pos' && fl.hold ? '<p class="mut sm">En garnison : elle défend ce système contre vos ennemis qui y arrivent.</p>' : '')
@@ -319,6 +321,7 @@ function renderPlanetPanel() {
   el.hidden = false;
   const p = P(PV.pid), me = F('me'), mine = p.owner === 'me', ty = PT[p.type];
   let h = `<div class="ph"><div><h2>${esc(p.name)}</h2><div class="sub"><span class="chip" style="--c:${ty.col[1]}">${ty.n}</span><span>Taille ${p.size}/5</span><span>Habitabilité ${Math.round(habOf(p) * 100)} %</span>${p.owner ? fspan(p.owner) + (F(p.owner).capital === p.id ? ' · capitale' : '') : '<span class="mut">Libre</span>'}</div></div></div>`;
+  { const B = battleAt(p.id); if (B && battleVisible('me', B)) h += battleBox(B); }
   { const sta = SY(p.sys).sta; if (!mine && sta && F(sta.o) && p.owner && p.owner !== sta.o) h += `<div class="hint ${p.owner === 'me' && p.tax ? 'warn' : ''}">Station de supervision de ${fspan(sta.o)} dans ce système : ${p.tax ? Math.round(p.tax * 100) + ' % de la production de cette colonie lui revient' : 'colonie exemptée'}.</div>`; }
   if (p.owner && p.owner !== 'me' && !metF('me', p.owner)) h += `<div class="hint">Vous n’avez pas encore rencontré cet empire : de si loin, on ne distingue ni sa ville ni ses habitants. Envoyez une sonde ou une flotte dans sa zone de supervision.</div>`;
   else if (!mine && p.owner && p.type !== 'gaz') h += `<div class="row" data-tip="species"><span>Habitants</span><span>${esc(speciesOf(p).name)}</span></div>`;
@@ -827,7 +830,7 @@ export function renderAll(force) {
   if (force) for (const k in last) last[k] = null;
   if (!G() || !F('me')) return;
   setMusic(UI.view === 'planet' ? 'planet' : 'galaxy');
-  if (F('me').rebelUntil > G().t || G().fleets.some(f => f.owner !== 'me' && (f.mis === 'atk' || f.mis === 'pill' || f.mis === 'missile') && f.tk === 'p' && P(f.tid).owner === 'me' && fleetVisible('me', f))) combat(20);
+  if (F('me').rebelUntil > G().t || (G().battles || []).some(B => !B.end && (B.att === 'me' || B.def === 'me' || (B.side || []).includes('me'))) || G().fleets.some(f => f.owner !== 'me' && (f.mis === 'atk' || f.mis === 'pill' || f.mis === 'missile') && f.tk === 'p' && P(f.tid).owner === 'me' && fleetVisible('me', f))) combat(20);
   watchEvents(); renderTop(); renderSide(); renderPlanetPanel(); renderMineHud(); renderDrawer(); renderLog(); renderCrumb(); renderRank(); renderProt(); renderTuto();
   $('#back').hidden = UI.view !== 'planet'; $('#pviews').hidden = UI.view !== 'planet' || UI.mode === 'choose';
 }
@@ -928,6 +931,8 @@ function act(b) {
     case 'fullscr': if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document); else goFullscreen(); setTimeout(() => { last.drawer = null; renderAll(true); }, 400); break;
     case 'tutoagain': G().tut = 0; UI.drawer = null; tutoMin(false); break;
     case 'tutmin': tutoMin(true); break;
+    case 'bretreat': err(doAction('bretreat', {b: +v})); break;
+    case 'bthr': err(doAction('bthr', {b: +v, v: +b.dataset.t})); break;
     case 'tutopen': tutoMin(false); UI.drawer = null; document.body.classList.remove('sheet-full'); UI.msgOpen = false; break;
     case 'map': goMap(); restoreCam(); break;
     case 'bmenu': { const B = document.body.classList, open = !UI.drawer && UI.ptab === 'b' && B.contains('sheet-full'); UI.drawer = null; UI.ptab = 'b'; if (open) B.remove('sheet-full'); else { B.remove('sheet-min'); B.add('sheet-full'); setTimeout(() => { const t = document.querySelector('#pside .tabs'); if (t) t.scrollIntoView({block: 'start', behavior: 'smooth'}); }, 60); } break; }
@@ -1095,13 +1100,42 @@ function planetCard(pid) {
     <div class="gh-g">${(p.owner && known) || seen ? `<span>Population</span><b>${seen ? p.pop.toFixed(1) + ' M' : '?'}</b>` : ''}<span>Gisements</span><b>${Math.round(p.rsv.M / p.res0.M * 100)} % · ${Math.round(p.rsv.C / p.res0.C * 100)} %</b>${p.owner && !mine ? `<span>Défenses</span><b>${seen ? `${shipCount(p.ships)} vaisseaux · ${t.n} tourelles` : 'inconnues'}</b>` : ''}${mine ? `<span>Vaisseaux</span><b>${shipCount(p.ships)}</b><span>Tourelles</span><b>${t.n}</b>` : ''}</div>
     ${fe.length ? `<p class="gh-sub" style="color:#ffd36a">✦ ${fe.map(k => FEATS[k].n).join(' · ')}</p>` : ''}`;
 }
+// fiche d'une bataille : les deux camps, leurs forces restantes et les pertes
+const SHN = {chs: 'chasseurs', fre: 'frégates', cro: 'croiseurs', cui: 'cuirassés'};
+function bSide(B, side) {
+  const g = G(), p = P(B.pid), T = zero(); let n = 0;
+  if (side === 'A') { for (const fl of g.fleets) if (fl.bat === B.id) for (const k of MIL) T[k] += fl.ships[k] || 0; }
+  else for (const k of MIL) T[k] += p.ships[k] || 0;
+  for (const k of MIL) n += T[k];
+  return {T, n, pw: milPow(T)};
+}
+// encart de bataille (panneau de planète, flotte engagée) : état, et pour l'assaillant la retraite et le repli automatique
+function battleBox(B) {
+  const me = 'me', att = B.att === me || (B.side || []).includes(me) && G().fleets.some(f => f.bat === B.id && f.owner === me), def = B.def === me, thr = B.thr && B.thr[me] != null ? B.thr[me] : BATTLE.retreat;
+  let h = `<div class="batbox">${battleCard(B)}`;
+  if (att) h += `<div class="row"><span>Repli automatique</span><span>${[.5, .7, .9].map(v => `<button class="btn sm ${Math.abs(thr - v) < .01 ? 'on' : ''}" data-act="bthr" data-v="${B.id}" data-t="${v}">${Math.round(v * 100)} %</button>`).join('')}</span></div><p class="mut sm">La flotte se replie seule si elle perd plus que ce pourcentage de sa puissance.</p><div class="acts"><button class="btn red" data-act="bretreat" data-v="${B.id}">Se replier maintenant</button></div>`;
+  else if (def) h += `<p class="mut sm">Envoyez des vaisseaux depuis vos planètes voisines (Flotte → Transfert vers cette planète) : ils rejoignent la défense à leur arrivée. Vos alliés peuvent aussi venir en renfort.</p>`;
+  return h + '</div>';
+}
+export function battleCard(B) {
+  const p = P(B.pid), a = F(B.att), d = F(B.def), A = bSide(B, 'A'), D = bSide(B, 'D'), tot = Math.max(1, A.pw + D.pw + (p.tur || 0) * 15 + (p.shield || 0) / 5);
+  const ph = B.end ? (B.how === 'won' ? 'Planète tombée' : B.how === 'lost' ? 'Assaillants anéantis' : 'Assaillants repliés') : B.phase === 'approach' ? 'Approche : les assaillants encerclent la planète' : B.phase === 'bomb' ? 'Bombardement' : `Combat · manche ${B.round}`;
+  const comp = T => MIL.filter(k => T[k]).map(k => `${T[k]} ${SHN[k]}`).join(', ') || 'aucun vaisseau';
+  const lost = (sd) => { let n = 0; for (const h of B.hist || []) for (const t in h.K[sd]) if (t !== 'tur') n += h.K[sd][t]; return n; };
+  return `<div class="gh-h" style="--c:#ff5a5f"><span class="gh-em bat">⚔</span><div><b>Bataille de ${esc(p.name)}</b><small>${esc(ph)}</small></div></div>
+    <div class="bvs"><i style="width:${Math.round(A.pw / tot * 100)}%;background:${a.color}"></i><i style="width:${Math.round((tot - A.pw) / tot * 100)}%;background:${d.color}"></i></div>
+    <div class="bcamp"><b style="color:${a.color}">${embI(a)}${esc(a.name)}</b><small>${comp(A.T)}</small></div>
+    <div class="bcamp"><b style="color:${d.color}">${embI(d)}${esc(d.name)}</b><small>${comp(D.T)}${p.tur ? ` · ${p.tur} tourelle${p.tur > 1 ? 's' : ''}` : ''}${p.shield > 1 ? ` · bouclier ${fmt(p.shield)}` : ''}</small></div>
+    <p class="gh-sub">Dernières manches : ${lost('A')} pertes chez l’assaillant, ${lost('D')} chez le défenseur.</p>`;
+}
 function ghud(o, x, y, sticky) {
   const el = $('#ghud'); if (!el) return;
   if (!sticky && el.dataset.st === '1' && !el.hidden) return; // une fiche ouverte au doigt reste jusqu'au prochain toucher
   el.dataset.st = sticky ? '1' : '';
   if (!o || UI.view !== 'map') { el.hidden = true; el.dataset.k = ''; el.dataset.st = ''; return; }
   const key = o.k + o.id + (o.sys ?? '');
-  if (el.dataset.k !== key || sticky) { el.innerHTML = o.k === 't' ? empireCard(o.id, o.sys) : planetCard(o.id); el.dataset.k = key; }
+  const BB = o.k === 'bat' ? battleOf(o.id) : o.k === 'p' ? battleAt(o.id) : null, bat = BB && battleVisible('me', BB) ? BB : null;
+  { const html = bat ? battleCard(bat) : o.k === 't' ? empireCard(o.id, o.sys) : planetCard(o.id); if (el.dataset.k !== key || sticky || bat) { if (el.innerHTML !== html) el.innerHTML = html; el.dataset.k = key; } }
   el.hidden = false; const w = el.offsetWidth, h = el.offsetHeight, W = innerWidth, Hh = innerHeight;
   let lx = x + 18, ly = y + 16; if (lx + w > W - 8) lx = x - w - 18; if (ly + h > Hh - 70) ly = Math.max(70, y - h - 16); lx = Math.max(8, Math.min(W - w - 8, lx));
   el.style.left = lx + 'px'; el.style.top = ly + 'px'; clearTimeout(el._t); if (sticky) el._t = setTimeout(() => { el.hidden = true; el.dataset.k = ''; el.dataset.st = ''; }, 6000);
@@ -1109,7 +1143,7 @@ function ghud(o, x, y, sticky) {
 bus.on('tapinfo', (o, x, y) => ghud(o, x, y, true));
 bus.on('hover', (o, x, y) => {
   const tip = $('#tip'); tip.classList.remove('wide');
-  if (o && UI.view === 'map' && !GX.target && (o.k === 't' || o.k === 'p')) { tip.style.display = 'none'; ghud(o, x, y); return; } else ghud(null);
+  if (o && UI.view === 'map' && !GX.target && (o.k === 't' || o.k === 'p' || o.k === 'bat')) { tip.style.display = 'none'; ghud(o, x, y); return; } else ghud(null);
   if (!o || UI.view !== 'map') { tip.style.display = 'none'; return; }
   let h = '';
   if (o.k === 's') { const s = SY(o.id); h = `<b>${esc(s.name)}</b><br>${STARS[s.star].n} · ${s.planets.length} planète${s.planets.length > 1 ? 's' : ''}${s.owner ? '<br>' + fspan(s.owner) : ''}`; }

@@ -182,6 +182,18 @@ export const TRAVEL = {rate: .3, ev: [
   {k: 'distress', w: 10, n: 'Signal de détresse'}]};
 // pillards de l'espace : l'empire qui écrase le classement attire des raids PvE, d'autant plus violents que l'écart est grand
 export const PILLAGE = {gap: 2, max: 5, check: 30 * 60, cd: 12 * 3600, base: .3, loot: .08, minPl: 5, minScore: 1500};
+// batailles dans la durée : une manche toutes les 30 s d'univers. Chaque type de vaisseau a sa cadence (tirs par manche), sa précision,
+// son esquive (les petits vaisseaux sont durs à toucher) et ses cibles préférées. scale règle la durée des batailles (≈ 20 à 40 manches).
+export const BATTLE = {round: 30, approach: 1, bomb: 1, maxRounds: 80, retreat: .7, scale: .3};
+export const COMBAT = {
+  chs: {rate: 3, acc: .55, eva: .42, pref: ['chs', 'fre', 'cro', 'cui']},
+  fre: {rate: 2, acc: .68, eva: .26, pref: ['chs', 'fre', 'cro', 'cui']},
+  cro: {rate: 2, acc: .7, eva: .12, pref: ['fre', 'cro', 'cui', 'chs']},
+  cui: {rate: 1, acc: .62, eva: .05, pierce: 3, pref: ['cui', 'cro', 'tur', 'fre', 'chs']},
+  tur: {rate: 2, acc: .72, eva: 0, pref: ['cui', 'cro', 'fre', 'chs']},
+  def: {rate: 2, acc: .78, eva: 0, pref: ['cro', 'cui', 'fre', 'chs']},
+  son: {eva: .5}, col: {eva: .05}, msl: {eva: .6}
+};
 export const EMBLEMS = 16; // icons/emblem-1..16.png, pictogrammes blancs teintés à la couleur de l'empire
 export const PCOLORS = ['#3ad1ff', '#ff7ad9', '#f2f4ff', '#c6ff4a', '#7aa7ff', '#8af5d0', '#ff9e8a', '#ffd9f0'];
 

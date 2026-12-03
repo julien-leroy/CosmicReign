@@ -1,7 +1,7 @@
 // Univers partagés : chaque univers est simulé ici, en continu, avec le même code que le client.
 import crypto from 'node:crypto';
 import {st, F, P, majors, owned, generate, newFaction, startOk, startWhy, freeWorlds, aiPseudo} from '../client/src/state.js';
-import {step, presim, joinPlayer, dispatch, score, fleetVisible} from '../client/src/sim.js';
+import {step, presim, joinPlayer, dispatch, score, fleetVisible, battleVisible} from '../client/src/sim.js';
 
 const U = new Map();
 const AI_KEYS = new Set(['ai', 'lvl', 'aiT', 'dipT', 'tgt', 'st', 'home', 'lastOffer', 'inbox', 'allyAsk', 'msgAt']);
@@ -46,6 +46,8 @@ export function snapshot(u, token) {
   const txt = withG(u, () => JSON.stringify(u.G, function (k, v) {
     // brouillard : seules les flottes visibles depuis ses zones de supervision (et celles de ses alliés selon leurs projets)
     if (k === 'fleets' && Array.isArray(v) && this === u.G) return fid ? v.filter(fl => fleetVisible(fid, fl)) : [];
+    // batailles : seulement celles qu'on peut voir (participants, alliés, zone de supervision)
+    if (k === 'battles' && Array.isArray(v) && this === u.G) return fid ? v.filter(B => battleVisible(fid, B)) : [];
     // messages : le joueur ne reçoit que le canal général, ses messages privés et ceux de son alliance
     if (k === 'msgs' && Array.isArray(v)) return v.filter(m => !m.to || m.from === fid || m.to === fid || (m.tos && m.tos.includes(fid))).slice(-150);
     if (this && this.rel && typeof this.rel === 'object' && 'doc' in this) {

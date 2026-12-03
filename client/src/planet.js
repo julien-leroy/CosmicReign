@@ -6,7 +6,8 @@ import {st, F, P, SY, bus, clamp, depSites} from './state.js';
 import {gen, cityPlan, siteOf, uvOf, offset, tangent, decoSites, planetLook, fib, settlementView, settlementPlan, speciesOf} from './terrain.js';
 import {paint} from './paint.js';
 import {planetGeometry, reliefFn} from './lowpoly.js';
-import {maxShield, metF} from './sim.js';
+import {maxShield, metF, battleAt, battleVisible} from './sim.js';
+import {BATTLE} from './data.js';
 import {Q} from './settings.js';
 
 const THREE = window.THREE;
@@ -1294,6 +1295,58 @@ export function planetScreen(k) { // position écran d'un bâtiment (pour le tut
   const v = o.getWorldPosition(new THREE.Vector3()).project(R.rcam || R.cam); return {x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight};
 }
 
+
+// ---------- bataille vue depuis la planète : assaillants en orbite au-dessus de la ville, défenseurs plus bas,
+// tourelles qui tirent vers le ciel, bouclier qui encaisse, explosions (rejoué depuis les manches calculées)
+const PBC = 36, pShipGeo = (() => { const g = new THREE.ConeGeometry(.05, .16, 4); g.rotateX(Math.PI / 2); return g; })();
+function battlePlanet(p, dt, t) {
+  const B = battleAt(p.id), V = R.pbat;
+  if (!B || !battleVisible('me', B)) { if (V) { R.scene.remove(V.g); V.g.traverse(o => { if (o.geometry && o.geometry !== pShipGeo) o.geometry.dispose(); if (o.material) o.material.dispose(); }); R.pbat = null; } return; }
+  let W = V && V.id === B.id ? V : null;
+  if (!W) {
+    if (V) { R.scene.remove(V.g); R.pbat = null; }
+    const g = new THREE.Group(); R.scene.add(g); const mk = c => { const m = new THREE.InstancedMesh(pShipGeo, new THREE.MeshBasicMaterial({color: c}), PBC); m.count = 0; m.frustumCulled = false; g.add(m); return m; };
+    W = R.pbat = {id: B.id, g, mA: mk(F(B.att).color), mD: mk(F(B.def).color), A: [], D: [], shots: [], r: B.round};
+    W.shield = new THREE.Mesh(new THREE.SphereGeometry(RP * 1.14, 48, 32), new THREE.MeshBasicMaterial({color: '#7fd8ff', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide})); g.add(W.shield);
+    const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(400 * 6), 3)); lg.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(400 * 6), 3)); lg.setDrawRange(0, 0);
+    W.lines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false})); W.lines.frustumCulled = false; g.add(W.lines);
+  }
+  const now = performance.now(), c = V3(siteOf(p)), {E, N} = tangent(siteOf(p)), e = V3(E), nn = V3(N), tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), S1 = new THREE.Vector3(1, 1, 1);
+  const cnt = side => { let n = 0; if (side === 'A') { for (const fl of st.G.fleets) if (fl.bat === B.id) for (const k of ['chs', 'fre', 'cro', 'cui']) n += fl.ships[k] || 0; } else for (const k of ['chs', 'fre', 'cro', 'cui']) n += p.ships[k] || 0; return n; };
+  for (const [arr, side] of [[W.A, 'A'], [W.D, 'D']]) { const want = Math.min(PBC, B.end && side === 'A' ? 0 : cnt(side)), alive = arr.filter(s => !s.dead).length; for (let i = alive; i < want; i++) arr.push({a: Math.random() * 6.283, rr: Math.random(), sp: .12 + Math.random() * .12, h: Math.random()}); }
+  const pos = (s, side, out) => { const chg = B.phase !== 'approach', rad = side === 'A' ? (chg ? .32 + s.rr * .3 : .8 + s.rr * .3) : .18 + s.rr * .25, alt = side === 'A' ? RP + .9 + s.h * .7 : RP + .35 + s.h * .25, a = s.a + t * s.sp * (side === 'A' ? 1 : -1.4);
+    return out.copy(c).addScaledVector(e, Math.cos(a) * rad).addScaledVector(nn, Math.sin(a) * rad).normalize().multiplyScalar(alt); };
+  const ground = out => { const a = Math.random() * 6.283, r = .04 + Math.random() * .16; return out.copy(c).addScaledVector(e, Math.cos(a) * r).addScaledVector(nn, Math.sin(a) * r).normalize().multiplyScalar(RP + .03); };
+  const h = B.hist && B.hist[B.hist.length - 1];
+  if (h && h.r > W.r) { W.r = h.r; const dur = Math.min(12, Math.max(4, BATTLE.round / (st.G.speed || 1))) * 1000, aA = W.A.filter(s => !s.dead && !s.dying), aD = W.D.filter(s => !s.dead && !s.dying);
+    for (const [side, k, tg, n, hit] of h.ev) { const vis = Math.min(n, 8), hv = Math.round(vis * hit / Math.max(1, n)), from = side === 'A' ? aA : aD, to = side === 'A' ? aD : aA;
+      for (let i = 0; i < vis; i++) W.shots.push({at: now + Math.random() * dur * .9, side, k, tg, hit: i < hv, from: from[Math.floor(Math.random() * from.length)] || null, to: to[Math.floor(Math.random() * to.length)] || null, ground: k === 'tur' || k === 'def'}); }
+    for (const side of ['A', 'D']) for (const tg in h.K[side]) { if (tg === 'tur') { for (let i = 0; i < Math.min(3, h.K[side][tg]); i++) W.shots.push({boom: 1, at: now + dur * (.3 + Math.random() * .6)}); continue; }
+      const pool = (side === 'A' ? W.A : W.D).filter(s => !s.dead && !s.dying); for (let i = 0; i < Math.min(pool.length, Math.max(1, Math.round(h.K[side][tg] * Math.min(1, PBC / Math.max(1, cnt(side) + h.K[side][tg]))))); i++) pool[i].dying = now + dur * (.25 + Math.random() * .7); } }
+  for (const [arr, m, side] of [[W.A, W.mA, 'A'], [W.D, W.mD, 'D']]) { let i = 0;
+    for (const s of arr) { if (s.dead) continue; pos(s, side, tmp); if (s.dying && now >= s.dying) { s.dead = 1; smoke(tmp.clone(), .7); continue; }
+      if (i >= PBC) continue; tmp2.copy(tmp).normalize(); Q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3().crossVectors(tmp2, c).normalize().lengthSq() > .5 ? new THREE.Vector3().crossVectors(tmp2, c).normalize() : e); M4.compose(tmp, Q, S1); m.setMatrixAt(i++, M4); }
+    m.count = i; m.instanceMatrix.needsUpdate = true; }
+  const shOn = (p.shield || 0) > 1 && !B.end; W.shield.visible = shOn || W.shield.material.opacity > .01; W.shield.material.opacity *= .92;
+  const lp = W.lines.geometry.attributes.position, lc = W.lines.geometry.attributes.color, cc = new THREE.Color(); let n = 0;
+  W.shots = W.shots.filter(x => now < x.at + 300);
+  for (const sh of W.shots) {
+    if (now < sh.at || n >= 400) continue;
+    if (sh.boom) { if (!sh.done) { sh.done = 1; smoke(ground(tmp).clone(), 1.4); } continue; }
+    const age = (now - sh.at) / 300;
+    if (sh.ground) ground(tmp); else if (sh.from && !sh.from.dead) pos(sh.from, sh.side, tmp); else continue;
+    if (sh.tg === 'sh') { tmp2.copy(tmp).setLength(RP * 1.14); W.shield.material.opacity = Math.min(.28, W.shield.material.opacity + .02); }
+    else if (sh.tg === 'tur') ground(tmp2);
+    else if (sh.to && !sh.to.dead) pos(sh.to, sh.side === 'A' ? 'D' : 'A', tmp2); else continue;
+    if (!sh.hit) tmp2.add(new THREE.Vector3((Math.random() - .5) * .3, (Math.random() - .5) * .3, (Math.random() - .5) * .3));
+    const head = tmp.clone().lerp(tmp2, Math.min(1, age * 1.6)), tail = tmp.clone().lerp(tmp2, Math.max(0, age * 1.6 - .4));
+    cc.set({chs: '#9fe7ff', fre: '#7fd0ff', cro: '#ffd36a', cui: '#ff7a3a', tur: '#ffe08a', def: '#ffb0ff'}[sh.k] || '#fff');
+    lp.setXYZ(n * 2, tail.x, tail.y, tail.z); lp.setXYZ(n * 2 + 1, head.x, head.y, head.z); lc.setXYZ(n * 2, cc.r * .3, cc.g * .3, cc.b * .3); lc.setXYZ(n * 2 + 1, cc.r, cc.g, cc.b); n++;
+    if (sh.hit && age > .6 && !sh.sp && (sh.tg === 'tur' || Math.random() < .25)) { sh.sp = 1; smoke(tmp2.clone(), .35); }
+  }
+  W.lines.geometry.setDrawRange(0, n * 2); lp.needsUpdate = true; lc.needsUpdate = true;
+  if (B.phase === 'bomb' && Math.random() < dt * 2.5) smoke(ground(tmp).clone(), 1.2);
+}
 export function renderPlanet(dt) {
   if (!PV.open || !st.G || !R) return;
   const p = P(PV.pid), t = performance.now() / 1000;
@@ -1304,7 +1357,7 @@ export function renderPlanet(dt) {
   // l'étoile tourne autour de la planète : cycle jour/nuit de 4 minutes
   const th = ((Date.now() / 1000) / 240 + (p.seed % 1000) / 1000) * 6.283;
   const sunDir = new THREE.Vector3(Math.sin(th), .32, Math.cos(th)).normalize(); if (window.__CR_SUN) sunDir.copy(window.__CR_SUN).normalize();
-  phoneView(); moveTractor(p, t, sunDir); mineDust(p, sunDir); if (R.lampGlow) R.lampGlow.uniforms.sunDir.value.copy(sunDir);
+  phoneView(); battlePlanet(p, dt, t); moveTractor(p, t, sunDir); mineDust(p, sunDir); if (R.lampGlow) R.lampGlow.uniforms.sunDir.value.copy(sunDir);
   R.sun.position.copy(sunDir).multiplyScalar(100); R.sunSprite.position.copy(sunDir).multiplyScalar(900);
   R.planetMat.uniforms.sunDir.value.copy(sunDir); R.atmoMat.uniforms.sunDir.value.copy(sunDir);
   R.planetMat.uniforms.camPos.value.copy((R.rcam || R.cam).position); R.planetMat.uniforms.time.value = t;

@@ -1,5 +1,5 @@
 // ===== Simulation : économie, constructions, recherche, flottes, combats, PvE, IA, diplomatie =====
-import {PT, BLD, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, STARS, CAP_MOVE, AI_LEVELS, TUR, MINE_UP, ATK_CD, APROJ, STATION, MIS_N, COLONY, VASSAL, TRAVEL, MISSILE, PILLAGE} from './data.js';
+import {PT, BLD, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, STARS, CAP_MOVE, AI_LEVELS, TUR, MINE_UP, ATK_CD, APROJ, STATION, MIS_N, COLONY, VASSAL, TRAVEL, MISSILE, PILLAGE, BATTLE, COMBAT} from './data.js';
 const LV = f => AI_LEVELS[f.lvl] || AI_LEVELS.normal;
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, addShips, setOwner, touchOwnership, planetRates, popMax, qSlots,
   bCost, bTime, bReq, projReq, techCap, techCost, techTime, shipCost, shipReq, canPay, pay, bioOk, range, colonyCap, spdM, atkM, hpM,
@@ -820,6 +820,7 @@ function interceptFight(I, t, keep) {
 export function fleetGo(f, fl, tk, tid, mis) {
   if (!fl || fl.owner !== f.id) return 'Flotte inconnue';
   if (fl.land || fl.rid || fl.mis === 'sup') return 'Cette flotte ne peut pas changer d’ordre maintenant.';
+  if (fl.bat) { const B = battleOf(fl.bat); fl.bat = null; if (B && !B.end) { B.fl = B.fl.filter(id => id !== fl.id); plog(f.id, `Votre flotte quitte la bataille de ${esc(P(B.pid).name)}.`, 'war'); } }
   if (mis === 'ret') { fl.hold = false; sendHome(fl); return null; }
   if (!['pos', 'atk', 'pve', 'gar', 'int', 'scout'].includes(mis) || !['p', 'z', 's', 'f'].includes(tk)) return 'Ordre invalide';
   const b = tgtPos(tk, tid); if (!b || (tk === 'p' && !P(tid)) || (tk === 'z' && !Z(tid)) || (tk === 's' && !SY(tid))) return 'Cible inconnue';
@@ -926,17 +927,141 @@ function pveFight(fl) {
   plog(o, `Victoire à ${esc(z.name)} : +${gain.M} métal, +${gain.E} énergie, +${gain.C} cristaux.${extra}`, extra ? 'gold' : 'good');
   sendHome(fl);
 }
+// ================= BATAILLES DANS LA DURÉE =================
+// Une attaque de planète ouvre une bataille qui se joue manche après manche (BATTLE.round secondes d'univers).
+// Le calcul se fait par groupes de vaisseaux (jamais par vaisseau : léger pour le serveur) avec un tirage aléatoire à graine :
+// chaque type tire selon sa cadence et sa précision, sur ses cibles préférées, contre l'esquive de la cible ; les dégâts
+// s'accumulent sur les vaisseaux entamés. Chaque manche garde le détail des tirs (qui tire sur quoi, touches, pertes)
+// pour que les navigateurs la rejouent à l'écran. Les flottes qui arrivent pendant la bataille la rejoignent.
+const brng = seed => { let a = seed >>> 0 || 1; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
+export const battleAt = pid => (G().battles || []).find(b => b.pid === pid && !b.end);
+export const battleOf = id => (G().battles || []).find(b => b.id === id);
+export function battleVisible(fid, B) {
+  if (!fid || !B) return false; if (B.att === fid || B.def === fid || (B.side || []).includes(fid)) return true;
+  if (rel(fid, B.att) === 'alliance' || rel(fid, B.def) === 'alliance') return true;
+  return !!zoneAt(fid, SY(B.sys), false);
+}
+const PASS_GAR = 8;
+function bPools(B) {
+  const g = G(), p = P(B.pid), s = SY(B.sys);
+  const A = B.fl.map(id => g.fleets.find(x => x.id === id)).filter(fl => fl && fl.hold && fl.bat === B.id).map(fl => ({ships: fl.ships, fl}));
+  const D = [{ships: p.ships}].concat(g.fleets.filter(x => x.mis === 'pos' && x.hold && !x.bat && Math.hypot(x.ex - s.x, x.ez - s.z) < PASS_GAR && (x.owner === B.def || (rel(x.owner, B.def) === 'alliance' && atWar(x.owner, B.att)))).map(fl => ({ships: fl.ships, fl})));
+  return {A, D};
+}
+const bTot = pools => { const t = zero(); for (const q of pools) for (const k of SK) t[k] += q.ships[k] || 0; return t; };
+const armed = T => MIL.some(k => (T[k] || 0) > 0);
+function openBattle(fl) {
+  const p = P(fl.tid), g = G(); g.battles = g.battles || [];
+  const cur = battleAt(p.id);
+  if (cur) { if (cur.att === fl.owner || (rel(cur.att, fl.owner) === 'alliance' && atWar(fl.owner, cur.def))) { joinBattle(cur, fl); return; } plog(fl.owner, `Une autre bataille fait déjà rage à ${esc(p.name)}. Votre flotte attend en orbite.`, 'war'); sendHome(fl); return; }
+  const B = {id: g.nid++, pid: p.id, sys: p.sys, att: fl.owner, def: p.owner, side: [], fl: [], t0: g.t, next: g.t + BATTLE.round * BATTLE.approach, round: 0, phase: 'approach',
+    W: {A: {}, D: {}}, hist: [], kills: {A: 0, D: 0}, pow0: 0, dp0: defPower(p), tur0: p.tur || 0, sh0: p.shield || 0, seed: (g.nid * 7919 + p.id * 104729 + Math.floor(g.t)) >>> 0, thr: {}};
+  g.battles.push(B); joinBattle(B, fl);
+  plog(fl.owner, `Bataille de ${esc(p.name)} : votre flotte encercle la planète avant de charger.`, 'war');
+  plog(p.owner, `${fn(fl.owner)} attaque ${esc(p.name)} ! La bataille commence : envoyez des renforts depuis vos planètes voisines.`, 'war');
+  for (const o of allies(p.owner)) plog(o.id, `Votre allié ${fn(p.owner)} est attaqué à ${esc(p.name)} par ${fn(fl.owner)}.`, 'war');
+  bus.emit('battle', B);
+}
+function joinBattle(B, fl) {
+  fl.hold = true; fl.t = fl.T; fl.bat = B.id; if (!B.fl.includes(fl.id)) B.fl.push(fl.id); if (fl.owner !== B.att && !B.side.includes(fl.owner)) B.side.push(fl.owner);
+  B.pow0 += milPow(fl.ships);
+  if (B.round) { plog(fl.owner, `Vos renforts rejoignent la bataille de ${esc(P(B.pid).name)}.`, 'war'); plog(B.def, `Des renforts ennemis arrivent à ${esc(P(B.pid).name)}.`, 'war'); }
+}
+// une manche : tirs simultanés des deux camps, puis pertes
+function bRound(B) {
+  const g = G(), p = P(B.pid), FA = F(B.att), FD = F(B.def);
+  const {A, D} = bPools(B);
+  if (!A.length) return bEnd(B, 'gone');
+  if (B.phase === 'approach') { B.phase = 'fight'; plog(B.att, `Bataille de ${esc(p.name)} : la charge commence.`, 'war'); return; }
+  B.round++;
+  const rnd = brng(B.seed + B.round * 977), gauss = () => { let u = 0; for (let i = 0; i < 4; i++) u += rnd(); return (u - 2) * 1.732; };
+  const TA = bTot(A), TD = bTot(D), ts = turretStats(p), gunsLv = p.b.def || 0;
+  const am = atkM(FA), ah = hpM(FA), dm = atkM(FD), dh = hpM(FD), sc = BATTLE.scale;
+  const ev = [], dmgTo = {A: {}, D: {}}; let shield = p.shield || 0, shHit = 0;
+  const hits = (n, pr) => { if (n <= 0 || pr <= 0) return 0; if (n < 24) { let h = 0; for (let i = 0; i < n; i++) if (rnd() < pr) h++; return h; } return clamp(Math.round(n * pr + gauss() * Math.sqrt(n * pr * (1 - pr))), 0, n); };
+  // side : camp qui tire ; T : forces adverses (avec 'tur' pour les tourelles)
+  const fire = (side, k, count, prof, dmgShot, T) => {
+    const shots = Math.round(count * prof.rate); if (!shots) return;
+    const W = []; let tw = 0;
+    for (const t of Object.keys(T)) { if (!(T[t] > 0)) continue; const i = prof.pref.indexOf(t), w = T[t] * (i < 0 ? .6 : [4, 2.6, 1.7, 1.2, 1][i] || 1); W.push([t, w]); tw += w; }
+    if (!tw) return; let left = shots;
+    W.forEach(([t, w], i) => {
+      const n = i === W.length - 1 ? left : Math.min(left, Math.floor(shots * w / tw + rnd())); left -= n; if (!n) return;
+      // le bouclier de la planète encaisse d'abord les tirs ennemis (les cuirassés le percent ×3)
+      if (side === 'A' && shield > 0) { const h = hits(n, prof.acc), d = h * dmgShot * (prof.pierce || 1); shHit += Math.min(shield, d); const over = Math.max(0, d - shield) / (prof.pierce || 1); shield = Math.max(0, shield - d); ev.push([side, k, 'sh', n, h]); if (over > 0) dmgTo.D[t] = (dmgTo.D[t] || 0) + over; return; }
+      const pr = prof.acc * (1 - ((COMBAT[t] || {}).eva || 0)), h = hits(n, pr); ev.push([side, k, t, n, h]);
+      if (h) dmgTo[side === 'A' ? 'D' : 'A'][t] = (dmgTo[side === 'A' ? 'D' : 'A'][t] || 0) + h * dmgShot;
+    });
+  };
+  const TDt = Object.assign({}, TD, {tur: ts.n || 0}), TAt = Object.assign({}, TA);
+  for (const k of MIL) { if (TA[k]) fire('A', k, TA[k], COMBAT[k], SHIP[k].atk * am * sc / COMBAT[k].rate, TDt); if (TD[k]) fire('D', k, TD[k], COMBAT[k], SHIP[k].atk * dm * sc / COMBAT[k].rate, TAt); }
+  if (ts.n) fire('D', 'tur', ts.n, COMBAT.tur, ts.atk * dm * sc / COMBAT.tur.rate, TAt);
+  if (gunsLv) fire('D', 'def', 1, Object.assign({}, COMBAT.def, {rate: COMBAT.def.rate * gunsLv}), 12.5 * dm * sc, TAt);
+  p.shield = shield;
+  // pertes : les dégâts s'ajoutent aux vaisseaux déjà entamés ; les morts se répartissent entre les flottes de chaque camp
+  const K = {A: {}, D: {}};
+  const apply = (side, pools, T, hm) => {
+    for (const t in dmgTo[side]) {
+      const hpE = t === 'tur' ? ts.hp * dm / dm * hm : SHIP[t].hp * hm, have = t === 'tur' ? (p.tur || 0) : T[t]; if (!have) continue;
+      const tot = (B.W[side][t] || 0) + dmgTo[side][t], k = Math.min(have, Math.floor(tot / hpE)); B.W[side][t] = k >= have ? 0 : Math.min(hpE * .99, tot - k * hpE);
+      if (!k) continue; K[side][t] = k;
+      if (t === 'tur') { p.tur = Math.max(0, (p.tur || 0) - k); continue; }
+      let rest = k; const sorted = pools.filter(q => q.ships[t] > 0).sort((a, b) => b.ships[t] - a.ships[t]);
+      for (const q of sorted) { const share = Math.min(q.ships[t], Math.max(1, Math.round(k * q.ships[t] / have))); const d = Math.min(share, rest); q.ships[t] -= d; rest -= d; if (rest <= 0) break; }
+      for (const q of sorted) { if (rest <= 0) break; const d = Math.min(q.ships[t], rest); q.ships[t] -= d; rest -= d; }
+    }
+  };
+  apply('D', D, TD, dh); apply('A', A, TA, ah);
+  for (const sd of ['A', 'D']) for (const t in K[sd]) B.kills[sd] += K[sd][t] * (t === 'tur' ? 15 : (SHIP[t].atk + SHIP[t].hp / 4));
+  B.hist.push({r: B.round, t: g.t, ev, K, sh: Math.round(shHit)}); if (B.hist.length > 4) B.hist.shift();
+  if (shHit && shield <= 0 && B.sh0 > 0 && !B.shDown) { B.shDown = 1; plog(B.att, `Bataille de ${esc(p.name)} : le bouclier planétaire est tombé !`, 'war'); plog(B.def, `Le bouclier de ${esc(p.name)} est tombé.`, 'war'); }
+  for (const q of A) if (!shipCount(q.ships)) { removeFleet(q.fl); }
+  for (const q of D) if (q.fl && !shipCount(q.ships)) removeFleet(q.fl);
+  // issue
+  const left = bPools(B), RA = bTot(left.A), RD = bTot(left.D);
+  if (!shipCount(RA)) return bEnd(B, 'lost');
+  if (!armed(RD) && !(p.tur > 0) && !(p.shield > 1) && !(p.b.def > 0 && B.round < 3)) { B.phase = 'bomb'; return; }
+  const thr = Math.min(...left.A.map(q => B.thr[q.fl.owner] ?? BATTLE.retreat));
+  if (milPow(RA) < B.pow0 * (1 - thr)) return bEnd(B, 'retreat');
+  if (B.round >= BATTLE.maxRounds) return bEnd(B, 'stall');
+}
+function bEnd(B, how) {
+  const g = G(), p = P(B.pid), o = B.att, victim = B.def, {A} = bPools(B);
+  B.end = g.t; B.how = how; B.phase = 'end';
+  for (const q of A) { q.fl.bat = null; q.fl.hold = false; }
+  if (B.round > 0 && p.owner === victim) warDamage(p, B.pow0 * atkM(F(o)), B.dp0, victim, B.tur0 - (p.tur || 0));
+  if (how === 'won') {
+    const [lead, ...rest] = A.map(q => q.fl); if (!lead) return;
+    for (const fl of rest) { if (fl.owner === lead.owner) { addShips(lead.ships, fl.ships); removeFleet(fl); } else sendHome(fl); }
+    plog(o, `Bataille de ${esc(p.name)} gagnée en ${B.round} manches.`, 'good');
+    assaultWon(lead, B); return;
+  }
+  for (const q of A) sendHome(q.fl);
+  if (how === 'lost') { plog(o, `Bataille de ${esc(p.name)} perdue : votre flotte est anéantie.`, 'war'); plog(victim, `Victoire à ${esc(p.name)} : la flotte de ${fn(o)} est anéantie.`, 'good'); stat(victim, 'repel'); }
+  else if (how === 'retreat') { plog(o, `Bataille de ${esc(p.name)} : trop de pertes, votre flotte se replie.`, 'war'); plog(victim, `${fn(o)} se replie de ${esc(p.name)}.`, 'good'); stat(victim, 'repel'); }
+  else if (how === 'stall' || how === 'order') { plog(o, `Bataille de ${esc(p.name)} : votre flotte rompt le combat et rentre.`, 'war'); plog(victim, `${fn(o)} renonce à prendre ${esc(p.name)}.`, 'good'); }
+  if (p.pop < .05 && p.owner) devastate(p, o);
+}
+function stepBattles() {
+  const g = G(); if (!g.battles || !g.battles.length) return;
+  for (const B of g.battles) {
+    let n = 0; while (!B.end && g.t >= B.next && n++ < 200) {
+      B.next += BATTLE.round;
+      if (B.phase === 'bomb') { B.bombN = (B.bombN || 0) + 1; if (B.bombN > BATTLE.bomb) { bEnd(B, 'won'); break; } continue; }
+      bRound(B);
+    }
+  }
+  g.battles = g.battles.filter(B => !B.end || g.t - B.end < 300);
+}
 function assault(fl) {
-  const p = P(fl.tid), f = F(fl.owner), o = fl.owner, g = G();
+  const p = P(fl.tid), f = F(fl.owner), o = fl.owner;
   if (!p.owner || p.owner === f.id || !atWar(f.id, p.owner)) { plog(o, `Assaut annulé sur ${esc(p.name)} : cible non hostile.`); sendHome(fl); return; }
-  const X = F(p.owner), victim = p.owner;
-  const pow = milPow(fl.ships) * atkM(f), dp = defPower(p), t0 = p.tur || 0;
-  const r = battle(fl.ships, atkM(f), hpM(f), p.ships, atkM(X), hpM(X), p.shield, 25 * (p.b.def || 0), p.tur ? turretStats(p) : null);
-  fl.ships = r.A; p.ships = r.D; p.shield = r.sh; if (r.tur) p.tur = r.tur.n; bus.emit('fx', fl.ex, fl.ey, fl.ez, f.color);
-  warDamage(p, pow, dp, victim, t0 - (p.tur || 0));
+  openBattle(fl);
+}
+// la bataille est gagnée en orbite : bombardement final, puis pillage de la capitale ou conquête
+function assaultWon(fl, B) {
+  const p = P(fl.tid), f = F(fl.owner), o = fl.owner, g = G(), X = F(p.owner), victim = p.owner;
   if (p.pop < .05) { devastate(p, o); sendHome(fl); return; }
-  if (!shipCount(fl.ships)) { plog(o, `Assaut repoussé à ${esc(p.name)}, votre flotte est détruite.`, 'war'); plog(victim, `${fn(o)} attaque ${esc(p.name)} et se fait anéantir.`, 'good'); stat(victim, 'repel'); removeFleet(fl); return; }
-  if (SK.some(k => p.ships[k] > 0 && SHIP[k].atk > 0) || p.shield > 1 || p.tur > 0) { plog(o, `${esc(p.name)} tient bon. Votre flotte se replie.`, 'war'); plog(victim, `${fn(o)} est repoussé à ${esc(p.name)}.`, 'good'); stat(victim, 'repel'); sendHome(fl); return; }
   if (X.capital === p.id) {
     // une capitale se pille (une fois toutes les 12 h) ; entre deux pillages, on ne fait que la bombarder
     if (!p.raidT || g.t - p.raidT >= 12 * H) {
@@ -1262,7 +1387,7 @@ export function aiOnline(f) {
 }
 export function step(dt) {
   const g = G(); g.t += dt;
-  econ(dt); moveFleets(dt); mineFleets(dt); if (SIMF.ai) { watchZones(); pillageCheck(); contactCheck(); }
+  econ(dt); moveFleets(dt); mineFleets(dt); if (SIMF.ai) { stepBattles(); watchZones(); pillageCheck(); contactCheck(); }
   for (const f of majors()) {
     if (!f.ai || !SIMF.ai) continue;
     const on = aiOnline(f);
@@ -1315,6 +1440,9 @@ export function dispatch(fid, type, a = {}) {
     case 'mine': { const r = mineClick(f, pl, a.k === 'C' ? 'C' : 'M', a.s | 0); return typeof r === 'number' ? {y: r} : r; }
     case 'fmine': { const r = fleetMineClick(f, G().fleets.find(x => x.id === +a.fl), a.k === 'C' ? 'C' : 'M', a.s | 0); return typeof r === 'number' ? {y: r} : r; }
     case 'frecall': return recallFleet(f, G().fleets.find(x => x.id === +a.fl));
+    case 'bretreat': { const B = battleOf(+a.b); if (!B || B.end) return 'Plus de bataille ici.'; const mine = bPools(B).A.filter(q => q.fl.owner === fid); if (!mine.length) return 'Aucune de vos flottes dans cette bataille.';
+      if (mine.length === bPools(B).A.length) { bEnd(B, 'order'); return null; } for (const q of mine) { q.fl.bat = null; q.fl.hold = false; B.fl = B.fl.filter(id => id !== q.fl.id); sendHome(q.fl); } plog(fid, `Vos flottes quittent la bataille de ${esc(P(B.pid).name)}.`, 'war'); return null; }
+    case 'bthr': { const B = battleOf(+a.b); if (!B || B.end) return 'Plus de bataille ici.'; B.thr[fid] = clamp(+a.v || 0, .1, 1); return null; }
     case 'capmove': return moveCapital(f, a.pid);
     case 'turret': return buildTurrets(f, pl, a.n);
     case 'unqueue': return unqueue(f, pl, a.i | 0);
