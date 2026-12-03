@@ -234,7 +234,7 @@ export function generate(speed, size = 'large', ais = null) {
     const zt = ZT[tier - 1];
     zones.push({id: zones.length, tier, name: zt.n, x, y: rnd(-6, 6), z, r, guards: {...zero(), ...zt.g}, cd: 0, sc: {}});
   }
-  const G = {v: 3, gseed, speed, size: GSIZES[size] ? size : 'large', R: GS.R, t: 0, savedAt: Date.now(), systems: sys, planets, zones, fleets: [], factions: {}, log: [], nid: 1, ov: 0, dirty: true, joinT: 0, tut: 0, started: false};
+  const G = {v: 3, metV: 1, gseed, speed, size: GSIZES[size] ? size : 'large', R: GS.R, t: 0, savedAt: Date.now(), systems: sys, planets, zones, fleets: [], factions: {}, log: [], nid: 1, ov: 0, dirty: true, joinT: 0, tut: 0, started: false};
   st.G = G;
   // IA : capitales éloignées les unes des autres
   const cand = sys.filter(s => s.r > 170 && s.r < 410), AIL = (sanitizeAis(ais, size) || AIS.slice(0, GS.ais).map(a => ({...a, lvl: 'normal'}))).map((a, i) => ({...a, id: 'a' + (i + 1)}));

@@ -7,7 +7,7 @@ import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates,
   generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites, foodOf, startWhy, startRisk, worldOpen, freeWorlds, stamMs, allyProj, embOf} from './state.js';
 import {startBuild, cancelBuild, startProj, startResearch, queueShips, launch, travelTime, inRange, maxShield, zonePower, defPower, zoneMult,
   rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, fleetSpeed, capCost, CAP_CD, dispatch, OFFER, score, fleetCargo, fleetStam, fleetStamMax, turretStats, GOALS, openRaids, canJoinRaid, raidWindow, atkWait,
-  fleetVisible, zoneAt, supOf, supCheck, stationCap, stationsOf, interceptWhy, stationTargets, stationETA, stationReach, staAtkWhy, rebelWait, missileWhy, missileDmg, missileRange} from './sim.js';
+  fleetVisible, zoneAt, supOf, supCheck, stationCap, stationsOf, interceptWhy, stationTargets, stationETA, stationReach, staAtkWhy, rebelWait, missileWhy, missileDmg, missileRange, metF, protLeft} from './sim.js';
 import {goFullscreen} from './pwa.js';
 import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt, saveCam, restoreCam, diveTo, vignette, riseFrom, planetOnMap, iconImg, ranking} from './galaxy.js';
 import {PV, openPlanet, closePlanet, planetView, focusBuilding, planetIntro, planetCenter} from './planet.js';
@@ -247,16 +247,18 @@ function empiresHTML() {
   let lines = '';
   for (let i = 0; i < fs.length; i++) for (let j = i + 1; j < fs.length; j++) {
     const a = fs[i], b = fs[j], [ax, ay] = XY(a), [bx, by] = XY(b), r = rel(a.id, b.id);
+    if (!metF('me', a.id) || !metF('me', b.id)) continue; // les liens d'un empire inconnu restent inconnus
     if (a.vassalOf === b.id || b.vassalOf === a.id) { const [p, c] = a.vassalOf === b.id ? [b, a] : [a, b], [px, py] = XY(p), [cx, cy] = XY(c); lines += `<line x1="${cx}" y1="${cy}" x2="${px}" y2="${py}" stroke="#4fe39a" stroke-width="2" marker-end="url(#arT)"/>`; }
     else if (r === 'alliance') lines += `<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="#3ad1ff" stroke-width="2.4"/>`;
     else if (r === 'guerre') lines += `<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="#ff5a5f" stroke-width="1.8" stroke-dasharray="6 5"/>`;
   }
-  const nodes = fs.map(f => { const [x, y] = XY(f), r = 10 + 14 * Math.sqrt(pw[f.id] / pmax), lab = (f.pseudo || f.name);
+  const nodes = fs.map(f => { const [x, y] = XY(f), kn = metF('me', f.id), r = kn ? 10 + 14 * Math.sqrt(pw[f.id] / pmax) : 13, lab = kn ? (f.pseudo || f.name) : f.name;
     const e = r * 1.25, mid = 'em' + String(f.id).replace(/\W/g, '');
     return `<g><circle cx="${x}" cy="${y}" r="${r.toFixed(1)}" fill="${f.color}" fill-opacity=".18" stroke="${f.color}" stroke-width="${f.id === 'me' ? 3 : 1.5}"/><mask id="${mid}"><image href="icons/emblem-${embOf(f)}.png" x="${(x - e / 2).toFixed(1)}" y="${(y - e / 2).toFixed(1)}" width="${e.toFixed(1)}" height="${e.toFixed(1)}"/></mask><rect x="${(x - e / 2).toFixed(1)}" y="${(y - e / 2).toFixed(1)}" width="${e.toFixed(1)}" height="${e.toFixed(1)}" fill="${f.color}" mask="url(#${mid})"/><text x="${x}" y="${(y + r + 12).toFixed(0)}" text-anchor="middle" fill="#e9eef7" font-size="11" font-weight="${f.id === 'me' ? 700 : 500}">${esc(lab.length > 16 ? lab.slice(0, 15) + '…' : lab)}</text></g>`; }).join('');
   const svg = `<svg class="empmap" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Carte des empires et de leurs liens"><defs><marker id="arT" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#4fe39a"/></marker></defs>${lines}${nodes}</svg>
     <div class="emplg"><span><i style="background:#3ad1ff"></i>${iconImg('stat-alliance')}Alliance</span><span><i style="background:#ff5a5f"></i>${iconImg('stat-guerre')}Guerre</span><span><i style="background:#4fe39a"></i>Tutelle (flèche vers le protecteur)</span><span class="mut">Taille : puissance</span></div>`;
   const rows = fs.map(f => ({f, sc: score(f.id)})).sort((a, b) => b.sc - a.sc).map(({f, sc}, i) => {
+    if (!metF('me', f.id)) return `<tr class="unk"><td>?</td><td><span class="fn" style="--c:${f.color}">${embI(f)}${esc(f.name)}</span></td><td class="mut">Pas encore rencontré</td><td>?</td><td>?</td><td class="mut">?</td><td>?</td></tr>`;
     const r = f.id === 'me' ? 'Vous' : f.vassalOf === 'me' ? 'Votre protectorat' : F('me').vassalOf === f.id ? 'Votre protecteur' : {guerre: 'Guerre', alliance: 'Alliance', paix: 'Paix'}[rel('me', f.id)] || '';
     return `<tr><td>${i + 1}</td><td><span class="fn" style="--c:${f.color}">${embI(f)}${esc(f.name)}</span>${f.pseudo ? `<br><small class="mut">${esc(f.pseudo)}</small>` : ''}</td><td>${esc(r)}${f.vassalOf && f.vassalOf !== 'me' && F('me').vassalOf !== f.id ? `<br><small class="mut">tutelle de ${esc(F(f.vassalOf).name)}</small>` : ''}</td><td>${owned(f.id).length}</td><td>${stationsOf(f.id).length}</td><td style="min-width:90px">${bar(pw[f.id] / pmax, f.color)}</td><td>${fmt(sc)}</td></tr>`; }).join('');
   return svg + `<table class="emptab"><thead><tr><th>#</th><th>Empire</th><th>Lien</th><th>Planètes</th><th>Stations</th><th>Puissance</th><th>Score</th></tr></thead><tbody>${rows}</tbody></table>`;
@@ -305,7 +307,8 @@ function renderPlanetPanel() {
   const p = P(PV.pid), me = F('me'), mine = p.owner === 'me', ty = PT[p.type];
   let h = `<div class="ph"><div><h2>${esc(p.name)}</h2><div class="sub"><span class="chip" style="--c:${ty.col[1]}">${ty.n}</span><span>Taille ${p.size}/5</span><span>Habitabilité ${Math.round(habOf(p) * 100)} %</span>${p.owner ? fspan(p.owner) + (F(p.owner).capital === p.id ? ' · capitale' : '') : '<span class="mut">Libre</span>'}</div></div></div>`;
   { const sta = SY(p.sys).sta; if (sta && F(sta.o) && p.owner && p.owner !== sta.o) h += `<div class="hint ${p.owner === 'me' && p.tax ? 'warn' : ''}">Station de supervision de ${fspan(sta.o)} dans ce système : ${p.tax ? Math.round(p.tax * 100) + ' % de la production de cette colonie lui revient' : 'colonie exemptée'}.</div>`; }
-  if (p.owner && p.type !== 'gaz') h += `<div class="row" data-tip="species"><span>Habitants</span><span>${esc(speciesOf(p).name)}</span></div>`;
+  if (p.owner && p.owner !== 'me' && !metF('me', p.owner)) h += `<div class="hint">Vous n’avez pas encore rencontré cet empire : de si loin, on ne distingue ni sa ville ni ses habitants. Envoyez une sonde ou une flotte dans sa zone de supervision.</div>`;
+  else if (p.owner && p.type !== 'gaz') h += `<div class="row" data-tip="species"><span>Habitants</span><span>${esc(speciesOf(p).name)}</span></div>`;
   { const fe = planetLook(p).feats; if (fe.length) h += `<div class="feats">${fe.map(k => `<span class="chip feat" title="${esc(FEATS[k].d)}">✦ ${FEATS[k].n}</span>`).join('')}</div>`; }
   if (!mine) {
     const intel = me.intel[p.id];
@@ -531,7 +534,7 @@ function drEmpire() {
   let h = `<div class="fh"><span class="fn" style="--c:${me.color}">${esc(me.name)}</span><span class="chip" style="--c:${me.color}">${DOCS[me.doc].n}</span></div><p class="mut">${DOCS[me.doc].d}</p>`;
   h += `<div class="row"><span>Colonies gérables</span><b>${mine.length} / ${colonyCap(me)}</b></div><small class="mut">3 + Administration + Centre administratif de la capitale + artefacts.</small>`;
   h += mineUpHTML(me);
-  if (protectedMe()) h += `<div class="hint">Protection des nouveaux arrivants : les autres empires ne peuvent pas vous attaquer avant ${rt(36 * H - (G().t - F('me').joinT))}, tant que vous avez moins de 6 planètes et que vous n’attaquez personne.</div>`;
+  if (protectedMe()) h += `<div class="hint">Protection des nouveaux arrivants : les autres empires ne peuvent pas vous attaquer avant ${rt(protLeft('me'))}, tant que vous avez moins de 6 planètes et que vous n’attaquez personne.</div>`;
   h += `<h3>Planètes</h3><div class="list">` + mine.map(p => `<button data-act="open" data-v="${p.id}"><span>${me.capital === p.id ? '◆ ' : ''}${esc(p.name)}<br><small>${PT[p.type].n} · ${p.pop.toFixed(1)} M hab.</small></span><span style="text-align:right"><small>${p.q.length ? BLD[p.q[0].k].n + ' · ' + rt(p.q[0].t) : '<span class="warnc">file libre</span>'}</small></span></button>`).join('') + `</div>`;
   h += `<h3>Artefacts (${me.arts.length}/${Object.keys(ARTS).length})</h3>`;
   h += `<div class="arts">${Object.entries(ARTS).map(([k, a]) => `<div class="art ${me.arts.includes(k) ? 'got' : ''}" title="${esc(a.d)}"><i></i><b>${me.arts.includes(k) ? esc(a.n) : '???'}</b><small>${me.arts.includes(k) ? esc(a.d) : 'À découvrir en zone PvE'}</small></div>`).join('')}</div>`;
@@ -584,6 +587,7 @@ function drDiplo() {
   for (const f of majors()) {
     if (f.id === 'me') continue;
     if (!f.joined) { h += `<div class="fac"><div class="fh"><span class="fn" style="--c:${f.color}">${esc(f.name)}</span><span class="chip" style="--c:#8d97b8">En exil</span></div></div>`; continue; }
+    if (!metF('me', f.id)) { h += `<div class="fac unk"><div class="fh"><span class="fn" style="--c:${f.color}">${embI(f)}${esc(f.name)}</span><span class="chip" style="--c:#8d97b8">Pas encore rencontré</span></div><p class="mut sm">On ne connaît de lui que son nom, son emblème et sa zone. Envoyez une sonde ou une flotte dans sa zone de supervision pour le rencontrer.</p><div class="acts">${f.capital != null ? `<button class="btn sm" data-act="locate" data-v="${f.capital}">Voir sa zone</button>` : ''}</div></div>`; continue; }
     const r = rel('me', f.id), p = powerOf(f.id), att = Math.round(f.att.me || 0), n = owned(f.id).length;
     const [st_, sc] = f.vassalOf === 'me' ? ['Votre protectorat', '#4fe39a'] : me.vassalOf === f.id ? ['Votre protecteur', '#ffb02e'] : r === 'guerre' ? ['Guerre', '#ff5a5f'] : r === 'alliance' ? ['Alliance', '#3ad1ff'] : ['Paix', '#b9c6d6'];
     const b = (v, l, cls = '') => `<button class="btn sm ${cls}" data-act="dip" data-v="${v}" data-f="${f.id}">${l}</button>`;
@@ -775,13 +779,14 @@ function renderRank() {
   const el = $('#rank'); if (!el) return;
   if (UI.view !== 'map' || UI.mode !== 'play' || !F('me') || F('me').capital == null) { el.hidden = true; return; }
   el.hidden = false; const open = SET.rankOpen ?? innerWidth > 900, list = ranking(), me = list.find(x => x.f.id === 'me');
-  const top = list.slice(0, open ? 6 : 0); if (me && open && !top.includes(me)) top.push(me);
+  const known = list.filter(x => x.f.id === 'me' || metF('me', x.f.id)), unk = list.length - known.length;
+  const top = known.slice(0, open ? 6 : 0); if (me && open && !top.includes(me)) top.push(me);
   const max = list.length ? list[0].sc || 1 : 1;
   const relOf = f => f.id === 'me' ? '' : f.vassalOf === 'me' ? 'prot' : F('me').vassalOf === f.id ? 'tut' : rel('me', f.id);
   const RL = {alliance: 'Allié', guerre: 'Guerre', tut: 'Protecteur', prot: 'Protectorat'};
   const h = `<button class="rh" data-act="rktog" aria-expanded="${open}"><span>${ICON.trophy} Galaxie · ${me ? `vous êtes ${me.rank === 1 ? '1er' : me.rank + 'e'} sur ${list.length}` : list.length + ' empires'}</span><span>${open ? '−' : '+'}</span></button>
     <ol>${top.map(x => { const f = x.f, r = relOf(f); return `<li class="${f.id === 'me' ? 'me' : ''}"><button data-act="rkgo" data-v="${f.id}" title="Aller à sa capitale"><span class="n">${x.rank}</span>${embI(f)}<span class="nm"><b style="color:${f.color}">${esc(f.name)}</b><small>${esc(f.pseudo || '')}${f.vassalOf && f.vassalOf !== 'me' && F('me').vassalOf !== f.id ? ' · tutelle de ' + esc(F(f.vassalOf).name) : ''}</small><i class="sb" style="--c:${f.color};width:${Math.max(4, Math.round(100 * x.sc / max))}%"></i></span>${RL[r] ? `<span class="rl ${r}">${RL[r]}</span>` : ''}</button></li>`; }).join('')}</ol>
-    <button class="btn sm more" data-act="empires">Tous les empires et leurs liens</button>`;
+    ${open && unk ? `<p class="rk-unk">${unk} empire${unk > 1 ? 's' : ''} pas encore rencontré${unk > 1 ? 's' : ''} : explorez la galaxie pour ${unk > 1 ? 'les' : 'le'} découvrir.</p>` : ''}<button class="btn sm more" data-act="empires">Tous les empires et leurs liens</button>`;
   el.className = 'hud' + (open ? '' : ' min'); setHTML(el, h);
 }
 function renderCrumb() {
@@ -999,6 +1004,7 @@ bus.on('dpick', o => {
 bus.on('rclick', () => { if (GX.target) { const f = GX.target.from; GX.target = null; if (f != null) goPlanet(f); } });
 // ---------- fiches flottantes (HUD) : empire d'une zone de supervision, planète assez proche pour être détaillée ----------
 function empireCard(fid, sid) {
+  if (!metF('me', fid)) { const f = F(fid), s = sid != null ? SY(sid) : null; return `<div class="gh-h" style="--c:${f.color}"><span class="gh-em">${embI(f)}</span><div><b>${esc(f.name)}</b><small>Empire inconnu</small></div><span class="chip" style="--c:#8d97b8">Pas rencontré</span></div>${s ? `<p class="gh-sub">Zone de supervision · système ${esc(s.name)}</p>` : ''}<p class="gh-sub">Vous ne savez rien d’autre de cet empire. Envoyez une sonde ou une flotte dans sa zone pour le rencontrer.</p>`; }
   const f = F(fid), me = F('me'), rk = ranking(), r = rk.find(x => x.f.id === fid), pw = powerOf(fid), pmax = Math.max(1, ...rk.map(x => powerOf(x.f.id)));
   const link = fid === 'me' ? 'Vous' : f.vassalOf === 'me' ? 'Votre protectorat' : me.vassalOf === fid ? 'Votre protecteur' : {guerre: 'En guerre', alliance: 'Allié', paix: 'En paix'}[rel('me', fid)] || 'Aucun lien';
   const lc = fid === 'me' ? f.color : {guerre: '#ff5a5f', alliance: '#3ad1ff'}[rel('me', fid)] || '#b9c6d6';
@@ -1010,12 +1016,12 @@ function empireCard(fid, sid) {
     ${f.vassalOf && f.vassalOf !== 'me' && me.vassalOf !== fid ? `<p class="gh-sub">Sous la tutelle de ${fspan(f.vassalOf)}</p>` : ''}`;
 }
 function planetCard(pid) {
-  const p = P(pid), me = F('me'), ty = PT[p.type], mine = p.owner === 'me', seen = mine || me.intel[pid] != null, fe = planetLook(p).feats;
+  const p = P(pid), me = F('me'), ty = PT[p.type], mine = p.owner === 'me', known = !p.owner || metF('me', p.owner), seen = mine || (known && me.intel[pid] != null), fe = planetLook(p).feats;
   const st_ = p.owner ? fspan(p.owner) : bioOk(me, p) ? '<span class="okc">Libre · colonisable</span>' : `<span class="warnc">Libre · Biologie ${ty.bio} requise</span>`;
   const t = seen ? turretStats(p) : null;
   return `<div class="gh-h" style="--c:${ty.col[1]}"><span class="gh-dot"></span><div><b>${esc(p.name)}</b><small>${ty.n} · taille ${p.size}/5 · habitabilité ${Math.round(habOf(p) * 100)} %</small></div></div>
-    <p class="gh-sub">${st_}${p.owner && P(pid).id === F(p.owner).capital ? ' · capitale' : ''}</p>
-    <div class="gh-g">${p.owner || seen ? `<span>Population</span><b>${seen ? p.pop.toFixed(1) + ' M' : '?'}</b>` : ''}<span>Gisements</span><b>${Math.round(p.rsv.M / p.res0.M * 100)} % · ${Math.round(p.rsv.C / p.res0.C * 100)} %</b>${p.owner && !mine ? `<span>Défenses</span><b>${seen ? `${shipCount(p.ships)} vaisseaux · ${t.n} tourelles` : 'inconnues'}</b>` : ''}${mine ? `<span>Vaisseaux</span><b>${shipCount(p.ships)}</b><span>Tourelles</span><b>${t.n}</b>` : ''}</div>
+    <p class="gh-sub">${st_}${p.owner && known && P(pid).id === F(p.owner).capital ? ' · capitale' : ''}${known ? '' : ' · empire pas encore rencontré'}</p>
+    <div class="gh-g">${(p.owner && known) || seen ? `<span>Population</span><b>${seen ? p.pop.toFixed(1) + ' M' : '?'}</b>` : ''}<span>Gisements</span><b>${Math.round(p.rsv.M / p.res0.M * 100)} % · ${Math.round(p.rsv.C / p.res0.C * 100)} %</b>${p.owner && !mine ? `<span>Défenses</span><b>${seen ? `${shipCount(p.ships)} vaisseaux · ${t.n} tourelles` : 'inconnues'}</b>` : ''}${mine ? `<span>Vaisseaux</span><b>${shipCount(p.ships)}</b><span>Tourelles</span><b>${t.n}</b>` : ''}</div>
     ${fe.length ? `<p class="gh-sub" style="color:#ffd36a">✦ ${fe.map(k => FEATS[k].n).join(' · ')}</p>` : ''}`;
 }
 function ghud(o, x, y, sticky) {
@@ -1208,7 +1214,7 @@ function tipHTML(key) {
   if (k === 'pop') return `<b>Population</b><p>Vos habitants travaillent dans les bâtiments. Sans Camp de récolteurs ni mines, ils ne rapportent presque rien : il faut miner à la main.</p><p class="mut">Elle grandit vers un maximum fixé par la taille et l’habitabilité de la planète, les Habitations, la Biologie et les Arcologies. Un écosystème abîmé freine la croissance, puis tue.</p>`;
   if (k === 'cap') return `<b>Colonies gérables : ${owned('me').length} / ${colonyCap(me)}</b><p>Au-delà, impossible de fonder une nouvelle colonie.</p><p class="mut">3 de base, +1 par niveau d’Administration (recherche), +1 par niveau de Centre administratif sur la capitale, + Sceau impérial.</p>`;
   if (k === 'rage') return `<b>${VASSAL.rage}</b><p>Vous venez de vous soulever : l’attaque et la défense de vos flottes sont doublées pendant encore ${rt(me.rebelUntil - g.t)}. Reprenez vos systèmes avant qu’elle retombe.</p>`;
-  if (k === 'prot') return `<b>Protection des nouveaux arrivants</b><p>Les autres empires ne peuvent pas vous attaquer pendant encore ${rt(36 * H - (g.t - me.joinT))}.</p><p class="mut">Elle s’arrête plus tôt si vous atteignez 6 planètes ou si vous déclarez une guerre.</p>`;
+  if (k === 'prot') return `<b>Protection des nouveaux arrivants</b><p>Les autres empires ne peuvent pas vous attaquer pendant encore ${rt(protLeft('me'))}.</p><p>Personne ne peut non plus vous viser sans vous avoir d’abord rencontré : il faut qu’une de ses flottes entre dans votre zone de supervision ou que vos territoires se touchent.</p><p class="mut">Elle s’arrête plus tôt si vous atteignez 6 planètes ou si vous déclarez une guerre.</p>`;
   if (k === 'short') return `<b>Pénurie d’énergie</b><p>Votre stock d’énergie est vide et la production ne couvre pas l’entretien des flottes : les chantiers spatiaux sont à l’arrêt et les ouvriers se mettent en grève.</p><p class="mut">Améliorez vos centrales ou réduisez votre flotte.</p>`;
   if (k === 'rq') return me.rq ? `<b>Recherche : ${TECH[me.rq.k].n} ${me.rq.lvl}</b><p>${TECH[me.rq.k].d}</p><p class="mut">Fin dans ${rt(me.rq.t)}. Une seule recherche à la fois.</p>` : '';
   if (k === 'speed') return `<b>Vitesse de l’univers : ×${g.speed}</b><p>Tout (production, constructions, trajets) va ${g.speed} fois plus vite qu’un univers persistant classique. Les valeurs affichées sont en temps réel.</p>`;

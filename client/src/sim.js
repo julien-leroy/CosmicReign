@@ -749,6 +749,8 @@ export function stationRecall(f, sid) {
 // une station se prend aux ennemis en guerre, et aux alliés (pour leur imposer ses propres règles)
 export function staAtkWhy(f, s) {
   if (!s || !s.sta || s.sta.o === f.id) return 'Aucune station étrangère ici.';
+  if (!metF(f.id, s.sta.o)) return unmetWhy(f.id, s.sta.o);
+  if (protectedF(s.sta.o)) return `${F(s.sta.o).name} est encore sous protection des nouveaux arrivants.`;
   if (rel(f.id, s.sta.o) === 'alliance') return `${F(s.sta.o).name} est votre allié : quittez l’alliance pour pouvoir détruire sa station.`;
   return null;
 }
@@ -881,7 +883,7 @@ function arrive(fl) {
   }
   if (fl.mis === 'scout') {
     if (fl.tk === 'z') { Z(fl.tid).sc[f.id] = G().t; plog(o, `Sonde : forces de ${esc(Z(fl.tid).name)} relevées.`, 'info'); }
-    else { f.intel[fl.tid] = G().t; plog(o, `Sonde : ${esc(P(fl.tid).name)} observée.`, 'info'); }
+    else { f.intel[fl.tid] = G().t; plog(o, `Sonde : ${esc(P(fl.tid).name)} observée.`, 'info'); if (P(fl.tid).owner) meet(o, P(fl.tid).owner, 'grâce à votre sonde'); }
     sendHome(fl); return;
   }
   if (fl.mis === 'col') {
@@ -983,7 +985,39 @@ function exile(X) {
 export function rel(a, b) { if (a === b) return 'self'; const A = F(a), B = F(b); if (A.npc || B.npc) return 'guerre'; return A.rel[b] || 'paix'; }
 export const atWar = (a, b) => a !== b && rel(a, b) === 'guerre';
 export function setRel(a, b, v) { F(a).rel[b] = v; F(b).rel[a] = v; const t = G().t; if (v === 'guerre') F(a).warT[b] = F(b).warT[a] = t; else F(a).peaceT[b] = F(b).peaceT[a] = t; }
-export function protectedF(fid) { const g = G(), f = F(fid); return !!f && hum(fid) && f.joined && !f.aggressor && g.t - (f.joinT || 0) < 36 * H && owned(fid).length < 6; }
+// protection des nouveaux arrivants : 36 h d'univers, allongée pour qui arrive tard (+1 h par tranche de 4 h déjà écoulées, jusqu'à 7 jours au total).
+// Elle s'arrête plus tôt si l'empire attaque quelqu'un ou dépasse 5 planètes.
+export const protDur = f => (f && f.protD) || 36 * H;
+export const protLeft = fid => { const f = F(fid); return protectedF(fid) ? protDur(f) - (G().t - (f.joinT || 0)) : 0; };
+export function protectedF(fid) { const g = G(), f = F(fid); return !!f && hum(fid) && f.joined && !f.aggressor && g.t - (f.joinT || 0) < protDur(f) && owned(fid).length < 6; }
+// ---------- rencontres : on ne connaît un empire qu'après l'avoir croisé ----------
+// De loin, on ne voit que son nom, son emblème et sa zone de supervision. On le rencontre quand une de nos flottes (une sonde suffit)
+// entre dans sa zone, quand une des siennes entre dans la nôtre, ou quand nos territoires se touchent. Les alliés et les liens de tutelle valent rencontre.
+export function metF(a, b) {
+  if (a === b) return true; const A = F(a), B = F(b); if (!A || !B || A.npc || B.npc) return true;
+  return !!(A.met && A.met[b]) || rel(a, b) === 'alliance' || A.vassalOf === b || B.vassalOf === a;
+}
+export const unmetWhy = (a, b) => metF(a, b) ? null : `Vous n’avez pas encore rencontré ${F(b).name} : envoyez une sonde ou une flotte dans sa zone de supervision.`;
+export function meet(a, b, how) {
+  const A = F(a), B = F(b); if (a === b || !A || !B || A.npc || B.npc || !A.joined || !B.joined) return;
+  A.met = A.met || {}; B.met = B.met || {}; const t = G().t, na = !A.met[b], nb = !B.met[a]; if (!na && !nb) return;
+  A.met[b] = A.met[b] || t; B.met[a] = B.met[a] || t;
+  if (na) plog(a, `Premier contact : vous rencontrez ${fn(b)}${how ? ' ' + how : ''}. Son empire vous est désormais connu.`, 'zone');
+  if (nb) plog(b, `Premier contact : ${fn(a)} croise votre route${how ? ' ' + how.replace('dans sa zone', 'dans votre zone').replace('nos territoires', 'vos territoires') : ''}.`, 'zone');
+}
+const ZONE_R = 42;
+function contactCheck() {
+  const g = G(), fs = majors().filter(f => f.joined && owned(f.id).length);
+  if (!g.metV) { for (const a of fs) for (const b of fs) if (a !== b) { a.met = a.met || {}; a.met[b.id] = a.met[b.id] || g.t; } g.metV = 1; return; } // anciennes parties : tout le monde se connaît déjà
+  if ((g.metT || 0) > g.t) return; g.metT = g.t + 600;
+  const sup = g.systems.map(s => supOf(s));
+  // une flotte dans la zone d'un autre empire
+  for (const fl of g.fleets) { const o = F(fl.owner); if (!o || o.npc) continue; const p = fleetPos(fl); let bs = null, bd = ZONE_R;
+    for (let i = 0; i < g.systems.length; i++) { if (!sup[i] || sup[i] === fl.owner) continue; const s = g.systems[i], d = Math.hypot(s.x - p.x, s.z - p.z); if (d < bd) { bd = d; bs = i; } }
+    if (bs != null) meet(fl.owner, sup[bs], fl.mis === 'scout' ? 'grâce à votre sonde, dans sa zone de supervision' : 'dans sa zone de supervision'); }
+  // des territoires qui se touchent
+  for (let i = 0; i < g.systems.length; i++) if (sup[i]) for (let j = i + 1; j < g.systems.length; j++) if (sup[j] && sup[j] !== sup[i]) { const a = g.systems[i], b = g.systems[j]; if (Math.hypot(a.x - b.x, a.z - b.z) < 2 * ZONE_R + 6) meet(sup[i], sup[j], 'là où nos territoires se touchent'); }
+}
 export const protectedMe = () => protectedF('me');
 export function declareWar(a, b) {
   if (atWar(a, b)) return;
@@ -1047,7 +1081,7 @@ export function answerOffer(fid, id, ok) {
 }
 // a = l'empire qui agit, fid = l'empire visé. Renvoie un message à afficher (ou null).
 export const DIPLO = {
-  war(a, fid) { if (protectedF(fid)) return `${F(fid).name} est encore sous protection des nouveaux arrivants.`; declareWar(a, fid); return null; },
+  war(a, fid) { if (!metF(a, fid)) return unmetWhy(a, fid); if (protectedF(fid)) return `${F(fid).name} est encore sous protection des nouveaux arrivants.`; declareWar(a, fid); return null; },
   peace(a, fid) {
     const X = F(fid), g = G();
     if (hum(fid)) { addOffer(fid, 'peace', a); return 'Proposition de paix envoyée.'; }
@@ -1186,7 +1220,7 @@ function aiDiplo(f) {
   const my = milOf(f.id), aggr = ({mil: .45, ind: .15, sci: .1, exp: .25}[f.doc] || .2) * LV(f).aggr;
   const wars = majors().filter(o => o.joined && atWar(f.id, o.id));
   if (!wars.length && !f.vassalOf && Math.random() < aggr) {
-    const nb = neighbors(f.id, range(f) + 20).map(F).filter(o => o.joined && rel(f.id, o.id) === 'paix' && g.t - (f.peaceT[o.id] || -1e9) > 6 * H && o.vassalOf !== f.id && !(hum(o.id) && (protectedF(o.id) || o.vassalOf === f.id)));
+    const nb = neighbors(f.id, range(f) + 20).map(F).filter(o => o.joined && metF(f.id, o.id) && rel(f.id, o.id) === 'paix' && g.t - (f.peaceT[o.id] || -1e9) > 6 * H && o.vassalOf !== f.id && !(hum(o.id) && (protectedF(o.id) || o.vassalOf === f.id)));
     const c = nb.sort((a, b) => milOf(a.id) - milOf(b.id))[0];
     if (c && my > LV(f).war * milOf(c.id) + 60 && (f.att[c.id] || 0) < 20) declareWar(f.id, c.id);
   }
@@ -1207,7 +1241,7 @@ function aiDiplo(f) {
   if (f.vassalOf && hum(f.vassalOf) && !rebelWait(f) && milOf(f.id) > milOf(f.vassalOf) * .8 && Math.random() < .3) { const s = f.vassalOf; f.vassalOf = null; setRel(f.id, s, 'guerre'); f.rebelUntil = G().t + VASSAL.boost * (G().speed || 1); log(`${fn(f.id)} se rebelle contre ${fn(s)} !`); plog(s, `${fn(f.id)} se rebelle contre votre autorité !`, 'war'); }
   // alliances : une IA qui apprécie un voisin en paix lui propose de s'allier (joueur : proposition ; IA : accord direct)
   for (const o of majors()) {
-    if (o.id === f.id || !o.joined || rel(f.id, o.id) !== 'paix' || (f.att[o.id] || 0) < 45 || Math.random() > .08) continue;
+    if (o.id === f.id || !o.joined || !metF(f.id, o.id) || rel(f.id, o.id) !== 'paix' || (f.att[o.id] || 0) < 45 || Math.random() > .08) continue;
     if (hum(o.id)) { if (g.t - (f.allyAsk || -1e9) > 24 * H) { f.allyAsk = g.t; addOffer(o.id, 'ally', f.id); } }
     else if ((o.att[f.id] || 0) >= 40 && !majors().some(c => atWar(f.id, c.id) !== atWar(o.id, c.id) && atWar(f.id, c.id))) { setRel(f.id, o.id, 'alliance'); log(`${fn(f.id)} et ${fn(o.id)} concluent une alliance.`); }
     break;
@@ -1228,7 +1262,7 @@ export function aiOnline(f) {
 }
 export function step(dt) {
   const g = G(); g.t += dt;
-  econ(dt); moveFleets(dt); mineFleets(dt); if (SIMF.ai) { watchZones(); pillageCheck(); }
+  econ(dt); moveFleets(dt); mineFleets(dt); if (SIMF.ai) { watchZones(); pillageCheck(); contactCheck(); }
   for (const f of majors()) {
     if (!f.ai || !SIMF.ai) continue;
     const on = aiOnline(f);
@@ -1253,6 +1287,7 @@ export function joinPlayer(fid, pid) {
   if (f.dead) { const n = newFaction(f.id, f.name, f.color, false, f.doc); for (const k of ['tech', 'arts', 'rq', 'res', 'vassalOf', 'capMoves', 'capMoveT', 'offers']) f[k] = n[k]; f.dead = false; f.joinT = 0; }
   const first = !f.joinT;
   f.joinT = g.t; f.exile = false; f.aggressor = false; startEmpire(f, pid);
+  if (first && hum(fid)) f.protD = Math.round(36 * H + Math.min(132 * H, g.t / 4)); // arrivé tard : protégé plus longtemps
   if (first) f.res = {M: 500, E: 350, C: 120, S: 0};
   g.started = true; touchOwnership();
   log(`Une civilisation émerge sur ${esc(P(pid).name)}. Votre règne commence.`, 'good', fid);
@@ -1294,7 +1329,7 @@ export function dispatch(fid, type, a = {}) {
     case 'raid': return callRaid(f, +a.zid);
     case 'raidjoin': return joinRaid(f, +a.rid, +a.from, a.ships || {});
     case 'turup': return upgradeTurrets(f, pl);
-    case 'dip': return DIPLO[a.v] ? DIPLO[a.v](fid, a.f) : 'Action inconnue';
+    case 'dip': if (!DIPLO[a.v]) return 'Action inconnue'; if (a.f && F(a.f) && a.v !== 'rebel' && !metF(fid, a.f)) return unmetWhy(fid, a.f); return DIPLO[a.v](fid, a.f);
     case 'offer': return answerOffer(fid, a.id, !!a.ok);
     case 'profile': { // le joueur renomme sa civilisation, change sa couleur ou son pseudo
       const name = String(a.name ?? f.name).replace(/[<>]/g, '').trim().slice(0, 28), color = String(a.color ?? f.color);

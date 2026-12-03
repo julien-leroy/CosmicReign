@@ -6,7 +6,7 @@ import {st, F, P, SY, bus, clamp, depSites} from './state.js';
 import {gen, cityPlan, siteOf, uvOf, offset, tangent, decoSites, planetLook, fib, settlementView, settlementPlan, speciesOf} from './terrain.js';
 import {paint} from './paint.js';
 import {planetGeometry, reliefFn} from './lowpoly.js';
-import {maxShield} from './sim.js';
+import {maxShield, metF} from './sim.js';
 import {Q} from './settings.js';
 
 const THREE = window.THREE;
@@ -963,7 +963,7 @@ function burst(k, idx) {
 }
 
 // reconstruit la colonie quand elle change
-function sig(p) { return [p.owner, p.type, JSON.stringify(p.b), p.q.map(q => q.k).join(), Math.round(p.rsv.M / p.res0.M * 10), Math.round(p.rsv.C / Math.max(1, p.res0.C) * 10), p.vit < 12, (v => v.houses.length + ':' + v.roads.length)(settlementView(p, p.pop)), p.tur || 0, p.turL || 0, Math.round(p.pop / 2), st.G.fleets.filter(x => x.land && x.tid === p.id).map(x => x.id).join()].join('|'); }
+function sig(p) { return [p.owner, p.owner && metF('me', p.owner), p.type, JSON.stringify(p.b), p.q.map(q => q.k).join(), Math.round(p.rsv.M / p.res0.M * 10), Math.round(p.rsv.C / Math.max(1, p.res0.C) * 10), p.vit < 12, (v => v.houses.length + ':' + v.roads.length)(settlementView(p, p.pop)), p.tur || 0, p.turL || 0, Math.round(p.pop / 2), st.G.fleets.filter(x => x.land && x.tid === p.id).map(x => x.id).join()].join('|'); }
 // filons cliquables (sur toutes les planètes : colonie ou expédition minière)
 function buildDeps(p, accent) {
   // filons (cliquables) répartis sur tout le globe, avec une colonne de lumière pour les repérer depuis l'orbite
@@ -1017,6 +1017,8 @@ function buildColony(p) {
   R.hits = []; R.anim = []; R.blds = []; R.deps = {}; R.rovers = []; R.fire = R.fireGlow = R.plazaRing = null;
   R.occ = makeOcc(); R.decoFor = null; // le décor est replanté autour de la nouvelle colonie
   if (!p.owner) { buildDeps(p, accent); buildLanded(p); return; }
+  // empire pas encore rencontré : vue lointaine, on devine la planète mais pas sa ville
+  if (p.owner !== 'me' && !metF('me', p.owner)) { R.peopleMesh = null; R.plots = []; R.tractor = null; buildDeps(p, accent); return; }
   const plan = cityPlan(p), keys = Object.keys(plan.slots).filter(k => (p.b[k] || 0) > 0 || p.q.some(q => q.k === k));
   keys.forEach((k, i) => {
     const L = p.b[k] || 1, building = !p.b[k] || p.q.some(q => q.k === k), m = !p.b[k] && DECOM.site.frame ? Object.assign(DECOM.site.frame.clone(true), {userData: {anim: []}}) : buildingMesh(k, L, accent);
