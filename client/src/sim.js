@@ -985,7 +985,7 @@ function exile(X) {
 export function rel(a, b) { if (a === b) return 'self'; const A = F(a), B = F(b); if (A.npc || B.npc) return 'guerre'; return A.rel[b] || 'paix'; }
 export const atWar = (a, b) => a !== b && rel(a, b) === 'guerre';
 export function setRel(a, b, v) { F(a).rel[b] = v; F(b).rel[a] = v; const t = G().t; if (v === 'guerre') F(a).warT[b] = F(b).warT[a] = t; else F(a).peaceT[b] = F(b).peaceT[a] = t; }
-// protection des nouveaux arrivants : 36 h d'univers, allongée pour qui arrive tard (+1 h par tranche de 4 h déjà écoulées, jusqu'à 7 jours au total).
+// protection des nouveaux arrivants : 36 h d'univers, allongée pour qui arrive tard (+1 h par tranche de 24 h déjà écoulées, jusqu'à 7 jours au total).
 // Elle s'arrête plus tôt si l'empire attaque quelqu'un ou dépasse 5 planètes.
 export const protDur = f => (f && f.protD) || 36 * H;
 export const protLeft = fid => { const f = F(fid); return protectedF(fid) ? protDur(f) - (G().t - (f.joinT || 0)) : 0; };
@@ -1287,7 +1287,7 @@ export function joinPlayer(fid, pid) {
   if (f.dead) { const n = newFaction(f.id, f.name, f.color, false, f.doc); for (const k of ['tech', 'arts', 'rq', 'res', 'vassalOf', 'capMoves', 'capMoveT', 'offers']) f[k] = n[k]; f.dead = false; f.joinT = 0; }
   const first = !f.joinT;
   f.joinT = g.t; f.exile = false; f.aggressor = false; startEmpire(f, pid);
-  if (first && hum(fid)) f.protD = Math.round(36 * H + Math.min(132 * H, g.t / 4)); // arrivé tard : protégé plus longtemps
+  if (first && hum(fid)) f.protD = Math.round(36 * H + Math.min(132 * H, g.t / 24)); // arrivé tard : protégé plus longtemps
   if (first) f.res = {M: 500, E: 350, C: 120, S: 0};
   g.started = true; touchOwnership();
   log(`Une civilisation émerge sur ${esc(P(pid).name)}. Votre règne commence.`, 'good', fid);
