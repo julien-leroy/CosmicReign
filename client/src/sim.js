@@ -1,5 +1,5 @@
 // ===== Simulation : économie, constructions, recherche, flottes, combats, PvE, IA, diplomatie =====
-import {PT, BLD, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, STARS, CAP_MOVE, AI_LEVELS, TUR, MINE_UP, ATK_CD, APROJ, STATION, MIS_N, COLONY, VASSAL, TRAVEL, MISSILE} from './data.js';
+import {PT, BLD, PROJ, TECH, SHIP, SK, MIL, ZT, ARTS, STARS, CAP_MOVE, AI_LEVELS, TUR, MINE_UP, ATK_CD, APROJ, STATION, MIS_N, COLONY, VASSAL, TRAVEL, MISSILE, PILLAGE} from './data.js';
 const LV = f => AI_LEVELS[f.lvl] || AI_LEVELS.normal;
 import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, addShips, setOwner, touchOwnership, planetRates, popMax, qSlots,
   bCost, bTime, bReq, projReq, techCap, techCost, techTime, shipCost, shipReq, canPay, pay, bioOk, range, colonyCap, spdM, atkM, hpM,
@@ -398,6 +398,48 @@ function missileHit(fl) {
   }
 }
 
+// ================= PILLARDS DE L'ESPACE =================
+// Équilibrage : quand un empire distance trop les autres au score, des pillards PvE viennent de temps en temps
+// attaquer ses colonies et piller ses réserves. Plus l'écart est grand, plus ils sont nombreux, fréquents et forts.
+export function leaderGap() {
+  const l = majors().filter(f => f.joined && owned(f.id).length).map(f => ({f, sc: score(f.id)})).sort((a, b) => b.sc - a.sc);
+  if (l.length < 2 || l[1].sc <= 0) return null;
+  return {f: l[0].f, gap: l[0].sc / l[1].sc};
+}
+function pillageCheck() {
+  const g = G(), sp = g.speed || 1; if ((g.pillT || 0) > g.t) return; g.pillT = g.t + PILLAGE.check * sp;
+  const L = leaderGap(); if (!L || L.gap < PILLAGE.gap) return;
+  const f = L.f; if (protectedF(f.id) || (f.pillT || 0) > g.t) return;
+  if (score(f.id) < PILLAGE.minScore) return; // pas pendant les tout premiers pas de la partie
+  const over = Math.min(2, L.gap - PILLAGE.gap); // 0 au seuil, plafonné à 2 (leader à 3,6 fois le second et au-delà)
+  if (Math.random() > .3 + over * .25) return;
+  // cible : une colonie riche plutôt que la capitale, sinon la capitale
+  const pl = owned(f.id); const cols = pl.filter(p => p.id !== f.capital); const p = (cols.length ? cols : pl).sort((a, b) => b.pop - a.pop)[Math.floor(Math.random() * Math.min(2, cols.length || 1))];
+  const s = SY(p.sys), an = Math.random() * 6.283, d = 70 + Math.random() * 40, sx = s.x + Math.cos(an) * d, sz = s.z + Math.sin(an) * d;
+  // force : de quoi inquiéter la défense locale, et de plus en plus
+  const def = milPow(p.ships) * atkM(f) * hpM(f) + (turretStats(p).n || 0) * 15, k = PILLAGE.base + over * .4 + Math.min(10, f.pillN || 0) * .04;
+  const want = Math.max(40, def * k + 60 * (1 + over) * Math.sqrt(1 + Math.min(10, f.pillN || 0))), sh = zero();
+  const add = (t, n) => { sh[t] += n; };
+  while (milPow(sh) < want) { const r = Math.random(); add(r < .5 ? 'chs' : r < .8 || over < .5 ? 'fre' : r < .95 || over < 1.2 ? 'cro' : 'cui', 1); if (shipCount(sh) > 400) break; }
+  const T = Math.hypot(s.x - sx, s.z - sz) / (60 * .9) * H * .9 + 300;
+  g.fleets.push({id: g.nid++, owner: 'P', ships: sh, home: p.id, mis: 'pill', tk: 'p', tid: p.id, sx, sy: s.y || 0, sz, ex: s.x, ey: s.y || 0, ez: s.z, t: 0, T, gap: L.gap});
+  f.pillT = g.t + PILLAGE.cd * sp / (1 + over); f.pillN = (f.pillN || 0) + 1;
+  if (hum(f.id)) plog(f.id, `Votre domination attire les convoitises : des pillards de l’espace (${shipCount(sh)} vaisseaux) se rassemblent aux abords de ${esc(s.name)}.`, 'war');
+}
+function pillage(fl) {
+  const p = P(fl.tid), v = p.owner, g = G(); if (!v || F(v).npc) return;
+  const X = F(v), P_ = F('P'), t = turretStats(p);
+  const r = battle(fl.ships, P_ ? atkM(P_) : 1, P_ ? hpM(P_) : 1, p.ships, atkM(X), hpM(X), 0, 0, t.n ? {n: t.n, atk: t.atk, hp: t.hp} : null);
+  fl.ships = r.A; p.ships = Object.assign(p.ships, r.D); if (t.n && r.tur) p.tur = Math.max(0, Math.round(r.tur.n));
+  bus.emit('fx', fl.ex, fl.ey, fl.ez, '#ff5a5f');
+  if (!shipCount(fl.ships)) { plog(v, `Les pillards de l’espace se brisent sur les défenses de ${esc(p.name)} !`, 'good'); if (X.stats) X.stats.repel = (X.stats.repel || 0) + 1; return; }
+  const rate = Math.min(.3, PILLAGE.loot + .06 * Math.min(2, Math.max(0, (fl.gap || 1.6) - PILLAGE.gap))), took = {};
+  for (const k of ['M', 'E', 'C']) { took[k] = Math.floor((X.res[k] || 0) * rate); X.res[k] -= took[k]; }
+  const bk = Object.keys(p.b).filter(k => k !== 'gov' && p.b[k] > 1).sort(() => Math.random() - .5)[0]; if (bk) p.b[bk]--;
+  p.pop = Math.max(.05, p.pop * .95);
+  plog(v, `Pillage de ${esc(p.name)} ! Les pillards emportent ${took.M} métal, ${took.E} énergie, ${took.C} cristaux${bk ? ` et saccagent ${BLD[bk].n} (−1 niveau)` : ''}.`, 'war');
+}
+
 // ================= IMPRÉVUS DU VOYAGE =================
 // Pendant un trajet, il peut arriver quelque chose : embuscade de pirates, balise abandonnée (souvent utile, parfois piégée),
 // épave à récupérer, tempête qui ralentit, couloir gravitationnel qui raccourcit, comète, signal de détresse.
@@ -729,7 +771,7 @@ function watchZones() {
       if (s && !fl.sn[f.id]) {
         fl.sn[f.id] = 1;
         const n = shipCount(fl.ships), pw = Math.round(milPow(fl.ships) * atkM(F(fl.owner))), eta = Math.max(0, fl.T - fl.t) / (g.speed || 1);
-        const hostile = (fl.mis === 'atk' || fl.mis === 'missile') && fl.tk === 'p' && (P(fl.tid).owner === f.id || (via && P(fl.tid).owner === via));
+        const hostile = (fl.mis === 'atk' || fl.mis === 'missile' || fl.mis === 'pill') && fl.tk === 'p' && (P(fl.tid).owner === f.id || (via && P(fl.tid).owner === via));
         const where = via ? `le territoire de votre allié ${fn(via)}` : 'votre zone de supervision';
         plog(f.id, hostile && fl.mis === 'missile' ? `Missile en approche ! Tiré par ${fn(fl.owner)}, il vise ${esc(P(fl.tid).name)} : impact dans ${dur(eta)}.` : hostile ? `Attaque en approche : une flotte de ${fn(fl.owner)} (${n} vaisseaux, puissance ${pw}) entre dans ${where} près de ${esc(s.name)} et fond sur ${esc(P(fl.tid).name)}, arrivée dans ${dur(eta)}.`
           : `Intrusion : une flotte de ${fn(fl.owner)} (${n} vaisseaux, puissance ${pw}) entre dans ${where} près de ${esc(s.name)}. Mission : ${misTxt(fl)}.`, hostile ? 'alert' : 'zone');
@@ -797,6 +839,7 @@ const plog = (fid, m, c) => { if (hum(fid)) log(m, c, fid); };
 function arrive(fl) {
   const f = F(fl.owner), o = fl.owner;
   if (fl.mis === 'missile') { removeFleet(fl); missileHit(fl); return; }
+  if (fl.mis === 'pill') { removeFleet(fl); pillage(fl); return; } // les pillards frappent puis disparaissent
   // des intercepteurs attendent cette flotte à son point d'arrivée : le combat a lieu avant sa mission
   for (const I of G().fleets.filter(x => x.mis === 'int' && x.hold && x.tid === fl.id && Math.hypot(x.ex - fl.ex, x.ez - fl.ez) < 6)) if (interceptFight(I, fl)) return;
   // des vaisseaux en position (en garnison) au point d'arrivée défendent le système contre leurs ennemis
@@ -1182,7 +1225,7 @@ export function aiOnline(f) {
 }
 export function step(dt) {
   const g = G(); g.t += dt;
-  econ(dt); moveFleets(dt); mineFleets(dt); if (SIMF.ai) watchZones();
+  econ(dt); moveFleets(dt); mineFleets(dt); if (SIMF.ai) { watchZones(); pillageCheck(); }
   for (const f of majors()) {
     if (!f.ai || !SIMF.ai) continue;
     const on = aiOnline(f);

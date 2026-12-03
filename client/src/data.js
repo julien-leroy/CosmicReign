@@ -164,7 +164,7 @@ export const APROJ = {
 export const COLONY = {pop: .3, keep: .25, cost: {M: 250, E: 120, C: 40}, b: {hab: 1, farm: 1, rec: 1}};
 // une station spatiale par système : lente et chère à envoyer, elle étend la zone et taxe les colonies des autres dans son système
 export const STATION = {n: 'Station de supervision', cost: {M: 2500, E: 1200, C: 900}, spd: .2, reach: 120, R: 46, tax: .2, taxLv: [.1, .2, .3], guns: 6, atk: 8, hp: 60, scout: 2 * 3600};
-export const MIS_N = {missile: 'Missile', col: 'Colonisation', atk: 'Assaut', pve: 'Expédition PvE', scout: 'Reconnaissance', move: 'Transfert', mine: 'Expédition minière', ret: 'Retour', raid: 'Raid commun', sup: 'Station de supervision', int: 'Interception', gar: 'Garnison de station', pos: 'En position'};
+export const MIS_N = {pill: 'Pillage', missile: 'Missile', col: 'Colonisation', atk: 'Assaut', pve: 'Expédition PvE', scout: 'Reconnaissance', move: 'Transfert', mine: 'Expédition minière', ret: 'Retour', raid: 'Raid commun', sup: 'Station de supervision', int: 'Interception', gar: 'Garnison de station', pos: 'En position'};
 // tutelle : délai minimal avant de pouvoir se rebeller (temps réel) et sursaut des rebelles
 export const VASSAL = {rebelWait: 2 * 3600, boost: 10 * 60, boostK: 2, tax: .2, rage: 'Rage de reconquête'};
 export const MINE_UP = {
@@ -180,6 +180,8 @@ export const TRAVEL = {rate: .3, ev: [
   {k: 'ambush', w: 30, n: 'Embuscade pirate'}, {k: 'beacon', w: 16, n: 'Balise abandonnée'}, {k: 'wreck', w: 14, n: 'Épave à la dérive'},
   {k: 'storm', w: 12, n: 'Tempête ionique'}, {k: 'worm', w: 8, n: 'Couloir gravitationnel'}, {k: 'comet', w: 10, n: 'Comète cristalline'},
   {k: 'distress', w: 10, n: 'Signal de détresse'}]};
+// pillards de l'espace : l'empire qui écrase le classement attire des raids PvE, d'autant plus violents que l'écart est grand
+export const PILLAGE = {gap: 1.6, check: 30 * 60, cd: 8 * 3600, base: .35, loot: .12, minScore: 400};
 export const EMBLEMS = 16; // icons/emblem-1..16.png, pictogrammes blancs teintés à la couleur de l'empire
 export const PCOLORS = ['#3ad1ff', '#ff7ad9', '#f2f4ff', '#c6ff4a', '#7aa7ff', '#8af5d0', '#ff9e8a', '#ffd9f0'];
 

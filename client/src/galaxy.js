@@ -701,11 +701,13 @@ function fleets() {
       if (fl.mis === 'missile' && R.gxm && R.gxm.missile) { // un missile : le modèle, pointe vers sa cible, avec une lueur de réacteur
         m = new THREE.Group(); const o = R.gxm.missile.clone(true); o.rotation.x = Math.PI / 2; o.position.z = -2; m.add(o);
         const glow = new THREE.Sprite(new THREE.SpriteMaterial({map: R.glint || null, color: '#ffb02e', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false})); glow.scale.set(5, 5, 1); glow.position.z = -4.5; m.add(glow); m.material = glow.material;
+      } else if (fl.owner === 'P' && R.gxm && R.gxm.pirate) { // pillards : une petite escadre de vaisseaux pirates
+        m = new THREE.Group(); for (let i = 0; i < 3; i++) { const o = R.gxm.pirate.clone(true); o.position.set((i - 1) * 2.2, 0, -Math.abs(i - 1) * 2); m.add(o); } m.material = {dispose() {}};
       } else m = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({color: F(fl.owner).color}));
       R.fleetG.add(m); R.fleets.set(fl.id, m);
     }
     const p = fleetPos(fl); m.position.set(p.x, p.y + 3, p.z); tmp.set(fl.ex, fl.ey + 3, fl.ez); if (tmp.distanceToSquared(m.position) > .01) m.lookAt(tmp);
-    const hostile = fl.owner !== 'me' && fl.tk === 'p' && P(fl.tid).owner === 'me' && (fl.mis === 'atk' || fl.mis === 'missile');
+    const hostile = fl.owner !== 'me' && fl.tk === 'p' && P(fl.tid).owner === 'me' && (fl.mis === 'atk' || fl.mis === 'missile' || fl.mis === 'pill');
     if (fl.owner === 'me' || hostile) {
       const c = new THREE.Color(hostile ? '#ff4d5a' : F('me').color);
       segs.push(p.x, p.y + 3, p.z, fl.ex, fl.ey + 3, fl.ez); cols.push(c.r, c.g, c.b, c.r * .3, c.g * .3, c.b * .3);

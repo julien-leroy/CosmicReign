@@ -76,7 +76,7 @@ function renderTop() {
   if (me.rq) s += `<span class="stat" data-tip="rq">${TECH[me.rq.k].n} ${me.rq.lvl} · <b>${rt(me.rq.t)}</b></span>`;
   s += `<span class="chip" style="--c:#b9c6d6" data-tip="speed">Univers ×${g.speed}</span>`;
   setHTML($('#status'), s);
-  const threats = g.fleets.filter(f => f.owner !== 'me' && f.mis === 'atk' && f.tk === 'p' && P(f.tid).owner === 'me' && fleetVisible('me', f)).length;
+  const threats = g.fleets.filter(f => f.owner !== 'me' && (f.mis === 'atk' || f.mis === 'pill' || f.mis === 'missile') && f.tk === 'p' && P(f.tid).owner === 'me' && fleetVisible('me', f)).length;
   const btn = (k, l, ic, cl = '') => `<button class="btn sm ${cl} ${UI.drawer === k ? 'on' : ''}" data-act="drawer" data-v="${k}" title="${l}">${ic}<span class="nl">${l}</span></button>`;
   const goalsN = openRaids().filter(R => !R.members.includes('me') && canJoinRaid('me', R)).length;
   setHTML($('#nav'), (UI.view === 'planet' ? `<button class="btn sm" data-act="map" title="Carte galactique">${ICON.map}<span class="nl">Carte</span></button>` : `<button class="btn sm" data-act="home" title="Capitale" ${me.capital == null ? 'disabled' : ''}>${ICON.home}<span class="nl">Capitale</span></button>`)
@@ -576,7 +576,7 @@ function drDiplo() {
   return h;
 }
 function drFleets() {
-  let g = G(), mine = g.fleets.filter(f => f.owner === 'me'), threats = g.fleets.filter(f => f.owner !== 'me' && f.mis === 'atk' && f.tk === 'p' && P(f.tid).owner === 'me' && fleetVisible('me', f));
+  let g = G(), mine = g.fleets.filter(f => f.owner === 'me'), threats = g.fleets.filter(f => f.owner !== 'me' && (f.mis === 'atk' || f.mis === 'pill' || f.mis === 'missile') && f.tk === 'p' && P(f.tid).owner === 'me' && fleetVisible('me', f));
   const tname = fl => fl.tk === 'z' ? Z(fl.tid).name : fl.tk === 's' ? SY(fl.tid).name : fl.tk === 'f' ? 'flotte' : P(fl.tid).name;
   const row = (fl, c) => `<button data-act="locfl" data-v="${fl.id}"><span>${fl.owner === 'me' ? '' : `<span style="color:${F(fl.owner).color}">${esc(F(fl.owner).name)}</span> → `}${esc(missionName(fl.mis === 'ret' ? 'ret' : fl.mis)).replace('ret', 'Retour')} · ${esc(tname(fl))}<br><small>${SK.filter(k => fl.ships[k]).map(k => fl.ships[k] + ' ' + SHIP[k].n.toLowerCase()).join(', ')}</small></span><span style="text-align:right;color:${c}">${rt(fl.T - fl.t)}</span></button>`;
   let h = '';
@@ -738,7 +738,7 @@ export function renderAll(force) {
   if (force) for (const k in last) last[k] = null;
   if (!G() || !F('me')) return;
   setMusic(UI.view === 'planet' ? 'planet' : 'galaxy');
-  if (F('me').rebelUntil > G().t || G().fleets.some(f => f.owner !== 'me' && f.mis === 'atk' && f.tk === 'p' && P(f.tid).owner === 'me' && fleetVisible('me', f))) combat(20);
+  if (F('me').rebelUntil > G().t || G().fleets.some(f => f.owner !== 'me' && (f.mis === 'atk' || f.mis === 'pill' || f.mis === 'missile') && f.tk === 'p' && P(f.tid).owner === 'me' && fleetVisible('me', f))) combat(20);
   watchEvents(); renderTop(); renderSide(); renderPlanetPanel(); renderDrawer(); renderLog(); renderTuto(); renderCrumb(); renderRank();
   $('#back').hidden = UI.view !== 'planet'; $('#pviews').hidden = UI.view !== 'planet' || UI.mode === 'choose';
 }
