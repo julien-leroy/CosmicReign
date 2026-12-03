@@ -1076,6 +1076,18 @@ function bEndOther(B, how) {
   else plog(o, `${nm} résiste. Votre flotte se replie avec ses survivants.`, 'war');
   for (const q of A) sendHome(q.fl);
 }
+// banc d'essai (page labo) : une flotte apparaît directement sur la cible et ouvre la bataille
+export function labBattle(owner, kind, tid, ships) {
+  const g = G(), b = tgtPos(kind, tid);
+  const fl = {id: g.nid++, owner, ships: Object.assign(zero(), ships), home: F(owner).capital, mis: kind === 'z' ? 'pve' : 'atk', tk: kind, tid, sx: b.x, sy: b.y || 0, sz: b.z, ex: b.x, ey: b.y || 0, ez: b.z, t: 1, T: 1, lab: 1};
+  g.fleets.push(fl); openBattle(fl, kind, tid);
+  const B = battleFor(kind, tid); if (B) B.lab = 1; return B;
+}
+export function labClear() {
+  const g = G(), gone = new Set((g.battles || []).filter(B => B.lab).map(B => B.id));
+  g.battles = (g.battles || []).filter(B => !B.lab); g.fleets = g.fleets.filter(fl => !fl.lab);
+  for (const fl of g.fleets) if (gone.has(fl.bat)) { fl.bat = null; fl.hold = false; sendHome(fl); }
+}
 function stepBattles() {
   const g = G(); if (!g.battles || !g.battles.length) return;
   for (const B of g.battles) {

@@ -329,6 +329,7 @@ export function log(m, c = 'info', fid) {
   bus.emit('log');
 }
 
-export function save() { const G = st.G; if (!G || !G.started) return; G.savedAt = Date.now(); try { localStorage.setItem(SAVE_KEY, JSON.stringify(G)); } catch (e) {} }
+export const LABF = {on: false}; // page labo : rien n'est sauvegardé
+export function save() { const G = st.G; if (!G || !G.started || LABF.on) return; G.savedAt = Date.now(); try { localStorage.setItem(SAVE_KEY, JSON.stringify(G)); } catch (e) {} }
 export function loadSave() { try { const s = localStorage.getItem(SAVE_KEY); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
 export function wipeSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} }

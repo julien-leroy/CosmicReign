@@ -1359,7 +1359,7 @@ export function renderPlanet(dt) {
   moveRovers(p, t);
   const ps = Math.round(p.pop * 2) + ':' + p.owner + ':' + (p.site || []).join(); if (ps !== R.popSig) { R.popSig = ps; lightsCanvas(p, R.lightsCnv); R.lightsTex.needsUpdate = true; R.planetMat.uniforms.lights.value = R.lightsTex; }
   // l'étoile tourne autour de la planète : cycle jour/nuit de 4 minutes
-  const th = ((Date.now() / 1000) / 240 + (p.seed % 1000) / 1000) * 6.283;
+  const th = ((Date.now() / 1000 + (window.__CR_TOFS || 0)) / 240 + (p.seed % 1000) / 1000) * 6.283;
   const sunDir = new THREE.Vector3(Math.sin(th), .32, Math.cos(th)).normalize(); if (window.__CR_SUN) sunDir.copy(window.__CR_SUN).normalize();
   phoneView(); battlePlanet(p, dt, t); moveTractor(p, t, sunDir); mineDust(p, sunDir); if (R.lampGlow) R.lampGlow.uniforms.sunDir.value.copy(sunDir);
   R.sun.position.copy(sunDir).multiplyScalar(100); R.sunSprite.position.copy(sunDir).multiplyScalar(900);

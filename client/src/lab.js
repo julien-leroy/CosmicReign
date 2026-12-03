@@ -1,0 +1,183 @@
+// ===== Labo des visuels : univers jetable pour regarder tourner chaque vue et chaque bataille =====
+// play.html?lab (ou ?lab=z3 pour ouvrir directement une scène). Rien n'est sauvegardé.
+import {st, F, P, SY, Z, zero, shipCount, LABF, generate, newFaction, startCandidates, touchOwnership} from './state.js';
+import {ZT, PCOLORS, BATTLE} from './data.js';
+import {presim, joinPlayer, labBattle, labClear, zoneMult, GOALS} from './sim.js';
+import {buildGalaxy, setGalaxyVisible, focusOn, GX} from './galaxy.js';
+import {UI, goPlanet, goMap, renderAll} from './ui.js';
+import {openSite, closeSite, SV, FAKE} from './siteview.js';
+
+const $ = s => document.querySelector(s);
+const G = () => st.G;
+const L = {scene: null, size: 1, speed: 3, loop: true, fight: true, day: false, pid: null, sid: null, again: 0, B: null};
+
+// forces engagées selon la taille choisie
+const SIZES = [
+  {n: 'Escarmouche', A: {chs: 14, fre: 5}, D: {ships: {chs: 8, fre: 3}, tur: 2, sh: 0, def: 0}, zm: .8},
+  {n: 'Bataille', A: {chs: 45, fre: 18, cro: 6}, D: {ships: {chs: 25, fre: 10, cro: 2}, tur: 4, sh: 300, def: 1}, zm: 1.3},
+  {n: 'Choc des titans', A: {chs: 120, fre: 50, cro: 20, cui: 6}, D: {ships: {chs: 70, fre: 30, cro: 10, cui: 3}, tur: 10, sh: 800, def: 2}, zm: 2.2}
+];
+const SPEEDS = [[0, 'Pause'], [1, '×1'], [3, '×3'], [10, '×10']];
+
+// ---------- choix des cibles ----------
+const ai = () => Object.values(G().factions).filter(f => f.ai && f.joined && !f.dead && f.capital != null);
+const bsum = p => Object.values(p.b).reduce((a, v) => a + v, 0);
+function enemyPlanet() {
+  if (L.pid != null) { const p = P(L.pid); if (p.owner && p.owner !== 'me') return p; }
+  const c = G().planets.filter(p => p.owner && p.owner !== 'me' && p.type !== 'gaz' && p.type !== 'ast' && p.pop > .5).sort((a, b) => bsum(b) - bsum(a));
+  const p = c.find(x => F(x.owner).capital !== x.id) || c[0]; L.pid = p.id; return p;
+}
+function enemyStation(d) {
+  const g = G(); let s = L.sid != null ? SY(L.sid) : null;
+  if (!s) { const mine = new Set(g.planets.filter(p => p.owner === 'me').map(p => p.sys)); s = g.systems.find(x => !mine.has(x.id) && !x.sta && x.planets.length) || g.systems[1]; L.sid = s.id; }
+  const X = ai()[0];
+  s.sta = {o: X.id, n: d.tur + 2, ht: g.t, tax: .2, ships: Object.assign(zero(), d.ships)};
+  touchOwnership(); return s;
+}
+const zoneOf = t => G().zones.find(z => z.tier === t);
+function freshZone(t) { const z = zoneOf(t); z.guards = Object.assign(zero(), ZT[t - 1].g); z.cd = 0; return z; }
+// une flotte assez forte pour battre les gardiens, en y mettant le temps
+function zoneFleet(z) {
+  const m = zoneMult(z) * 1.35 * SIZES[L.size].zm, A = zero();
+  for (const k in z.guards) if (z.guards[k]) A[k] = Math.ceil(z.guards[k] * m);
+  A.chs += Math.ceil(6 * z.tier * SIZES[L.size].zm); return A;
+}
+
+// ---------- scènes ----------
+function toMap(o, dist) { closeSite(); if (UI.view !== 'map') goMap(); GX.sel = o; focusOn(o, dist); renderAll(true); }
+function toPlanet(pid) { closeSite(); goPlanet(pid); }
+function planetBattle(view) {
+  labClear(); const p = enemyPlanet(), d = SIZES[L.size].D;
+  Object.assign(p.ships, zero(), d.ships); p.tur = d.tur; p.shield = d.sh; if (d.def) p.b.def = d.def; else delete p.b.def; p.pop = Math.max(p.pop, 2);
+  L.B = labBattle('me', 'p', p.id, SIZES[L.size].A);
+  if (view === 'map') toMap({k: 'p', id: p.id}, 70); else toPlanet(p.id);
+}
+function stationScene(view) {
+  labClear(); const d = SIZES[L.size].D, s = enemyStation(d);
+  L.B = L.fight ? labBattle('me', 's', s.id, SIZES[L.size].A) : null;
+  if (view === 'map') toMap({k: 's', id: s.id}, 70); else { GX.sel = {k: 's', id: s.id}; openSite('s', s.id); }
+}
+function zoneScene(t, view) {
+  labClear(); const z = freshZone(t);
+  L.B = L.fight ? labBattle('me', 'z', z.id, zoneFleet(z)) : null;
+  if (view === 'map') toMap({k: 'z', id: z.id}, 70); else { GX.sel = {k: 'z', id: z.id}; openSite('z', z.id); }
+}
+function capital() {
+  labClear(); const c = ai().map(f => P(f.capital)).sort((a, b) => bsum(b) - bsum(a))[0];
+  toPlanet(c.id);
+}
+
+const SCENES = [
+  {g: 'Vues', id: 'galaxie', n: 'Galaxie entière', run: () => { labClear(); closeSite(); if (UI.view !== 'map') goMap(); GX.sel = null; focusOn({k: 's', id: 0}, 900); const R = window.__CRG; if (R) R.focus.t.set(0, 0, 0); renderAll(true); }},
+  {g: 'Vues', id: 'capitale', n: 'Capitale développée', d: 'Villes, champs, habitants, lampadaires', run: capital},
+  {g: 'Vues', id: 'colonie', n: 'Ma jeune colonie', d: 'Le village de départ', run: () => { labClear(); toPlanet(F('me').capital); }},
+  {g: 'Bataille planétaire', id: 'pl-carte', n: 'Sur la carte', bat: 1, run: () => planetBattle('map')},
+  {g: 'Bataille planétaire', id: 'pl-vue', n: 'Vue planète', bat: 1, run: () => planetBattle('planet')},
+  {g: 'Station de supervision', id: 'st-carte', n: 'Sur la carte', bat: 1, run: () => stationScene('map')},
+  {g: 'Station de supervision', id: 'st-vue', n: 'Vue rapprochée', bat: 1, run: () => stationScene('site')},
+  ...ZT.map(z => ({g: 'Zones PvE, vue rapprochée', id: 'z' + z.tier, n: `${z.tier}. ${z.n}`, bat: 1, run: () => zoneScene(z.tier, 'site')})),
+  {g: 'Zones PvE, vue rapprochée', id: 'z-carte', n: 'Expédition sur la carte', bat: 1, run: () => zoneScene(2, 'map')}
+];
+
+function run(id) {
+  const sc = SCENES.find(s => s.id === id) || SCENES[3];
+  L.scene = sc; L.B = null; L.again = 0; G().speed = L.speed;
+  try { sc.run(); } catch (e) { console.error(e); }
+  try { history.replaceState(null, '', location.pathname + '?lab=' + sc.id); } catch (e) {}
+  panel();
+  if (matchMedia('(max-width: 900px)').matches) $('#lab').classList.add('min');
+}
+
+// ---------- panneau ----------
+function panel() {
+  let el = $('#lab');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'lab'; document.body.appendChild(el);
+    el.addEventListener('click', e => {
+      const b = e.target.closest('[data-l]'); if (!b) return; const [k, v] = b.dataset.l.split(':');
+      if (k === 'sc') run(v);
+      else if (k === 'size') { L.size = +v; if (L.scene.bat) run(L.scene.id); else panel(); }
+      else if (k === 'spd') { L.speed = +v; G().speed = L.speed; panel(); }
+      else if (k === 'loop') { L.loop = !L.loop; panel(); }
+      else if (k === 'fight') { L.fight = !L.fight; run(L.scene.id); }
+      else if (k === 'day') { L.day = !L.day; panel(); }
+      else if (k === 'again') run(L.scene.id);
+      else if (k === 'min') el.classList.toggle('min');
+    });
+  }
+  let html = `<button class="lab-pill" data-l="min">Labo</button><div class="lab-body"><div class="lab-h"><b>Labo des visuels</b><button class="lab-x" data-l="min" aria-label="Réduire">–</button></div>`, grp = '';
+  html += `<div class="lab-st" id="labst"></div><button class="btn lab-again" data-l="again">Relancer la scène</button>`;
+  html += `<div class="lab-row"><span>Forces</span>${SIZES.map((z, i) => `<button class="${L.size === i ? 'on' : ''}" data-l="size:${i}">${z.n}</button>`).join('')}</div>`;
+  html += `<div class="lab-row"><span>Temps</span>${SPEEDS.map(([v, n]) => `<button class="${L.speed === v ? 'on' : ''}" data-l="spd:${v}">${n}</button>`).join('')}</div>`;
+  html += `<div class="lab-row"><button class="${L.fight ? 'on' : ''}" data-l="fight">Avec combat</button><button class="${L.loop ? 'on' : ''}" data-l="loop">Relancer à la fin</button><button class="${L.day ? 'on' : ''}" data-l="day">Jour et nuit accélérés</button></div>`;
+  html += '<div class="lab-list">';
+  for (const s of SCENES) {
+    if (s.g !== grp) { grp = s.g; html += `<div class="lab-g">${grp}</div>`; }
+    html += `<button class="lab-s${L.scene === s ? ' on' : ''}" data-l="sc:${s.id}"${s.d ? ` title="${s.d}"` : ''}>${s.n}</button>`;
+  }
+  html += '</div>';
+  html += `<div class="lab-note">Modèles simulés en attendant les vrais : ${Object.values(FAKE).map(x => x.replace(/ \(.*\)$/, '')).join(', ')}, vaisseaux en bataille (cônes).</div></div>`;
+  const min = el.classList.contains('min'); el.innerHTML = html; el.classList.toggle('min', min);
+  status();
+}
+const PH = {approach: 'Approche en cercle', fight: 'Combat', bomb: 'Coup de grâce', loot: 'Fouille', end: 'Terminée'};
+const HOW = {won: 'victoire', lost: 'flotte anéantie', retreat: 'repli', stall: 'combat rompu', gone: 'flotte partie', order: 'rappel'};
+function status() {
+  const el = $('#labst'); if (!el) return; const g = G(), B = L.B;
+  if (!L.scene || !L.scene.bat || !B) { el.textContent = L.scene && L.scene.bat ? 'Sans combat.' : 'Vue libre : faites tourner la caméra.'; return; }
+  const live = (g.battles || []).includes(B);
+  if (B.end || !live) { el.innerHTML = `Bataille terminée : ${HOW[B.how] || 'fin'} en ${B.round} manches.${L.loop ? ' Nouvelle bataille dans un instant…' : ''}`; return; }
+  const next = g.speed ? Math.max(0, (B.next - g.t) / g.speed) : 0, A = B.fl.map(id => g.fleets.find(f => f.id === id)).filter(Boolean).reduce((a, f) => a + shipCount(f.ships), 0);
+  el.innerHTML = `<b>${PH[B.phase] || B.phase}</b>${B.round ? `, manche ${B.round}` : ''}<br>Vos vaisseaux : ${A}<br>${g.speed ? `Prochaine manche dans ${Math.ceil(next)} s` : 'En pause'} (une manche = ${BATTLE.round} s de jeu)`;
+}
+setInterval(() => {
+  if (!LABF.on || !L.scene) return; status();
+  const me = F('me'); for (const k of ['M', 'E', 'C']) me.res[k] = Math.max(me.res[k], 1e6); // l'entretien des grosses flottes ne doit rien casser
+  const B = L.B, g = G();
+  if (L.loop && L.scene.bat && B && (B.end || !(g.battles || []).includes(B))) { L.again += .5; if (L.again >= 3) run(L.scene.id); }
+}, 500);
+let lastF = performance.now();
+(function dayLoop(now) { const dt = Math.min(.1, (now - lastF) / 1000); lastF = now; if (L.day) window.__CR_TOFS = (window.__CR_TOFS || 0) + dt * 7; requestAnimationFrame(dayLoop); })(lastF);
+
+const CSS = `
+#lab{position:fixed;top:74px;left:10px;width:258px;z-index:60;font:13px/1.35 var(--font,system-ui);color:#dfe6f5}
+#lab .lab-body{background:rgba(9,13,26,.9);border:1px solid rgba(160,185,255,.16);border-radius:14px;padding:10px 10px 12px;max-height:calc(100vh - 96px);overflow-y:auto;backdrop-filter:blur(8px)}
+#lab .lab-pill{display:none;padding:7px 14px;border-radius:20px;background:rgba(9,13,26,.9);border:1px solid rgba(160,185,255,.25);color:#dfe6f5;font:inherit;cursor:pointer}
+#lab.min .lab-body{display:none}#lab.min .lab-pill{display:block}
+#lab .lab-h{display:flex;justify-content:space-between;align-items:center;margin:0 2px 6px}
+#lab .lab-x{background:none;border:0;color:#9fb0d0;font-size:18px;cursor:pointer;padding:0 6px}
+#lab .lab-g{color:#8592ad;font-size:12px;margin:10px 4px 4px}
+#lab .lab-s{display:block;width:100%;text-align:left;background:none;border:0;border-radius:8px;color:#dfe6f5;font:inherit;padding:6px 8px;cursor:pointer}
+#lab .lab-s:hover{background:rgba(255,255,255,.06)}#lab .lab-s.on{background:color-mix(in srgb,var(--me,#5ab0ff) 26%,transparent);color:#fff}
+#lab .lab-row{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:4px 2px}
+#lab .lab-row span{color:#8592ad;width:52px}
+#lab .lab-row button{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:7px;color:#c9d3e8;font:inherit;font-size:12px;padding:4px 7px;cursor:pointer}
+#lab .lab-row button.on{border-color:var(--me,#5ab0ff);color:#fff;background:color-mix(in srgb,var(--me,#5ab0ff) 22%,transparent)}
+#lab .lab-st{margin:10px 2px 8px;padding:8px;border-radius:8px;background:rgba(255,255,255,.04);min-height:52px;font-size:12px}
+#lab .lab-again{width:100%}
+#lab .lab-note{color:#76819a;font-size:11px;margin:8px 2px 0}
+#lab button:focus-visible{outline:2px solid var(--me,#5ab0ff);outline-offset:1px}
+body.lab #tuto,body.lab #emtxt,body.lab .tutpill,body.lab #protT{display:none!important}
+@media (max-width:900px){#lab{top:calc(var(--toph,56px) + 6px);left:6px;width:min(300px,calc(100vw - 12px))}#lab .lab-body{max-height:55vh}}
+`;
+
+export async function bootLab() {
+  LABF.on = true; document.body.classList.add('lab');
+  const go = $('#go'); if (go) { go.disabled = true; go.textContent = 'Préparation du labo…'; }
+  await new Promise(r => setTimeout(r, 30));
+  generate(3, 'small');
+  const g = G(); g.factions.me = newFaction('me', 'Labo', PCOLORS[0], false, 'ind'); g.factions.me.joined = false;
+  presim();
+  // une zone de chaque niveau, même celles qui n'apparaissent qu'en cours de partie
+  for (const zt of ZT) if (!zoneOf(zt.tier)) { const a = Math.random() * 6.283, r = 60 + 20 * zt.tier; g.zones.push({id: g.zones.length, tier: zt.tier, name: zt.n, x: Math.cos(a) * r, y: 0, z: Math.sin(a) * r, r, guards: Object.assign(zero(), zt.g), cd: 0, sc: {}, hitT: 0}); }
+  joinPlayer('me', startCandidates()[0]);
+  const me = F('me'); Object.assign(me.tech, {pro: 30, arm: 4, bli: 3}); me.protD = 0; g.tut = -1; me.goals = Object.fromEntries(GOALS.map(x => [x.id, 1])); // pas de fenêtres d'objectifs
+  g.speed = L.speed;
+  for (const f of ai()) { (me.met = me.met || {})[f.id] = g.t; (f.met = f.met || {}).me = g.t; }
+  window.__CR_NOANIM = 1;
+  const st_ = document.createElement('style'); st_.textContent = CSS; document.head.appendChild(st_);
+  $('#start').hidden = true; UI.mode = 'play'; document.documentElement.style.setProperty('--me', me.color);
+  buildGalaxy(); setGalaxyVisible(true); g.dirty = true; renderAll(true);
+  const want = (new URLSearchParams(location.search).get('lab') || '').trim();
+  run(SCENES.some(s => s.id === want) ? want : 'pl-carte');
+}

@@ -1,7 +1,7 @@
 // ===== Démarrage, boucle de jeu, rattrapage hors ligne, synchronisation serveur =====
 import './vendor.js';
 import {SET, Q} from './settings.js';
-import {st, F, P, save, loadSave, H, touchOwnership, newFaction, owned} from './state.js';
+import {st, F, P, save, loadSave, H, touchOwnership, newFaction, owned, LABF} from './state.js';
 import {step, SIMF} from './sim.js';
 import {initGalaxy, buildGalaxy, renderGalaxy, setGalaxyVisible, focusOn, GX} from './galaxy.js';
 import {initPlanet, renderPlanet, PV} from './planet.js';
@@ -25,7 +25,7 @@ async function serverLoad() {
   try { const r = await fetch(`${API}/save/${SYNC.code}`); SYNC.ok = r.ok || r.status === 404; if (!r.ok) return null; const j = await r.json(); return j && j.data ? JSON.parse(j.data) : null; } catch (e) { SYNC.ok = false; return null; }
 }
 function serverSave(beacon) {
-  const G = st.G; if (!API || !G || !G.started) return;
+  const G = st.G; if (!API || !G || !G.started || LABF.on) return;
   const body = JSON.stringify({savedAt: G.savedAt, data: JSON.stringify(G)});
   if (beacon && navigator.sendBeacon) { navigator.sendBeacon(`${API}/save/${SYNC.code}`, new Blob([body], {type: 'application/json'})); return; }
   fetch(`${API}/save/${SYNC.code}`, {method: 'POST', headers: {'content-type': 'application/json'}, body}).then(r => { SYNC.ok = r.ok; }).catch(() => { SYNC.ok = false; });
@@ -132,6 +132,10 @@ async function boot() {
   if (!uni && new URLSearchParams(location.search).get('app') && API) { try { uni = localStorage.getItem('cr-last-u'); } catch (e) {} if (uni) history.replaceState(null, '', 'play.html?u=' + encodeURIComponent(uni)); }
   if (uni) try { localStorage.setItem('cr-last-u', uni); } catch (e) {}
   if (API && uni) { requestAnimationFrame(loop); await netBoot(uni); return; }
+  // page labo : univers jetable pour regarder tourner les vues et les batailles
+  const lab = () => import('./lab.js').then(m => m.bootLab());
+  if (/[?&#]lab/.test(location.search + location.hash)) { requestAnimationFrame(loop); lab(); return; }
+  $('#labgo').addEventListener('click', lab);
   const local = loadSave(), remote = await serverLoad();
   const saved = [local, remote].filter(x => x && x.v === 3 && x.started).sort((a, b) => b.savedAt - a.savedAt)[0] || null;
   initStart(!!saved, async () => {
