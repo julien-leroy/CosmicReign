@@ -89,10 +89,12 @@ function renderTop() {
 }
 
 // exigence « Requiert X n » : mise en avant ; un clic mène à la construction du bâtiment (ou à la recherche) qui manque
+// noms courts pour les pastilles d'exigence
+const SHORTB = {farm: 'Fermes', hab: 'Habitations', rec: 'Récolteurs', mine: 'Mine', cen: 'Centrale', raf: 'Raffinerie', lab: 'Recherche', pro: 'Labo propulsion', ars: 'Arsenal', cha: 'Chantier', def: 'Défense', eco: 'Station éco', gov: 'Administration'};
 const BLDN = Object.fromEntries(Object.entries(BLD).map(([k, b]) => [b.n, k])), TECHN = Object.fromEntries(Object.entries(TECH).map(([k, t]) => [t.n, k]));
 function needHTML(req, pid, label) {
   const m = /^Requiert (.+?)(?: (\d+))?$/.exec(req || ''), name = m && m[1];
-  if (name && BLDN[name]) return `<button class="btn sm need" data-act="gobuild" data-v="${BLDN[name]}" ${pid != null ? `data-p="${pid}"` : ''} title="Aller à la construction">${ICON.build}<span>${esc(label || (m[2] ? `${name} ${m[2]}` : name))}</span></button>`;
+  if (name && BLDN[name]) { const k = BLDN[name], sn = SHORTB[k] || name; return `<button class="btn sm need" data-act="gobuild" data-v="${k}" ${pid != null ? `data-p="${pid}"` : ''} title="${esc(name)} : aller à la construction">${ICON.build}<span>${esc(label || (m[2] ? `${sn} ${m[2]}` : sn))}</span></button>`; }
   if (name && TECHN[name]) return `<button class="btn sm need" data-act="drawer" data-v="tech" title="Ouvrir la recherche">${ICON.tech}<span>${esc(label || (m[2] ? `${name} ${m[2]}` : name))}</span></button>`;
   return `<span class="mut sm">${esc(req)}</span>`;
 }
@@ -513,7 +515,7 @@ function drTech() {
     const blocked = cap < L + 1 ? `Requiert ${BLD[t.bld].n} ${L + 1}` : null;
     h += `<div class="card"><div class="fh"><b>${t.n} <span class="lv">niv. ${L}</span></b>${blocked ? needHTML(blocked) : `<button class="btn sm pri" data-act="research" data-v="${k}" ${me.rq || !canPay(me, c) ? 'disabled' : ''}>Rechercher</button>`}</div><small>${t.d}</small><small>${costHTML(me, c)} · ${rt(techTime(k, L + 1))}</small></div>`;
   }
-  if (hidT) h += `<p class="mut sm">${hidT} recherche${hidT > 1 ? 's' : ''} se débloquer${hidT > 1 ? 'ont' : 'a'} avec : ${[...lockedBy].map(n => needHTML('Requiert ' + n, null, n)).join(' ')}</p>`;
+  if (hidT) h += `<p class="mut sm">${hidT} recherche${hidT > 1 ? 's' : ''} se débloquer${hidT > 1 ? 'ont' : 'a'} avec : ${[...lockedBy].map(n => needHTML('Requiert ' + n)).join(' ')}</p>`;
   h += eyeBtn(hidT);
   return h;
 }
