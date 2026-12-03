@@ -249,6 +249,8 @@ footer nav{display:flex;gap:18px;flex-wrap:wrap}
 .r{font-variant-numeric:tabular-nums;white-space:nowrap}
 .r i{font-style:normal;display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;vertical-align:1px}
 .res-M{background:#c9d1e6}.res-E{background:#ffd36a}.res-C{background:#59e0ff}.res-S{background:#c59bff}.res-X{background:#ff3df0}
+.r i[class^=res-]{width:1.05em;height:1.05em;border-radius:0;-webkit-mask:var(--ru) center/contain no-repeat;mask:var(--ru) center/contain no-repeat;vertical-align:-.17em}
+.res-M{--ru:url(/icons/res-m.png)}.res-E{--ru:url(/icons/res-e.png)}.res-C{--ru:url(/icons/res-c.png)}.res-S{--ru:url(/icons/res-s.png)}.res-X{--ru:url(/icons/res-x.png)}
 .cards4{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:18px}
 .card{background:var(--deep);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
 .card b{display:flex;align-items:center;gap:8px;font:600 17px var(--display)}
