@@ -33,19 +33,21 @@ export const STARS = [
 
 // wk : main-d'œuvre (millions d'habitants) par niveau
 export const BLD = {
-  hab: {n: 'Habitations', d: 'Logements et jardins hydroponiques : +1,5 M d’habitants maximum et +1,1 M nourris par niveau.', base: {M: 80, E: 40}, g: 1.6, t: 60, tg: 1.5, wk: 0},
-  mine: {n: 'Mine de métal', d: 'Produit du métal selon la richesse du sol.', base: {M: 50, E: 45}, g: 1.5, t: 45, tg: 1.45, wk: .3},
-  cen: {n: 'Centrale énergétique', d: 'Produit de l’énergie, qui alimente aussi l’entretien des flottes.', base: {M: 75, C: 15}, g: 1.5, t: 50, tg: 1.45, wk: .2},
-  raf: {n: 'Raffinerie de cristaux', d: 'Extrait les cristaux nécessaires à la haute technologie.', base: {M: 100, E: 90}, g: 1.6, t: 70, tg: 1.45, wk: .3},
-  lab: {n: 'Centre de recherche', d: 'Produit de la science. Son niveau limite Industrie, Biologie et Administration.', base: {M: 160, E: 160, C: 40}, g: 1.7, t: 180, tg: 1.5, wk: .4},
+  farm: {n: 'Fermes', d: 'Cultures et élevages : nourrissent davantage d’habitants à chaque niveau (plus sur un monde fertile). Sans vivres, la population ne grandit pas.', base: {M: 60, E: 20}, g: 1.55, t: 40, tg: 1.45, wk: .1},
+  hab: {n: 'Habitations', d: 'Logements : plus d’habitants possibles à chaque niveau. Avec de la place et des vivres, la population fait vite des enfants.', base: {M: 80, E: 30}, g: 1.55, t: 50, tg: 1.45, wk: 0},
+  rec: {n: 'Camp de récolteurs', d: 'Des équipes partent explorer la planète et rapportent métal, énergie et un peu de cristaux : vos premières récoltes sans cliquer.', base: {M: 70, E: 30}, g: 1.5, t: 45, tg: 1.45, wk: .2},
+  mine: {n: 'Mine de métal', d: 'Produit du métal selon la richesse du sol.', base: {M: 50, E: 45}, g: 1.5, t: 45, tg: 1.45, wk: .3, req: {rec: 2}},
+  cen: {n: 'Centrale énergétique', d: 'Produit de l’énergie, qui alimente aussi l’entretien des flottes.', base: {M: 75, C: 15}, g: 1.5, t: 50, tg: 1.45, wk: .2, req: {rec: 2}},
+  raf: {n: 'Raffinerie de cristaux', d: 'Extrait les cristaux nécessaires à la haute technologie.', base: {M: 100, E: 90}, g: 1.6, t: 70, tg: 1.45, wk: .3, req: {mine: 1}},
+  lab: {n: 'Centre de recherche', d: 'Produit de la science. Son niveau limite Industrie, Biologie et Administration.', base: {M: 160, E: 160, C: 40}, g: 1.7, t: 180, tg: 1.5, wk: .4, req: {hab: 2, farm: 2}},
   pro: {n: 'Laboratoire de propulsion', d: 'Recherche des vaisseaux : son niveau limite la Propulsion (portée et vitesse).', base: {M: 250, E: 250, C: 80}, g: 1.8, t: 300, tg: 1.5, wk: .3, req: {lab: 1}},
   ars: {n: 'Arsenal', d: 'Recherche militaire : son niveau limite l’Armement et le Blindage.', base: {M: 400, E: 200, C: 150}, g: 1.8, t: 360, tg: 1.5, wk: .4, req: {lab: 2}},
   cha: {n: 'Chantier spatial', d: 'Construit les vaisseaux. Chaque niveau débloque des coques plus lourdes et accélère la production.', base: {M: 320, E: 260, C: 50}, g: 1.8, t: 300, tg: 1.5, wk: .5, req: {mine: 2}},
   def: {n: 'Défense orbitale', d: 'Bouclier planétaire et batteries de défense.', base: {M: 300, E: 300, C: 100}, g: 1.7, t: 300, tg: 1.5, wk: .2, req: {ars: 1}},
-  eco: {n: 'Station écologique', d: 'Recycle, dépollue et soigne la biosphère : +3 de capacité écologique et +1,6 M nourris par niveau.', base: {M: 150, E: 120, C: 30}, g: 1.6, t: 120, tg: 1.45, wk: .2},
+  eco: {n: 'Station écologique', d: 'Recycle, dépollue et soigne la biosphère : +3 de capacité écologique et +1,6 M nourris par niveau.', base: {M: 150, E: 120, C: 30}, g: 1.6, t: 120, tg: 1.45, wk: .2, req: {farm: 2}},
   gov: {n: 'Centre administratif', d: 'Uniquement sur la capitale : +1 colonie gérable par niveau.', base: {M: 500, E: 500, C: 200}, g: 2, t: 600, tg: 1.6, wk: .3, req: {lab: 2}, cap: true}
 };
-export const BORDER = ['hab', 'mine', 'cen', 'raf', 'eco', 'lab', 'pro', 'ars', 'cha', 'def', 'gov'];
+export const BORDER = ['farm', 'hab', 'rec', 'mine', 'cen', 'raf', 'eco', 'lab', 'pro', 'ars', 'cha', 'def', 'gov'];
 
 export const PROJ = {
   recy: {n: 'Recyclage industriel', d: '−25 % de pollution industrielle et −30 % de prélèvement sur les gisements.', base: {M: 1000, E: 800, C: 250}, t: 3000, req: {b: {mine: 4}}},

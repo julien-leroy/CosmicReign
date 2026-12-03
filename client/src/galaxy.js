@@ -580,6 +580,11 @@ export function renderGalaxy(dt) {
     if (k >= 1) { R.scene.remove(f.m); f.m.geometry.dispose(); f.m.material.dispose(); R.fx.splice(i, 1); }
   }
   if (R.focus) { const d = R.focus.t.clone().sub(R.ctl.target).multiplyScalar(.1); const o = R.cam.position.clone().sub(R.ctl.target); o.lerp(R.focus.off, .1); R.ctl.target.add(d); R.cam.position.copy(R.ctl.target).add(o); if (d.length() < .05 && o.distanceTo(R.focus.off) < .5) R.focus = null; }
+  // dézoom limité : au plus loin, la galaxie occupe toute la largeur de l'écran, et elle se recentre d'elle-même
+  { const Rg = (st.G && st.G.R || 430) * 1.12, hf = Math.tan(R.cam.fov * Math.PI / 360) * Math.max(.5, R.cam.aspect), D = Rg / hf;
+    R.ctl.maxDistance = D; const off = R.cam.position.clone().sub(R.ctl.target), L = off.length();
+    if (L > D) { off.setLength(D); R.cam.position.copy(R.ctl.target).add(off); }
+    if (!R.focus && !R.dive && !GX.target) { const k = clamp((L - D * .72) / (D * .28), 0, 1); if (k > 0 && R.ctl.target.lengthSq() > .01) { const d = R.ctl.target.clone().multiplyScalar(-.08 * k); R.ctl.target.add(d); R.cam.position.add(d); } } }
   if (!diveStep(dt)) { followSel(); viewOffset(); R.ctl.update(); } else R.cam.lookAt(R.ctl.target); R.renderer.render(R.scene, R.cam); labels();
 }
 export function setGalaxyVisible(v) { GX.visible = v; document.getElementById('c').style.display = v ? 'block' : 'none'; document.getElementById('labels').style.display = v ? 'block' : 'none'; }

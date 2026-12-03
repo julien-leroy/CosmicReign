@@ -20,6 +20,14 @@
     }
   ],
   "mine": "mine.glb",
+  "farm": {
+    "file": "maisons/moulin.glb",
+    "size": 0.9
+  },
+  "rec": {
+    "file": "maisons/tour.glb",
+    "size": 0.85
+  },
   "cen": {
     "file": "centrale.glb",
     "size": 0.95

@@ -95,12 +95,13 @@ function econ(dt) {
     if (!f.ai) {
       if (p.strike && !wasStrike) log(`${esc(p.name)} : grève ! ${fed < .95 ? 'Les vivres manquent' : 'L’énergie manque'}, la moitié des ouvriers cessent le travail.`, 'war', f.id);
       if (!p.strike && wasStrike) log(`${esc(p.name)} : fin de la grève, le travail reprend.`, 'good', f.id);
-      if (fed < .97 && !wasHungry) log(`${esc(p.name)} : famine. Les vivres ne suffisent plus, la population diminue. Bâtissez des Habitations ou une Station écologique.`, 'war', f.id);
+      if (fed < .97 && !wasHungry) log(`${esc(p.name)} : famine. Les vivres ne suffisent plus : des habitants meurent et les autres travaillent moins. Agrandissez les Fermes.`, 'war', f.id);
     }
-    const gr = .18 * (.4 + hab) * (1 + art(f, 'grow')) * vitGrow(p) * (p.strike ? 0 : 1), cap = Math.min(pm, food);
+    // avec de la place et des vivres, la population fait vite des enfants
+    const gr = 1.1 * (.4 + hab) * (1 + art(f, 'grow')) * vitGrow(p) * (p.strike ? 0 : 1), cap = Math.min(pm, food);
     if (fed < 1) p.pop = Math.max(.05, p.pop - (p.pop - food) * .15 * hrs - p.pop * .01 * hrs);
     else if (p.vit < 30) p.pop = Math.max(.05, p.pop - p.pop * (30 - p.vit) / 30 * .06 * hrs);
-    else if (p.pop < cap) p.pop = Math.min(cap, p.pop + (gr * p.pop * (1 - p.pop / cap) + .008 * vitGrow(p) * (p.strike ? 0 : 1)) * hrs);
+    else if (p.pop < cap) p.pop = Math.min(cap, p.pop + (gr * p.pop * (1 - p.pop / cap) + .04 * vitGrow(p) * (p.strike ? 0 : 1)) * hrs);
     else if (p.pop > pm) p.pop = Math.max(pm, p.pop - (p.pop - pm) * .1 * hrs);
     for (const k of SK) f.up += (p.ships[k] || 0) * SHIP[k].up;
     // bouclier
@@ -414,6 +415,8 @@ function menaceTick(g) {
 const totPop = f => owned(f.id).reduce((a, p) => a + p.pop, 0);
 const anyB = (f, k) => owned(f.id).some(p => p.b[k]);
 export const GOALS = [
+  {id: 'farm', n: 'Le pain du peuple', d: 'Construire des Fermes.', t: f => anyB(f, 'farm'), rew: {M: 120, E: 60}},
+  {id: 'rec', n: 'Premières récoltes', d: 'Construire un Camp de récolteurs.', t: f => anyB(f, 'rec'), rew: {M: 150, E: 100}},
   {id: 'mine', n: 'Premier chantier', d: 'Construire une Mine de métal.', t: f => anyB(f, 'mine'), rew: {M: 200, E: 150}},
   {id: 'lab', n: 'L’éveil de la science', d: 'Bâtir un Centre de recherche.', t: f => anyB(f, 'lab'), rew: {M: 300, E: 300, C: 80}},
   {id: 'tech', n: 'Première découverte', d: 'Terminer une recherche.', t: f => Object.values(f.tech).some(v => v > 0), rew: {S: 80}},
@@ -672,8 +675,10 @@ export const DIPLO = {
 function pickBuild(f, p) {
   const Lv = k => p.b[k] || 0, cap = p.id === f.capital, {eff} = planetRates(p), pm = popMax(p), warring = majors().some(o => atWar(f.id, o.id));
   const w = [];
-  if (eff < .97 || p.pop > pm * .85 || (p.fed ?? 2) < 1.15) w.push(['hab', 9]);
-  if ((p.fed ?? 2) < 1.1) w.push(['eco', 9]);
+  if (p.pop > pm * .8) w.push(['hab', 9]);
+  if ((p.fed ?? 2) < 1.25 || foodOf(p) < pm) w.push(['farm', 9.5]);
+  w.push(['rec', 8 - Lv('rec') * .8]);
+  if (Lv('farm') >= 2 && (p.fed ?? 2) < 1.1) w.push(['eco', 7]);
   if (ecoLoad(p).tot > ecoCap(p) * .85 || p.vit < 75) w.push(['eco', 9.5 - Lv('eco') * .2]);
   w.push(['mine', 6 - Lv('mine') * .32]);
   w.push(['cen', 5.6 - Lv('cen') * .32 + (f.rate.E < f.rate.M * .6 ? 3 : 0) - (f.res.E > f.res.M * 2.5 + 500 ? 4 : 0)]);

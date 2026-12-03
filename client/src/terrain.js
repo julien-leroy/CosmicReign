@@ -126,7 +126,7 @@ export function cityPlan(p) {
   }
   // parcelles des bâtiments : cellules plates, espacées
   // la place centrale (feu de camp, puis monument) est réservée autour du site : les bâtiments l'entourent
-  const ORDER = ['gov', 'hab', 'lab', 'cen', 'mine', 'raf', 'eco', 'pro', 'ars', 'def'], slots = {}, used = [{i: 0, j: 0}];
+  const ORDER = ['gov', 'hab', 'farm', 'rec', 'lab', 'cen', 'mine', 'raf', 'eco', 'pro', 'ars', 'def'], slots = {}, used = [{i: 0, j: 0}];
   for (const [sep, maxSl] of [[7, 1.2], [6, 2.5], [5, 99]]) for (const c of out) {
     if (Object.keys(slots).length >= ORDER.length) break;
     if (c.slope > maxSl || used.some(u => Math.abs(u.i - c.i) + Math.abs(u.j - c.j) < sep)) continue;

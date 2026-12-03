@@ -483,7 +483,7 @@ function buildPeople(p, SV, plan, group) {
     const home = homes[Math.floor(r() * homes.length)], x = r();
     let role = 0, b, face, len;
     if (shore.length && x < .13) { const s0 = shore[Math.floor(r() * shore.length)]; role = 2; b = s0.d; face = s0.w; }
-    else if (far.length && x < .23) { const f0 = far[Math.floor(r() * far.length)]; role = 3; b = jit(f0.d, .03); face = f0.w; }
+    else if (far.length && x < .13 + (p.b.rec ? Math.min(.3, .08 + .04 * p.b.rec) : 0)) { /* les récolteurs partent explorer la planète */ const f0 = far[Math.floor(r() * far.length)]; role = 3; b = jit(f0.d, .03); face = f0.w; }
     else if (x < .43 && i + 1 < N) { // une paire de bavards : même rendez-vous, face à face, même horaire
       const c0 = jit((plazas.length ? plazas : ring)[Math.floor(r() * (plazas.length || ring.length))], .03), a = r() * 6.283, o = .0045;
       talk.push(i, i + 1); const h2 = homes[Math.floor(r() * homes.length)], ph = r(), fq = .004 + r() * .003;
@@ -1090,7 +1090,9 @@ function tiltCam() {
   const c = R.cam, rc = R.rcam || (R.rcam = c.clone()); rc.copy(c);
   // trajectoire en parabole (sans crochet) : en zoomant, la caméra descend vers le sol pendant qu'elle recule doucement
   // et s'incline vers l'horizon ; recul et inclinaison suivent le carré de la progression du zoom (échelle logarithmique)
-  const L = c.position.length(), near = R.ctl.minDistance, far = R.intro ? R.intro.max : R.ctl.maxDistance, u = clamp(Math.log(far / L) / Math.log(far / near), 0, 1), t = u * u;
+  // l'inclinaison ne commence qu'une fois que la planète (nuages compris) ne tient plus entière à l'écran ; avant, le zoom reste centré
+  const side = innerWidth > 900 ? 430 : 0, asp = Math.max(.3, (innerWidth - side) / innerHeight), hv = c.fov * Math.PI / 360, hh = Math.atan(Math.tan(hv) * asp), fit = RP * 1.22 / Math.sin(Math.min(hv, hh));
+  const L = c.position.length(), near = R.ctl.minDistance, far = Math.max(near + .5, Math.min(R.intro ? R.intro.max : R.ctl.maxDistance, fit)), u = clamp(Math.log(far / L) / Math.log(far / near), 0, 1), t = u * u;
   if (t <= .0005) return;
   _d.copy(c.position).normalize(); _u.copy(c.up).addScaledVector(_d, -c.up.dot(_d)); if (_u.lengthSq() < 1e-8) return; _u.normalize();
   const a = t * .92, h = L - RP, x = 2.6 * t;

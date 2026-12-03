@@ -76,14 +76,15 @@ export const colonyCap = f => { const c = f.capital != null ? P(f.capital) : nul
 export const habOf = p => PT[p.type].hab + (p.proj.terra ? .15 : 0);
 export function popMax(p) {
   const f = p.owner ? F(p.owner) : null; const bio = f ? f.tech.bio : 0;
-  return ((1.5 + p.size) * habOf(p) + 1.5 * (p.b.hab || 0) + (p.proj.arc ? 3 : 0) + (p.proj.ark ? 4 : 0)) * (1 + .1 * bio) * (1 + (f ? art(f, 'pop') : 0));
+  // au départ : quelques abris autour du feu ; ce sont les Habitations qui font la place
+  return ((.5 + .22 * p.size) * (.5 + habOf(p)) + 1.3 * (.6 + .5 * habOf(p)) * (p.b.hab || 0) + (p.proj.arc ? 3 : 0) + (p.proj.ark ? 4 : 0)) * (1 + .1 * bio) * (1 + (f ? art(f, 'pop') : 0));
 }
 // vivres : ce que la planète nourrit (en M d'habitants). La biosphère sauvage en fournit l'essentiel tant qu'elle est saine ;
 // les Habitations (jardins hydroponiques) et la Station écologique en ajoutent.
 export function foodOf(p) {
   const f = p.owner ? F(p.owner) : null, bio = f ? f.tech.bio : 0, v = clamp((p.vit ?? 100) / 100, 0, 1);
-  const wild = (1 + p.size * .9) * habOf(p) * (.15 + .85 * v);
-  return (wild + 1.1 * (p.b.hab || 0) + 1.6 * (p.b.eco || 0)) * (1 + .1 * bio) * (p.proj.bios ? 1.2 : 1) * (p.proj.arc ? 1.15 : 1) * (p.proj.ark ? 1.25 : 1);
+  const wild = (.42 + p.size * .13) * habOf(p) * (.15 + .85 * v); // cueillette et chasse : de quoi nourrir les premières familles
+  return (wild + 1.25 * (.55 + .6 * habOf(p)) * (p.b.farm || 0) + 1.6 * (p.b.eco || 0)) * (1 + .1 * bio) * (p.proj.bios ? 1.2 : 1) * (p.proj.arc ? 1.15 : 1) * (p.proj.ark ? 1.25 : 1);
 }
 export function workers(p) { let w = 0; for (const k in p.b) w += (BLD[k].wk || 0) * p.b[k]; return w; }
 // ---------- écologie et gisements ----------
@@ -113,14 +114,15 @@ export const STAM_MS = 5000;
 
 export function planetRates(p) {
   const f = F(p.owner), Lv = k => p.b[k] || 0, ty = PT[p.type], star = STARS[SY(p.sys).star];
-  const wk = workers(p), eff = (wk > 0 ? clamp(p.pop / wk, 0, 1) : 1) * (p.strike ? .5 : 1); // grève : la moitié des ouvriers débrayent
+  const wk = workers(p), eff = (wk > 0 ? clamp(p.pop / wk, 0, 1) : 1) * (p.strike ? .5 : 1) * clamp(p.fed ?? 1, .4, 1); // grève : la moitié des ouvriers débrayent ; des habitants mal nourris travaillent moins
   const g = L => L * Math.pow(1.1, L), vp = vitProd(p);
   const mineM = 60 * g(Lv('mine')) * ty.rich.M * eff * (p.proj.deep ? 1.25 : 1) * depF(p, 'M');
   const rafC = 25 * g(Lv('raf')) * ty.rich.C * eff * (p.proj.lens ? 1.25 : 1) * depF(p, 'C');
   const r = {
-    M: (30 * p.pop + mineM) * vp,
-    E: (12 * p.pop + 36 * g(Lv('cen')) * ty.rich.E * star.e * eff * (p.proj.grid ? 1.25 : 1)) * vp,
-    C: rafC * vp,
+    // sans Camp de récolteurs, les habitants ne rapportent presque rien : il faut miner soi-même
+    M: (2 * p.pop + mineM + 22 * g(Lv('rec')) * ty.rich.M * eff) * vp,
+    E: (5 * p.pop + 36 * g(Lv('cen')) * ty.rich.E * star.e * eff * (p.proj.grid ? 1.25 : 1) + 14 * g(Lv('rec')) * eff) * vp,
+    C: (rafC + 3 * g(Lv('rec')) * ty.rich.C * eff) * vp,
     S: (3 * p.pop + (30 * g(Lv('lab')) + 8 * Lv('pro') + 8 * Lv('ars')) * eff) * (p.proj.univ ? 1.3 : 1) * vp
   };
   const m = ECO * resMult(f, 'M'), c = ECO * resMult(f, 'C');
