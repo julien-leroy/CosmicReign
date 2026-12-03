@@ -795,7 +795,7 @@ function renderCrumb() {
 export function goPlanet(pid, emerge) {
   const fromMap = UI.view === 'map' && GX.visible;
   if (UI.view === 'map') saveCam();
-  UI.view = 'planet'; UI.comp = zero(); openPlanet(pid, emerge); $('#tip').style.display = 'none'; document.body.classList.remove('sheet-full');
+  UI.view = 'planet'; UI.comp = zero(); openPlanet(pid, emerge); $('#tip').style.display = 'none'; $('#ghud').hidden = true; $('#ghud').dataset.st = ''; document.body.classList.remove('sheet-full');
   const land = () => { setGalaxyVisible(false); planetIntro(); vignette(false); };
   if (!window.__CR_NOANIM) { sfx('warpIn', 300); tunnel('in', () => (fromMap && planetOnMap(pid)) || planetCenter(), () => planetCenter()); }
   if (fromMap && !window.__CR_NOANIM) diveTo(pid, land); else { setGalaxyVisible(false); if (!window.__CR_NOANIM) { vignette(true); setTimeout(land, 200); } }
@@ -994,8 +994,43 @@ bus.on('dpick', o => {
   if (o.k === 's') focusOn(o, 70); else if (o.k === 'z') focusOn(o, 160);
 });
 bus.on('rclick', () => { if (GX.target) { const f = GX.target.from; GX.target = null; if (f != null) goPlanet(f); } });
+// ---------- fiches flottantes (HUD) : empire d'une zone de supervision, planète assez proche pour être détaillée ----------
+function empireCard(fid, sid) {
+  const f = F(fid), me = F('me'), rk = ranking(), r = rk.find(x => x.f.id === fid), pw = powerOf(fid), pmax = Math.max(1, ...rk.map(x => powerOf(x.f.id)));
+  const link = fid === 'me' ? 'Vous' : f.vassalOf === 'me' ? 'Votre protectorat' : me.vassalOf === fid ? 'Votre protecteur' : {guerre: 'En guerre', alliance: 'Allié', paix: 'En paix'}[rel('me', fid)] || 'Aucun lien';
+  const lc = fid === 'me' ? f.color : {guerre: '#ff5a5f', alliance: '#3ad1ff'}[rel('me', fid)] || '#b9c6d6';
+  const s = sid != null ? SY(sid) : null, cap = f.capital != null ? P(f.capital) : null;
+  return `<div class="gh-h" style="--c:${f.color}"><span class="gh-em">${embI(f)}</span><div><b>${esc(f.name)}</b><small>${f.pseudo ? esc(f.pseudo) + ' · ' : ''}${r ? `${r.rank}<sup>e</sup> sur ${rk.length}` : ''}</small></div><span class="chip" style="--c:${lc}">${esc(link)}</span></div>
+    ${s ? `<p class="gh-sub">${fid === 'me' ? 'Votre zone de supervision' : 'Zone de supervision'} · système ${esc(s.name)}</p>` : ''}
+    <div class="gh-g"><span>Score</span><b>${fmt(r ? r.sc : score(fid))}</b><span>Planètes</span><b>${owned(fid).length}</b><span>Stations</span><b>${stationsOf(fid).length}</b>${cap ? `<span>Capitale</span><b>${esc(cap.name)}</b>` : ''}${f.doc && DOCS[f.doc] ? `<span>Doctrine</span><b>${DOCS[f.doc].n}</b>` : ''}</div>
+    <div class="gh-pw"><span>Puissance</span>${bar(pw / pmax, f.color)}</div>
+    ${f.vassalOf && f.vassalOf !== 'me' && me.vassalOf !== fid ? `<p class="gh-sub">Sous la tutelle de ${fspan(f.vassalOf)}</p>` : ''}`;
+}
+function planetCard(pid) {
+  const p = P(pid), me = F('me'), ty = PT[p.type], mine = p.owner === 'me', seen = mine || me.intel[pid] != null, fe = planetLook(p).feats;
+  const st_ = p.owner ? fspan(p.owner) : bioOk(me, p) ? '<span class="okc">Libre · colonisable</span>' : `<span class="warnc">Libre · Biologie ${ty.bio} requise</span>`;
+  const t = seen ? turretStats(p) : null;
+  return `<div class="gh-h" style="--c:${ty.col[1]}"><span class="gh-dot"></span><div><b>${esc(p.name)}</b><small>${ty.n} · taille ${p.size}/5 · habitabilité ${Math.round(habOf(p) * 100)} %</small></div></div>
+    <p class="gh-sub">${st_}${p.owner && P(pid).id === F(p.owner).capital ? ' · capitale' : ''}</p>
+    <div class="gh-g">${p.owner || seen ? `<span>Population</span><b>${seen ? p.pop.toFixed(1) + ' M' : '?'}</b>` : ''}<span>Gisements</span><b>${Math.round(p.rsv.M / p.res0.M * 100)} % · ${Math.round(p.rsv.C / p.res0.C * 100)} %</b>${p.owner && !mine ? `<span>Défenses</span><b>${seen ? `${shipCount(p.ships)} vaisseaux · ${t.n} tourelles` : 'inconnues'}</b>` : ''}${mine ? `<span>Vaisseaux</span><b>${shipCount(p.ships)}</b><span>Tourelles</span><b>${t.n}</b>` : ''}</div>
+    ${fe.length ? `<p class="gh-sub" style="color:#ffd36a">✦ ${fe.map(k => FEATS[k].n).join(' · ')}</p>` : ''}`;
+}
+function ghud(o, x, y, sticky) {
+  const el = $('#ghud'); if (!el) return;
+  if (!sticky && el.dataset.st === '1' && !el.hidden) return; // une fiche ouverte au doigt reste jusqu'au prochain toucher
+  el.dataset.st = sticky ? '1' : '';
+  if (!o || UI.view !== 'map') { el.hidden = true; el.dataset.k = ''; el.dataset.st = ''; return; }
+  const key = o.k + o.id + (o.sys ?? '');
+  if (el.dataset.k !== key || sticky) { el.innerHTML = o.k === 't' ? empireCard(o.id, o.sys) : planetCard(o.id); el.dataset.k = key; }
+  el.hidden = false; const w = el.offsetWidth, h = el.offsetHeight, W = innerWidth, Hh = innerHeight;
+  let lx = x + 18, ly = y + 16; if (lx + w > W - 8) lx = x - w - 18; if (ly + h > Hh - 70) ly = Math.max(70, y - h - 16); lx = Math.max(8, Math.min(W - w - 8, lx));
+  el.style.left = lx + 'px'; el.style.top = ly + 'px'; clearTimeout(el._t); if (sticky) el._t = setTimeout(() => { el.hidden = true; el.dataset.k = ''; el.dataset.st = ''; }, 6000);
+}
+bus.on('tapinfo', (o, x, y) => ghud(o, x, y, true));
 bus.on('hover', (o, x, y) => {
-  const tip = $('#tip'); tip.classList.remove('wide'); if (!o || UI.view !== 'map') { tip.style.display = 'none'; return; }
+  const tip = $('#tip'); tip.classList.remove('wide');
+  if (o && UI.view === 'map' && !GX.target && (o.k === 't' || o.k === 'p')) { tip.style.display = 'none'; ghud(o, x, y); return; } else ghud(null);
+  if (!o || UI.view !== 'map') { tip.style.display = 'none'; return; }
   let h = '';
   if (o.k === 's') { const s = SY(o.id); h = `<b>${esc(s.name)}</b><br>${STARS[s.star].n} · ${s.planets.length} planète${s.planets.length > 1 ? 's' : ''}${s.owner ? '<br>' + fspan(s.owner) : ''}`; }
   else if (o.k === 'z') { const z = Z(o.id); h = `<b>${esc(z.name)}</b> ${'★'.repeat(z.tier)}<br>${z.cd > G().t ? 'Pillée, revient dans ' + rt(z.cd - G().t) : 'Zone PvE'}`; }

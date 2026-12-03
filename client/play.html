@@ -150,6 +150,16 @@ p{margin:6px 0}.mut{color:var(--mute)}.sm{font-size:12px}.warnc{color:#ffb36a}.o
 #log div:nth-child(n+3){opacity:.6}
 #log .war{color:#ff9a9d}#log .good{color:#8ff0bd}#log .crisis{color:#ff8cf0;font-weight:600}#log .info{color:#c9d3f5}#log .gold{color:#ffd36a;font-weight:600}
 #banner{position:fixed;left:calc((100% - 420px)/2);top:80px;transform:translateX(-50%);padding:8px 14px;font-size:13px;display:none;border-color:var(--me);max-width:calc(100% - 460px)}
+#ghud{position:fixed;z-index:8;pointer-events:none;width:270px;padding:11px 13px 12px;border-radius:12px;font-size:12.5px;background:rgba(8,12,26,.86);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 10px 34px rgba(0,0,0,.5)}
+#ghud[hidden]{display:none}
+#ghud .gh-h{display:flex;align-items:center;gap:9px;padding-bottom:8px;margin-bottom:6px;border-bottom:1px solid color-mix(in srgb,var(--c) 45%,transparent)}
+#ghud .gh-h>div{flex:1;min-width:0}#ghud .gh-h b{display:block;font-size:14px;line-height:1.25;color:var(--c)}#ghud .gh-h small{color:var(--mute)}
+#ghud .gh-em{display:grid;place-items:center;width:34px;height:34px;border-radius:9px;background:color-mix(in srgb,var(--c) 18%,transparent);border:1px solid color-mix(in srgb,var(--c) 60%,transparent)}#ghud .gh-em .emb{width:24px;height:24px}
+#ghud .gh-dot{width:26px;height:26px;border-radius:50%;flex:none;background:radial-gradient(circle at 35% 35%,#fff8 0,var(--c) 35%,#0008 100%)}
+#ghud .chip{flex:none}
+#ghud .gh-sub{margin:4px 0;color:var(--mute);font-size:12px}
+#ghud .gh-g{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:6px 0 2px}#ghud .gh-g span{color:var(--mute)}#ghud .gh-g b{text-align:right;font-weight:600}
+#ghud .gh-pw{display:grid;grid-template-columns:auto 1fr;gap:12px;align-items:center;margin-top:6px}#ghud .gh-pw span{color:var(--mute)}
 #tip{position:fixed;pointer-events:none;padding:8px 11px;font-size:12.5px;display:none;z-index:8;border-radius:8px;max-width:280px}
 #tip.wide{max-width:340px}#tip p{margin:5px 0}#tip .tr{display:flex;justify-content:space-between;gap:12px;padding:2px 0;border-bottom:1px solid rgba(150,175,255,.08)}
 [data-tip]{cursor:help}
@@ -300,6 +310,7 @@ code{background:rgba(255,255,255,.07);padding:1px 5px;border-radius:4px;font-siz
 <div id="log"></div>
 <div id="banner" class="hud"></div>
 <div id="tip" class="hud"></div>
+<div id="ghud" class="hud" hidden></div>
 <div id="toast" class="hud"></div>
 <div id="tuto" class="hud" hidden></div>
 <div id="modal" hidden></div>

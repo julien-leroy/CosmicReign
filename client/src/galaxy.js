@@ -165,7 +165,7 @@ export function initGalaxy(canvas) {
   // point d'étoile net : cœur plein, bord court (plus de flou sur les étoiles du disque)
   const sharp = radialTex([[0, 1], [.2, .95], [.3, .5], [.42, .08], [.5, 0], [1, 0]], Math.max(64, qr));
   R = {renderer, scene, cam, ctl, glow, soft, sharp, ring: ringTex(), clouds: [cloudTex(7), cloudTex(91, 40, .16), cloudTex(1234, 22, .26)], detail: new Map(), fleets: new Map(), v: new THREE.Vector3(), focus: null, fx: [], mats: []};
-  R.cloud = R.clouds[0]; window.__CRG = R;
+  R.cloud = R.clouds[0]; window.__CRG = R; R.terrAt = (x, y) => territoryAt(x, y); R.pickAt = (x, y) => pickAt(x, y);
   // --- ciel lointain : étoiles, nébuleuses de fond, galaxies lointaines ---
   {
     const n = Math.round(4000 * Q().far), pos = [], col = [], size = [], ph = [];
@@ -234,7 +234,7 @@ export function initGalaxy(canvas) {
   const pup = e => { pts.delete(e.pointerId); if (pts.size < 2) { pd = null; pm = null; lock = null; R.ctl.enabled = true; } };
   canvas.addEventListener('pointerup', pup); canvas.addEventListener('pointercancel', pup);
   canvas.addEventListener('pointerdown', e => { if (pts.size > 1) return; down = {x: e.clientX, y: e.clientY, b: e.button}; });
-  canvas.addEventListener('pointermove', e => { GX.mouse = {x: e.clientX, y: e.clientY}; const h = pickAt(e.clientX, e.clientY); GX.hover = h; canvas.style.cursor = h ? 'pointer' : ''; bus.emit('hover', h, e.clientX, e.clientY); });
+  canvas.addEventListener('pointermove', e => { GX.mouse = {x: e.clientX, y: e.clientY}; const h = pickAt(e.clientX, e.clientY); GX.hover = h; canvas.style.cursor = h ? 'pointer' : ''; const mouse = e.pointerType === 'mouse' || !e.pointerType; bus.emit('hover', h || (GX.target || !mouse ? null : territoryAt(e.clientX, e.clientY)), e.clientX, e.clientY); });
   canvas.addEventListener('pointerleave', () => { GX.hover = null; bus.emit('hover', null); });
   canvas.addEventListener('pointerup', e => {
     if (!down) return; const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), b = down.b; down = null;
@@ -248,6 +248,7 @@ export function initGalaxy(canvas) {
     const sel = GX.sel; if (sel && (!h || (h.k === 's' && sel.k === 'p'))) { const sp = sel.k === 'p' ? planetOnMap(sel.id) : (o => scr(o.x, o.y || 0, o.z))(objPos(sel)); if (sp && Math.hypot(sp.x - e.clientX, sp.y - e.clientY) < (touch ? 48 : 30)) h = sel; }
     if (L && now - L.t < 420 && Math.hypot(e.clientX - L.x, e.clientY - L.y) < (touch ? 40 : 24) && (h || L.h)) { lastTap = null; bus.emit('dpick', L.h || h); return; }
     lastTap = {t: now, x: e.clientX, y: e.clientY, h}; bus.emit('pick', h);
+    if (touch && !GX.target) bus.emit('tapinfo', h && h.k === 'p' ? h : h ? null : territoryAt(e.clientX, e.clientY), e.clientX, e.clientY); // au doigt : fiche flottante de la planète ou de l'empire touché
   });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
 }
@@ -329,9 +330,9 @@ export function rebuildQuality() { if (R) buildSky(); if (R && st.G) { buildDisc
 
 // ---------- ciel de nébuleuse (panorama) : très loin, tamisé, désaturé, en lente rotation ----------
 // Il s'assombrit encore quand on zoome pour laisser la place à l'action. Résolution selon la qualité (absent en Économie).
-const SKY = {base: .62, sat: .7, close: .5};
+const SKY = {base: .85, sat: .78, close: .35};
 function buildSky() {
-  const q = Q(), res = q.sky && phone() ? Math.min(2, q.sky) : q.sky;
+  const q = Q(), res = q.sky && (phone() || R.renderer.capabilities.maxTextureSize < 8192) ? Math.min(4, q.sky) : q.sky; // 8k sur ordinateur en Splendeur, 4k au plus sur téléphone
   if (R.sky && R.sky.userData.res === res) return;
   if (R.sky) { R.scene.remove(R.sky); R.sky.geometry.dispose(); const m = R.sky.material; if (m.uniforms.map.value) m.uniforms.map.value.dispose(); m.dispose(); R.sky = null; }
   for (const sp of R.farNeb || []) sp.material.opacity = sp.userData.op * (res ? .35 : 1); // les nappes lointaines procédurales s'effacent devant le panorama
@@ -341,12 +342,12 @@ function buildSky() {
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `uniform sampler2D map; uniform float k, sat; varying vec2 vUv;
       void main(){ vec3 c = texture2D(map, vUv).rgb; float l = dot(c, vec3(.299, .587, .114));
-        c = mix(vec3(l), c, sat); c = c * c * 1.25 + c * .15; c = c / (1.0 + c * 2.2); // les noirs restent noirs, les gros soleils du panorama sont écrasés (ils ne doivent pas passer pour des étoiles de la carte)
+        c = mix(vec3(l), c, sat); c = c * c * 1.25 + c * .15; c = c / (1.0 + c * 1.6); // les noirs restent noirs, les gros soleils du panorama sont écrasés (ils ne doivent pas passer pour des étoiles de la carte)
         gl_FragColor = vec4(c * k, 1.0); }`,
     side: THREE.BackSide, depthWrite: false, depthTest: false});
   const m = new THREE.Mesh(new THREE.SphereGeometry(6000, 64, 32), mat); m.renderOrder = -100; m.frustumCulled = false; m.userData.res = res;
   m.rotation.set(.35, 0, .12); R.scene.add(m); R.sky = m; R.skyK = 0;
-  new THREE.TextureLoader().load(`sky/nebula-${res}k.jpg`, tx => { if (R.sky !== m) { tx.dispose(); return; } tx.anisotropy = 4; mat.uniforms.map.value = tx; m.userData.ready = performance.now(); });
+  new THREE.TextureLoader().load(`sky/nebula-${res}k.jpg`, tx => { if (R.sky !== m) { tx.dispose(); return; } tx.anisotropy = 8; mat.uniforms.map.value = tx; m.userData.ready = performance.now(); });
 }
 let skyLast = 0;
 function skyFx(t) {
@@ -563,6 +564,15 @@ export function planetOnMap(pid) {
 }
 function scr(x, y, z) { R.v.set(x, y, z).project(R.cam); if (R.v.z > 1) return null; return {x: (R.v.x + 1) / 2 * innerWidth, y: (1 - R.v.y) / 2 * innerHeight}; }
 let lastTap = null;
+// zone de supervision sous un point de l'écran : la cellule de l'étoile la plus proche (même découpage que les frontières)
+export function territoryAt(x, y) {
+  if (!R || !st.G) return null;
+  const v = new THREE.Vector3((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1, .5).unproject(R.cam).sub(R.cam.position).normalize();
+  if (Math.abs(v.y) < 1e-4) return null; const k = (-2 - R.cam.position.y) / v.y; if (k < 0) return null;
+  const px = R.cam.position.x + v.x * k, pz = R.cam.position.z + v.z * k;
+  let best = null, bd = 1e9; for (const s of st.G.systems) { const d = Math.hypot(s.x - px, s.z - pz); if (d < bd) { bd = d; best = s; } }
+  if (!best || bd > 42) return null; const o = supOf(best); return o ? {k: 't', id: o, sys: best.id} : null;
+}
 export function pickAt(x, y, rad = 14) {
   if (!R || !st.G) return null;
   let best = null, bd = 1e9;
