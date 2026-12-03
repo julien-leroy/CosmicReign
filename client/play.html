@@ -112,6 +112,17 @@ a.btn{text-decoration:none;color:inherit}
 #drawer{top:74px;left:10px;width:440px;max-height:calc(100% - 84px);overflow-y:auto;padding:14px 16px;z-index:4}
 #back{position:fixed;top:78px;left:14px;z-index:3}
 #pviews{position:fixed;top:78px;left:196px;z-index:3;display:flex;gap:6px}
+#minehud{position:fixed;left:14px;top:122px;z-index:3;display:flex;align-items:center;gap:8px;padding:7px 12px 9px;border-radius:12px;font-size:12.5px;color:var(--ink);cursor:pointer;overflow:hidden;border-color:rgba(255,211,106,.45)}
+#minehud[hidden]{display:none}
+#minehud .mh-i{font-size:15px}#minehud b{color:#ffd36a;font-variant-numeric:tabular-nums}
+#minehud i{position:absolute;left:0;bottom:0;height:3px;background:#ffd36a;border-radius:0}
+.pvit{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:8px 0 4px}
+.pvit button{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:6px 8px;border-radius:9px;border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--ink);cursor:pointer;text-align:left;min-width:0}
+.pvit small{color:var(--mute);font-size:11px}.pvit b{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}.pvit .mut{font-weight:400;font-size:11px}
+.pvit button.warn{border-color:rgba(255,179,106,.55)}.pvit button.warn b{color:#ffb36a}
+.tabs.ptabs{overflow-x:auto;scrollbar-width:none;gap:2px}.ptabs::-webkit-scrollbar{display:none}
+.tabs.ptabs button{white-space:nowrap;flex:1 0 auto;padding-left:9px;padding-right:9px}
+.mineups .bld{margin-top:8px}
 h2{font:700 21px/1.1 "Chakra Petch",sans-serif;margin:0}
 h3{font:600 12px "Chakra Petch",sans-serif;color:var(--mute);margin:14px 0 6px;letter-spacing:.03em}
 p{margin:6px 0}.mut{color:var(--mute)}.sm{font-size:12px}.warnc{color:#ffb36a}.okc{color:#8ff0bd}
@@ -262,6 +273,7 @@ code{background:rgba(255,255,255,.07);padding:1px 5px;border-radius:4px;font-siz
  #back{display:none!important} /* la carte est dans la barre du bas, à droite */
  #nav .go{margin-left:0;border:0}
  #pviews{top:calc(var(--toph) + 8px);left:auto;right:8px}
+ #minehud{left:8px;top:calc(var(--toph) + 52px);padding:6px 10px 8px;font-size:12px}
  #pviews .long{display:none}#pviews .short{display:inline}
  /* fil des chantiers en cours, sous la barre du haut */
  #crumb{display:flex;position:fixed;top:calc(var(--toph) + 50px);left:8px;right:8px;gap:6px;overflow-x:auto;z-index:3;scrollbar-width:none}
@@ -332,6 +344,7 @@ code{background:rgba(255,255,255,.07);padding:1px 5px;border-radius:4px;font-siz
  <nav id="nav"></nav>
 </header>
 <button id="back" class="btn" data-act="map" hidden><svg viewBox="0 0 20 20" width="16" height="16"><path d="M12 4 6 10l6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg> <span>Carte<span class="long"> galactique</span></span></button>
+<button id="minehud" class="hud" data-act="mineups" data-tip="stam" hidden></button>
 <div id="pviews" hidden><button class="btn sm" data-act="pview" data-v="colony">Colonie</button><button class="btn sm" data-act="pview" data-v="nextM" aria-label="Filon de métal suivant"><span class="r M"></span><span class="long">Filon suivant</span><span class="short">Métal</span></button><button class="btn sm" data-act="pview" data-v="nextC" aria-label="Cristaux suivants"><span class="r C"></span><span class="long">Cristaux suivants</span><span class="short">Cristaux</span></button></div>
 <div id="crumb" hidden></div>
 <button id="protT" class="hud" data-tip="prot" hidden></button>

@@ -28,6 +28,7 @@ export function doAction(type, a) {
   return r;
 }
 export const UI = {msgOpen: SET.msgOpen ?? !(typeof matchMedia !== 'undefined' && matchMedia('(max-width: 900px)').matches), mch: 'ev', mdm: null, view: 'map', mode: 'play', ptab: 'b', drawer: null, comp: zero(), modalOpen: false, setup: {color: PCOLORS[0], doc: 'ind', speed: 3}, cands: []};
+try { const t = localStorage.getItem('cr-ptab'); if (t) UI.ptab = t; } catch (e) {}
 const modalQ = [];
 const last = {};
 const G = () => st.G;
@@ -112,6 +113,15 @@ function goBuild(k, pid) {
   setTimeout(go, 60); setTimeout(() => { if (UI.focusB === k) UI.focusB = null; }, 60000);
 }
 
+// ================= JAUGE D'EXTRACTION (sur la vue planète) =================
+function renderMineHud() {
+  const el = $('#minehud'); if (!el) return; const p = PV.pid != null ? P(PV.pid) : null;
+  if (UI.view !== 'planet' || !p || p.owner !== 'me' || p.type === 'gaz' || UI.mode !== 'play') { el.hidden = true; return; }
+  const me = F('me'), sn = Math.floor(stamNow(p)), sm = stamMax(p);
+  const html = `<span class="mh-i">⛏</span><span><b>${sn}</b> / ${sm} coups</span><span class="mut">${fmtS(stamMs(me) / 1000)}</span><i style="width:${Math.round(sn / sm * 100)}%"></i>`;
+  if (el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; } el.hidden = false;
+}
+setInterval(() => { try { renderMineHud(); } catch (e) {} }, 500);
 // ================= PANNEAU LATÉRAL (carte) =================
 function renderSide() {
   const el = $('#side'), g = G();
@@ -309,10 +319,10 @@ function renderPlanetPanel() {
   el.hidden = false;
   const p = P(PV.pid), me = F('me'), mine = p.owner === 'me', ty = PT[p.type];
   let h = `<div class="ph"><div><h2>${esc(p.name)}</h2><div class="sub"><span class="chip" style="--c:${ty.col[1]}">${ty.n}</span><span>Taille ${p.size}/5</span><span>Habitabilité ${Math.round(habOf(p) * 100)} %</span>${p.owner ? fspan(p.owner) + (F(p.owner).capital === p.id ? ' · capitale' : '') : '<span class="mut">Libre</span>'}</div></div></div>`;
-  { const sta = SY(p.sys).sta; if (sta && F(sta.o) && p.owner && p.owner !== sta.o) h += `<div class="hint ${p.owner === 'me' && p.tax ? 'warn' : ''}">Station de supervision de ${fspan(sta.o)} dans ce système : ${p.tax ? Math.round(p.tax * 100) + ' % de la production de cette colonie lui revient' : 'colonie exemptée'}.</div>`; }
+  { const sta = SY(p.sys).sta; if (!mine && sta && F(sta.o) && p.owner && p.owner !== sta.o) h += `<div class="hint ${p.owner === 'me' && p.tax ? 'warn' : ''}">Station de supervision de ${fspan(sta.o)} dans ce système : ${p.tax ? Math.round(p.tax * 100) + ' % de la production de cette colonie lui revient' : 'colonie exemptée'}.</div>`; }
   if (p.owner && p.owner !== 'me' && !metF('me', p.owner)) h += `<div class="hint">Vous n’avez pas encore rencontré cet empire : de si loin, on ne distingue ni sa ville ni ses habitants. Envoyez une sonde ou une flotte dans sa zone de supervision.</div>`;
-  else if (p.owner && p.type !== 'gaz') h += `<div class="row" data-tip="species"><span>Habitants</span><span>${esc(speciesOf(p).name)}</span></div>`;
-  { const fe = planetLook(p).feats; if (fe.length) h += `<div class="feats">${fe.map(k => `<span class="chip feat" title="${esc(FEATS[k].d)}">✦ ${FEATS[k].n}</span>`).join('')}</div>`; }
+  else if (!mine && p.owner && p.type !== 'gaz') h += `<div class="row" data-tip="species"><span>Habitants</span><span>${esc(speciesOf(p).name)}</span></div>`;
+  { const fe = planetLook(p).feats; if (!mine && fe.length) h += `<div class="feats">${fe.map(k => `<span class="chip feat" title="${esc(FEATS[k].d)}">✦ ${FEATS[k].n}</span>`).join('')}</div>`; }
   if (!mine) {
     const intel = me.intel[p.id];
     h += `<div class="row"><span>Richesse</span><span>Métal ×${ty.rich.M} · Énergie ×${ty.rich.E} · Cristaux ×${ty.rich.C}</span></div>`;
@@ -334,30 +344,55 @@ function renderPlanetPanel() {
     }
     setHTML(el, h); return;
   }
-  const {r, wk, eff} = planetRates(p), pm = popMax(p);
-  const vc = p.vit > 60 ? '#4fe39a' : p.vit > 30 ? '#ffb36a' : '#ff5a5f', sn = stamNow(p), sm = stamMax(p), food = foodOf(p), fed = food / Math.max(.05, p.pop), fc = fed >= 1.1 ? '#4fe39a' : fed >= 1 ? '#ffb36a' : '#ff5a5f';
+  const {r, wk, eff} = planetRates(p), pm = popMax(p), food = foodOf(p), fed = food / Math.max(.05, p.pop), fc = fed >= 1.1 ? '#4fe39a' : fed >= 1 ? '#ffb36a' : '#ff5a5f', vc = p.vit > 60 ? '#4fe39a' : p.vit > 30 ? '#ffb36a' : '#ff5a5f';
+  const alerts = planetAlerts(p, eff, fed);
+  // en-tête compact : quatre jauges ; un toucher ouvre l'onglet Planète
+  h += `<div class="pvit"><button data-act="ptab" data-v="i" data-tip="ppop"><small>Population</small><b>${p.pop.toFixed(1)}<span class="mut"> / ${pm.toFixed(1)} M</span></b></button><button data-act="ptab" data-v="i" data-tip="food"><small>Vivres</small><b style="color:${fc}">${fed >= 1.1 ? 'Assez' : fed >= 1 ? 'Juste' : 'Famine'}</b></button><button data-act="ptab" data-v="i" data-tip="eco"><small>Écosystème</small><b style="color:${vc}">${Math.round(p.vit)} %</b></button><button data-act="ptab" data-v="i" class="${alerts.length ? 'warn' : ''}"><small>Alertes</small><b>${alerts.length ? '⚠ ' + alerts.length : '—'}</b></button></div>`;
+  const tabs = [['b', 'Construire'], ['p', 'Projets'], ['y', 'Chantier'], ['d', 'Défense'], ['f', 'Flotte'], ['i', 'Planète']];
+  if (!tabs.some(t => t[0] === UI.ptab)) UI.ptab = 'b';
+  h += `<div class="tabs ptabs">${tabs.map(([k, l]) => `<button class="${UI.ptab === k ? 'on' : ''}" data-act="ptab" data-v="${k}">${l}${k === 'i' && alerts.length ? ' <em class="badge">' + alerts.length + '</em>' : ''}</button>`).join('')}</div>`;
+  h += UI.ptab === 'b' ? tabBuild(p) : UI.ptab === 'p' ? tabProj(p) : UI.ptab === 'y' ? tabYard(p) : UI.ptab === 'd' ? tabDef(p) : UI.ptab === 'i' ? tabInfo(p, {r, wk, eff, pm, food, fed, fc, vc, alerts}) : tabFleet(p);
+  setHTML(el, h);
+}
+function planetAlerts(p, eff, fed) {
+  const a = [];
+  if (p.warT && G().t - p.warT < 6 * H) a.push('Planète bombardée récemment : morts et retombées radioactives. Les tourelles et la Défense orbitale limitent les pertes.');
+  if (p.vit < 40) a.push(`L’écosystème s’effondre : production réduite${p.vit < 30 ? ', la population dépérit' : ''}${p.vit < 12 ? ', les bâtiments tombent en ruine' : ''}. Bâtissez une Station écologique, ralentissez l’industrie ou lancez les projets écologiques.`);
+  if (eff < .99) a.push(`Main-d’œuvre insuffisante : la production tourne à ${Math.round(eff * 100)} %. Construisez des Habitations ou attendez la croissance.`);
+  if (fed < 1) a.push('Famine : les vivres ne suffisent pas, des habitants meurent. Construisez des Fermes.');
+  if (p.strike) a.push('Grève : vivres ou énergie manquent, la moitié des ouvriers ont cessé le travail.');
+  const sta = SY(p.sys).sta; if (sta && F(sta.o) && sta.o !== 'me' && p.tax) a.push(`Station de supervision de ${F(sta.o).name} dans ce système : ${Math.round(p.tax * 100)} % de la production de cette colonie lui revient.`);
+  return a;
+}
+// onglet Planète : tout ce qui décrit la colonie
+function tabInfo(p, x) {
+  const me = F('me'); let h = '';
+  for (const a of x.alerts) h += `<div class="hint warn">${esc(a)}</div>`;
+  if (p.type !== 'gaz') h += `<div class="row" data-tip="species"><span>Habitants</span><span>${esc(speciesOf(p).name)}</span></div>`;
+  { const fe = planetLook(p).feats; if (fe.length) h += `<div class="feats">${fe.map(k => `<span class="chip feat" title="${esc(FEATS[k].d)}">✦ ${FEATS[k].n}</span>`).join('')}</div>`; }
   h += `<div class="stats">
-    <div data-tip="ppop"><small>Population</small><b>${p.pop.toFixed(1)} / ${pm.toFixed(1)} M</b>${bar(p.pop / pm, '#ffe9a8')}</div>
-    <div id="tg-workers" data-tip="work"><small>Main-d’œuvre</small><b class="${eff < .99 ? 'warnc' : ''}">${Math.round(eff * 100)} %</b> <span class="mut sm">${wk.toFixed(1)} M requis</span></div>
-    <div data-tip="eco" id="tg-eco"><small>Écosystème</small><b style="color:${vc}">${Math.round(p.vit)} %</b>${bar(p.vit / 100, vc)}</div>
+    <div data-tip="ppop"><small>Population</small><b>${p.pop.toFixed(1)} / ${x.pm.toFixed(1)} M</b>${bar(p.pop / x.pm, '#ffe9a8')}</div>
+    <div id="tg-workers" data-tip="work"><small>Main-d’œuvre</small><b class="${x.eff < .99 ? 'warnc' : ''}">${Math.round(x.eff * 100)} %</b> <span class="mut sm">${x.wk.toFixed(1)} M requis</span></div>
+    <div data-tip="eco" id="tg-eco"><small>Écosystème</small><b style="color:${x.vc}">${Math.round(p.vit)} %</b>${bar(p.vit / 100, x.vc)}</div>
     <div data-tip="rsv"><small>Gisements restants</small><b><span class="r M">${Math.round(p.rsv.M / p.res0.M * 100)} %</span> <span class="r C">${p.res0.C ? Math.round(p.rsv.C / p.res0.C * 100) + ' %' : '—'}</span></b></div>
   </div>
-  <div class="row" data-tip="food"><span>Vivres</span><span><b style="color:${fc}">${food.toFixed(1)} M nourris</b> <span class="mut sm">pour ${p.pop.toFixed(1)} M</span>${p.strike ? ' <span class="chip" style="--c:#ff5a5f">Grève</span>' : ''}${fed < 1 ? ' <span class="chip" style="--c:#ff5a5f">Famine</span>' : ''}</span></div>
-  <div class="row" data-tip="prod"><span>Production /h</span><span>${['M', 'E', 'C', 'S'].map(k => `<span class="r ${k}">${fmt(ph(r[k]))}</span>`).join(' ')}</span></div>
-  <div class="row" data-tip="stam" id="tg-stam"><span>Extraction manuelle</span><span><b>${Math.floor(sn)}</b> / ${sm} coups · ${fmtS(stamMs(me) / 1000)} <button class="btn sm" data-act="mineups" title="Améliorer l’extraction manuelle">Améliorer</button></span></div>${bar(Math.floor(sn) / sm, '#ffd36a')}`;
-  const ms = maxShield(p); if (ms) h += `<div class="row"><span>Bouclier</span><span>${fmt(p.shield)} / ${fmt(ms)}</span></div>`;
-  { // tourelles : construction à l'unité, amélioration par niveau
-    const t = turretStats(p), L = p.turL || 0, mx = TUR.max(p), q = p.tq ? p.tq.n : 0, upc = TUR.up(L), canUp = L + 1 <= TUR.lvlMax(p);
-    h += `<div class="row" data-tip="tur"><span>Tourelles</span><span><b>${t.n}</b> / ${mx} · niveau ${L}${q ? ` · <span class="mut sm">+${q} en construction (${dur(p.tq.t)})</span>` : ''}${p.tup ? ` · <span class="mut sm">niveau ${p.tup.lvl} dans ${dur(p.tup.t)}</span>` : ''}</span></div>
-      <div class="acts tur"><button class="btn sm" data-act="turret" data-v="1" ${t.n + q >= mx ? 'disabled' : ''} title="${esc(TUR.d)}">+1 tourelle ${costHTML(F('me'), TUR.cost)}</button>${t.n + q + 3 <= mx ? `<button class="btn sm" data-act="turret" data-v="3">+3</button>` : ''}<button class="btn sm" data-act="turup" ${!canUp || p.tup ? 'disabled' : ''} title="${canUp ? `Puissance ×${TUR.k(L + 1).toFixed(1)} pour toutes les tourelles` : `Requiert Défense orbitale ${L + 1}`}">Améliorer ${canUp ? costHTML(F('me'), upc) : `<span class="mut sm">Défense orbitale ${L + 1}</span>`}</button></div>`;
+  <div class="row" data-tip="food"><span>Vivres</span><span><b style="color:${x.fc}">${x.food.toFixed(1)} M nourris</b> <span class="mut sm">pour ${p.pop.toFixed(1)} M</span>${p.strike ? ' <span class="chip" style="--c:#ff5a5f">Grève</span>' : ''}${x.fed < 1 ? ' <span class="chip" style="--c:#ff5a5f">Famine</span>' : ''}</span></div>
+  <div class="row" data-tip="prod"><span>Production /h</span><span>${['M', 'E', 'C', 'S'].map(k => `<span class="r ${k}">${fmt(ph(x.r[k]))}</span>`).join(' ')}</span></div>
+  <div class="row"><span>Type</span><span>${PT[p.type].n} · taille ${p.size}/5 · habitabilité ${Math.round(habOf(p) * 100)} %</span></div>`;
+  if (me.capital !== p.id) {
+    const cc = capCost(me), wait = CAP_CD - (G().t - me.capMoveT);
+    h += `<h3>Gouvernement</h3><div class="bld"><div class="fh"><b>Élire comme capitale</b><button class="btn sm" data-act="capmove" ${wait > 0 || !canPay(me, cc) ? 'disabled' : ''}>Déménager ici</button></div><small>Transfère le gouvernement et le Centre administratif sur ${esc(p.name)}. Utile quand votre capitale s’épuise.${wait > 0 ? ` Disponible dans ${rt(wait)}.` : ''}</small><small>${costHTML(me, cc)}</small></div>`;
   }
-  if (p.warT && G().t - p.warT < 6 * H) h += `<div class="hint warn">Planète bombardée récemment : morts et retombées radioactives. Les tourelles et la Défense orbitale limitent les pertes.</div>`;
-  if (p.vit < 40) h += `<div class="hint warn">L’écosystème s’effondre : production réduite${p.vit < 30 ? ', la population dépérit' : ''}${p.vit < 12 ? ', les bâtiments tombent en ruine' : ''}. Bâtissez une Station écologique, ralentissez l’industrie ou lancez les projets écologiques.</div>`;
-  if (eff < .99) h += `<div class="hint warn">Main-d’œuvre insuffisante : la production tourne à ${Math.round(eff * 100)} %. Construisez des Habitations ou attendez la croissance.</div>`;
-  const tabs = [['b', 'Bâtiments'], ['p', 'Projets'], ['y', 'Chantier'], ['f', 'Flotte']];
-  h += `<div class="tabs">${tabs.map(([k, l]) => `<button class="${UI.ptab === k ? 'on' : ''}" data-act="ptab" data-v="${k}">${l}</button>`).join('')}</div>`;
-  h += UI.ptab === 'b' ? tabBuild(p) : UI.ptab === 'p' ? tabProj(p) : UI.ptab === 'y' ? tabYard(p) : tabFleet(p);
-  setHTML(el, h);
+  return h;
+}
+// onglet Défense : tourelles, bouclier, missiles, station de supervision
+function tabDef(p) {
+  let h = '';
+  const t = turretStats(p), L = p.turL || 0, mx = TUR.max(p), q = p.tq ? p.tq.n : 0, upc = TUR.up(L), canUp = L + 1 <= TUR.lvlMax(p);
+  h += `<h3>Tourelles</h3><div class="row" data-tip="tur"><span>Tourelles</span><span><b>${t.n}</b> / ${mx} · niveau ${L}${q ? ` · <span class="mut sm">+${q} en construction (${dur(p.tq.t)})</span>` : ''}${p.tup ? ` · <span class="mut sm">niveau ${p.tup.lvl} dans ${dur(p.tup.t)}</span>` : ''}</span></div>
+    <div class="acts tur"><button class="btn sm" data-act="turret" data-v="1" ${t.n + q >= mx ? 'disabled' : ''} title="${esc(TUR.d)}">+1 tourelle ${costHTML(F('me'), TUR.cost)}</button>${t.n + q + 3 <= mx ? `<button class="btn sm" data-act="turret" data-v="3">+3</button>` : ''}<button class="btn sm" data-act="turup" ${!canUp || p.tup ? 'disabled' : ''} title="${canUp ? `Puissance ×${TUR.k(L + 1).toFixed(1)} pour toutes les tourelles` : `Requiert Défense orbitale ${L + 1}`}">Améliorer ${canUp ? costHTML(F('me'), upc) : needHTML('Requiert ' + BLD.def.n + ' ' + (L + 1), p.id)}</button></div>`;
+  const ms = maxShield(p); h += ms ? `<div class="row"><span>Bouclier</span><span>${fmt(p.shield)} / ${fmt(ms)}</span></div>` : `<div class="row"><span>Bouclier</span><span>${needHTML('Requiert ' + BLD.def.n + ' 1', p.id)}</span></div>`;
+  return h + missileBox(p) + stationBox(p);
 }
 function tabBuild(p) {
   const me = F('me'); let h = '';
@@ -376,10 +411,6 @@ function tabBuild(p) {
       <small>${b.d}${b.wk ? ` · ${b.wk} M travailleurs/niv.` : ''}${LOADTXT(k)}</small><small>${costHTML(me, c)} · ${rt(bTime(k, lvl))}</small></div>`;
   }
   h += eyeBtn(hidB);
-  if (me.capital !== p.id) {
-    const cc = capCost(me), wait = CAP_CD - (G().t - me.capMoveT);
-    h += `<h3>Gouvernement</h3><div class="bld"><div class="fh"><b>Élire comme capitale</b><button class="btn sm" data-act="capmove" ${wait > 0 || !canPay(me, cc) ? 'disabled' : ''}>Déménager ici</button></div><small>Transfère le gouvernement et le Centre administratif sur ${esc(p.name)}. Utile quand votre capitale s’épuise.${wait > 0 ? ` Disponible dans ${rt(wait)}.` : ''}</small><small>${costHTML(me, cc)}</small></div>`;
-  }
   return h;
 }
 // affichage progressif : on ne montre que ce qui est disponible ou à un niveau près ; l'œil révèle le reste
@@ -425,7 +456,7 @@ function tabYard(p) {
 function tabFleet(p) {
   const me = F('me'), c = UI.comp; let h = `<h3>Vaisseaux en orbite</h3>`;
   for (const k of SK) c[k] = Math.min(c[k] || 0, p.ships[k] || 0);
-  if (!shipCount(p.ships)) return h + `<div class="hint">Aucun vaisseau ici. Construisez-en au Chantier.</div>` + missileBox(p) + stationBox(p);
+  if (!shipCount(p.ships)) return h + `<div class="hint">Aucun vaisseau ici. Construisez-en au Chantier.</div>`;
   h += SK.filter(k => p.ships[k]).map(k => k === 'msl' ? '' : `<div class="cmp"><span>${mi(k === 'col' ? 'mission-col' : 'ship-' + k)} ${SHIP[k].n}</span><button class="btn" data-act="cmp" data-v="${k}" data-d="-1" aria-label="Moins">−</button><b>${c[k]}/${p.ships[k]}</b><button class="btn" data-act="cmp" data-v="${k}" data-d="1" aria-label="Plus">+</button><button class="btn sm" data-act="cmp" data-v="${k}" data-d="all">tout</button></div>`).join('');
   const n = shipCount(c), mil = MIL.some(k => c[k] > 0);
   h += `<div class="row"><span>Puissance de la sélection</span><b>${Math.round(milPow(c) * atkM(me) * hpM(me))}</b></div>`;
@@ -434,7 +465,7 @@ function tabFleet(p) {
   const M = [['col', 'Coloniser', p.ships.col > 0], ['pve', 'Expédition PvE', mil], ['atk', 'Attaquer une planète', mil], ['scout', 'Sonder', p.ships.son > 0], ['mine', 'Expédition minière', fleetCargo(c) > 0], ['gar', 'Renforcer une station', mil && stationsOf('me').length > 0], ['pos', 'Stationner dans un système', n > 0], ['move', 'Transférer', n > 0]];
   h += `${!mil && !c.col && !c.son ? '<p class="mut sm">Sélectionnez des vaisseaux de combat pour les expéditions et assauts.</p>' : ''}<div class="acts">${M.map(([m, l, ok]) => `<button class="btn ${m === 'col' && ok ? 'pri' : ''}" data-act="mission" data-v="${m}" ${ok && (me.tech.pro || m === 'move') ? '' : 'disabled'}>${l}</button>`).join('')}</div>`;
   if (!me.tech.pro) h += `<div class="hint">Recherchez Propulsion 1 pour quitter cette planète.</div>`;
-  return h + missileBox(p) + stationBox(p);
+  return h;
 }
 // missiles : une frappe à distance, un tir à la fois
 function missileBox(p) {
@@ -752,7 +783,7 @@ function renderLog() {
 const TUTO = [
   {t: 'Une civilisation émerge', view: 'planet', x: p => `Vos premiers colons viennent de fonder un village sur ${esc(p.name)}. Ils ne sont qu’une poignée et ne rapportent presque rien : à vous de les nourrir, de les loger et de bâtir la ville. Les emplacements des bâtiments sont prévus par le relief ; quand la population grandit, des hameaux et des routes apparaissent.`},
   {t: 'Les ressources', x: () => 'En haut : Métal, Énergie, Cristaux et Science, avec la production par heure. Chaque construction coûte des ressources et du temps, et l’univers continue de tourner quand vous fermez la page.', hl: '#res'},
-  {t: 'À la sueur du front', view: 'planet', x: () => 'Au début, vos mines tournent au ralenti. Touchez les filons de métal (colonnes dorées) ou de cristaux (colonnes cyan) pour extraire à la main. « Filon suivant » fait tourner la planète vers le prochain gisement. Mais chaque coup vide la planète et abîme son écosystème. Donnez trois coups de pioche pour continuer.', done: () => (UI.mined || 0) >= 3, hl: '#tg-stam'},
+  {t: 'À la sueur du front', view: 'planet', x: () => 'Au début, vos mines tournent au ralenti. Touchez les filons de métal (colonnes dorées) ou de cristaux (colonnes cyan) pour extraire à la main. « Filon suivant » fait tourner la planète vers le prochain gisement. Mais chaque coup vide la planète et abîme son écosystème. Donnez trois coups de pioche pour continuer.', done: () => (UI.mined || 0) >= 3, hl: '#minehud'},
   {t: 'Nourrir son peuple', view: 'planet', x: () => 'La cueillette ne nourrit que quelques familles. Construisez des Fermes (bouton Construire) : avec des vivres et de la place, la population fait vite des enfants. Mal nourris, les habitants meurent ou travaillent moins.', done: p => (p.b.farm || 0) >= 1 || p.q.some(q => q.k === 'farm'), hl: '#bld-farm', tab: 'b'},
   {t: 'De la place pour grandir', view: 'planet', x: () => 'Les Habitations font de la place pour de nouveaux habitants. Gardez toujours un peu d’avance sur les Fermes : sans vivres, les nouveaux logements restent vides.', done: p => (p.b.hab || 0) >= 1 || p.q.some(q => q.k === 'hab'), hl: '#bld-hab', tab: 'b'},
   {t: 'Les premières récoltes', view: 'planet', x: () => 'Le Camp de récolteurs envoie vos habitants explorer la planète : ils rapportent métal, énergie et un peu de cristaux sans que vous ayez à cliquer. Au niveau 2, il ouvre la voie aux Mines et aux Centrales.', done: p => (p.b.rec || 0) >= 1 || p.q.some(q => q.k === 'rec'), hl: '#bld-rec', tab: 'b'},
@@ -797,7 +828,7 @@ export function renderAll(force) {
   if (!G() || !F('me')) return;
   setMusic(UI.view === 'planet' ? 'planet' : 'galaxy');
   if (F('me').rebelUntil > G().t || G().fleets.some(f => f.owner !== 'me' && (f.mis === 'atk' || f.mis === 'pill' || f.mis === 'missile') && f.tk === 'p' && P(f.tid).owner === 'me' && fleetVisible('me', f))) combat(20);
-  watchEvents(); renderTop(); renderSide(); renderPlanetPanel(); renderDrawer(); renderLog(); renderCrumb(); renderRank(); renderProt(); renderTuto();
+  watchEvents(); renderTop(); renderSide(); renderPlanetPanel(); renderMineHud(); renderDrawer(); renderLog(); renderCrumb(); renderRank(); renderProt(); renderTuto();
   $('#back').hidden = UI.view !== 'planet'; $('#pviews').hidden = UI.view !== 'planet' || UI.mode === 'choose';
 }
 
@@ -844,7 +875,6 @@ export function goPlanet(pid, emerge) {
   const land = () => { setGalaxyVisible(false); planetIntro(); vignette(false); };
   if (!window.__CR_NOANIM) { sfx('warpIn', 300); tunnel('in', () => (fromMap && planetOnMap(pid)) || planetCenter(), () => planetCenter()); }
   if (fromMap && !window.__CR_NOANIM) diveTo(pid, land); else { setGalaxyVisible(false); if (!window.__CR_NOANIM) { vignette(true); setTimeout(land, 200); } }
-  if (P(pid).owner !== 'me') UI.ptab = 'b';
   renderAll(true);
 }
 export function goMap(focusPid) {
@@ -941,13 +971,14 @@ function act(b) {
     case 'fint': { const fl = G().fleets.find(f => f.id === +v), src = fl && interceptFrom(fl); if (!src) { toast('Aucune flotte disponible pour intercepter.'); break; }
       modal({title: 'Intercepter', html: `<p>${src.n} vaisseaux de combat partent de ${esc(src.p.name)} (puissance ${Math.round(src.pw)}) et attendent la flotte de ${esc(F(fl.owner).name)} (puissance ${Math.round(milPow(fl.ships) * atkM(F(fl.owner)) * hpM(F(fl.owner)))}) à son point d’arrivée.</p><p>En position dans <b>${rt(src.T)}</b> · la cible arrive dans <b>${rt(Math.max(0, fl.T - fl.t))}</b>.</p>`,
         choices: [{l: 'Lancer l’interception', p: 1, fn: () => { const r = doAction('launch', {from: src.p.id, tk: 'f', tid: fl.id, ships: src.ships, mis: 'int'}); if (typeof r === 'string') toast(r); else toast('Interception lancée.'); renderAll(true); }}, {l: 'Annuler'}]}); break; }
-    case 'ptab': UI.ptab = v; break;
+    case 'ptab': UI.ptab = v; try { localStorage.setItem('cr-ptab', v); } catch (e) {} break;
     case 'turret': { const r = doAction('turret', {pid: P0.id, n: +v}); if (r) toast(r); break; }
     case 'turup': { const r = doAction('turup', {pid: P0.id}); if (r) toast(r); break; }
     case 'build': err(doAction('build', {pid: P0.id, k: v})); focusBuilding(v); break;
     case 'unqueue': err(doAction('unqueue', {pid: P0.id, i: +v})); break;
-    case 'mineup': err(doAction('mineup', {k: v})); last.drawer = null; break;
-    case 'mineups': UI.drawer = 'empire'; renderAll(true); setTimeout(() => { const e = document.getElementById('mineups'); if (e) e.scrollIntoView({behavior: 'smooth', block: 'start'}); }, 60); break;
+    case 'mineup': err(doAction('mineup', {k: v})); last.drawer = null; if (UI.mineUp) setTimeout(showMineUps, 0); break;
+    case 'mineups': showMineUps(); return;
+    case 'mineups_old': UI.drawer = 'empire'; renderAll(true); setTimeout(() => { const e = document.getElementById('mineups'); if (e) e.scrollIntoView({behavior: 'smooth', block: 'start'}); }, 60); break;
     case 'raidcall': err(doAction('raid', {zid: +v})); break;
     case 'raidjoin': { const p = P(+b.dataset.p), k = +b.dataset.r, s = {}; for (const x of MIL) s[x] = Math.floor((p.ships[x] || 0) * k); err(doAction('raidjoin', {rid: +v, from: p.id, ships: s})); break; }
     case 'zview': UI.drawer = null; goMap(); GX.sel = {k: 'z', id: +v}; focusOn({k: 'z', id: +v}, 220); break;
@@ -1094,7 +1125,7 @@ bus.on('phover', (h, x, y) => {
   else tip.innerHTML = `<b>${BLD[h.id].n}</b> · niveau ${p.b[h.id] || 0}<br><span class="mut">${BLD[h.id].d}</span>${p.owner === 'me' ? '<br>Cliquez pour l’améliorer.' : ''}`;
   tip.style.display = 'block'; tip.style.left = (x + 16) + 'px'; tip.style.top = (y + 14) + 'px';
 });
-bus.on('pclick', h => { sheetUp(); if (h.k === 'b' && P(PV.pid).owner === 'me') { UI.drawer = null; UI.ptab = h.id === 'cha' ? 'y' : 'b'; renderAll(true); const el = document.getElementById('bld-' + h.id); if (el) { el.scrollIntoView({block: 'center', behavior: 'smooth'}); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1200); } } });
+bus.on('pclick', h => { sheetUp(); if (h.k === 'b' && P(PV.pid).owner === 'me') { UI.drawer = null; UI.ptab = h.id === 'cha' ? 'y' : h.id === 'def' ? 'd' : 'b'; renderAll(true); const el = document.getElementById('bld-' + h.id); if (el) { el.scrollIntoView({block: 'center', behavior: 'smooth'}); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1200); } } });
 // sortie d'une planète par le dézoom : vignette éclair, puis la carte s'ouvre sur la planète et recule
 bus.on('galaxyIn', pid => { if (UI.view !== 'map' || GX.target) return; GX.sel = {k: 'p', id: pid}; goPlanet(pid); });
 bus.on('planetOut', () => {
@@ -1124,6 +1155,8 @@ function showModal() {
   el.querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', () => { el.hidden = true; UI.modalOpen = false; const c = m.choices[+b.dataset.i]; if (c.fn) c.fn(); renderAll(true); showModal(); }));
   const f = el.querySelector('.btn.pri') || el.querySelector('.btn'); f && f.focus();
 }
+// améliorations de l'extraction manuelle, ouvertes depuis la jauge posée sur le globe
+function showMineUps() { UI.mineUp = true; modal({title: 'Extraction manuelle', wide: false, html: `<div class="mineups">${mineUpHTML(F('me')).replace(/<h3[^>]*>[^<]*<\/h3>/, '')}</div>`, choices: [{l: 'Fermer', fn: () => { UI.mineUp = false; }}]}); }
 function showHelp() {
   modal({title: 'Comment jouer', html: `<ul class="how">
   <li><b>Un univers persistant</b> : il tourne en temps réel, même page fermée. À votre retour, tout ce qui s’est passé est rattrapé.</li>
