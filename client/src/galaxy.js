@@ -624,6 +624,58 @@ function labels() {
   for (; i < pool.length; i++) pool[i].style.display = 'none';
 }
 
+// ---------- icônes dans l'espace ----------
+// une pastille cliquable par flotte visible et par station : on retrouve et on sélectionne vite ce qui compte.
+// Vos flottes et les attaques qui vous visent restent au bord de l'écran quand elles en sortent.
+// Les images de client/public/icons/ (listées dans icons/manifest.json) remplacent les pictogrammes de base.
+const GLYPH = {
+  pos: '<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/>', atk: '<path d="M5 19L19 5M14 5h5v5M5 14l5 5M3 21l3-3"/>',
+  col: '<path d="M12 3c3 3 4 6 4 10l-4 3-4-3c0-4 1-7 4-10z"/><path d="M9 17l-2 4M15 17l2 4"/>', mine: '<path d="M4 20l8-8M14 4c3 0 6 3 6 6l-4-1-3-3z"/><path d="M11 9l4 4"/>',
+  scout: '<circle cx="12" cy="12" r="3"/><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/>', sup: '<circle cx="12" cy="12" r="3.2"/><ellipse cx="12" cy="12" rx="9" ry="3.6"/><path d="M12 3v3M12 18v3"/>',
+  ret: '<path d="M9 7L4 12l5 5M4 12h11a5 5 0 0 0 0-10"/>', pve: '<path d="M12 3a7 7 0 0 0-4 12.7V19h8v-3.3A7 7 0 0 0 12 3z"/><circle cx="9.5" cy="11" r="1.3"/><circle cx="14.5" cy="11" r="1.3"/>',
+  int: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>', move: '<path d="M4 12h14M13 6l6 6-6 6"/>', station: '<path d="M12 2l4 10-4 10-4-10z"/><circle cx="12" cy="12" r="2"/>'
+};
+GLYPH.raid = GLYPH.pve; GLYPH.gar = GLYPH.pos;
+let ICONS = null; fetch('icons/manifest.json').then(r => r.ok ? r.json() : []).then(l => { ICONS = new Set(l); }).catch(() => { ICONS = new Set(); });
+const iconHTML = (k, g) => ICONS && ICONS.has(k + '.png') ? `<img src="icons/${k}.png" alt="">` : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${GLYPH[g] || GLYPH.move}</svg>`;
+const mpool = [];
+function marks() {
+  const G = st.G, box = document.getElementById('labels'); if (!box || !G) return;
+  const req = [], me = 'me';
+  for (const fl of G.fleets) {
+    if (!fleetVisible(me, fl)) continue; const m = R.fleets.get(fl.id); if (!m) continue;
+    const mine = fl.owner === me, threat = !mine && fl.mis === 'atk' && ((fl.tk === 'p' && P(fl.tid).owner === me) || (fl.tk === 's' && SY(fl.tid).sta && SY(fl.tid).sta.o === me));
+    const k = 'mission-' + (fl.hold && fl.mis === 'pos' ? 'pos' : fl.mis);
+    req.push({id: 'f' + fl.id, o: {k: 'f', id: fl.id}, p: m.position, icon: k, g: fl.hold && fl.mis === 'pos' ? 'pos' : fl.mis, c: F(fl.owner).color, hostile: !mine && atWar(me, fl.owner), threat, edge: mine || threat, n: Object.values(fl.ships).reduce((a, b) => a + b, 0), sel: GX.sel && GX.sel.k === 'f' && GX.sel.id === fl.id});
+  }
+  for (const s of G.systems) if (s.sta && F(s.sta.o)) req.push({id: 's' + s.id, o: {k: 's', id: s.id}, p: {x: s.x + 9, y: (s.y || 0) + 6, z: s.z}, icon: 'station', g: 'station', c: F(s.sta.o).color, hostile: atWar(me, s.sta.o), edge: false, n: 0, sta: 1, sel: GX.sel && GX.sel.k === 's' && GX.sel.id === s.id});
+  // regroupe les pastilles qui se superposent
+  const cells = new Map(), W = innerWidth, Hh = innerHeight, pad = 22;
+  for (const r of req) {
+    const s = scr(r.p.x, r.p.y, r.p.z); let x, y, off = false, ang = 0;
+    if (!s || s.x < 0 || s.x > W || s.y < 60 || s.y > Hh) {
+      if (!r.edge) continue;
+      // hors écran : on l'accroche au bord, dans sa direction
+      R.v.set(r.p.x, r.p.y, r.p.z).project(R.cam); let dx = R.v.x, dy = -R.v.y; if (R.v.z > 1) { dx = -dx; dy = -dy; }
+      const k = 1 / Math.max(Math.abs(dx), Math.abs(dy), 1e-3); x = W / 2 + dx * k * (W / 2 - pad); y = Hh / 2 + dy * k * (Hh / 2 - pad); y = clamp(y, 70, Hh - pad); off = true; ang = Math.atan2(dy, dx);
+    } else { x = s.x; y = s.y - 16; }
+    const key = (r.sta ? 's' : 'f') + Math.round(x / 26) + ':' + Math.round(y / 26), c = cells.get(key);
+    if (c) { c.cnt++; if (r.threat || r.sel) Object.assign(c, r, {x: c.x, y: c.y, cnt: c.cnt}); continue; }
+    cells.set(key, {...r, x, y, off, ang, cnt: 1});
+  }
+  let i = 0;
+  for (const c of cells.values()) {
+    let d = mpool[i]; if (!d) { d = document.createElement('button'); d.className = 'mk'; d.addEventListener('click', e => { e.stopPropagation(); if (d._o) { R.focus = null; bus.emit('pick', d._o); } }); box.appendChild(d); mpool.push(d); }
+    i++; d._o = c.o; d.style.display = 'grid'; d.style.transform = `translate(${c.x.toFixed(0)}px,${c.y.toFixed(0)}px)`; d.style.setProperty('--c', c.c);
+    const sig = c.icon + '|' + c.cnt + '|' + (ICONS ? ICONS.size : -1) + '|' + c.off;
+    if (d._sig !== sig) { d.innerHTML = iconHTML(c.icon, c.g) + (c.cnt > 1 ? `<em>${c.cnt}</em>` : '') + (c.off ? '<b class="arr"></b>' : ''); d._sig = sig; }
+    if (c.off) d.lastChild.style.transform = `rotate(${c.ang}rad) translateX(17px)`;
+    d.className = 'mk' + (c.hostile ? ' hos' : '') + (c.threat ? ' thr' : '') + (c.sel ? ' sel' : '') + (c.sta ? ' sta' : '') + (c.off ? ' off' : '');
+    d.title = c.sta ? 'Station de supervision' : (c.cnt > 1 ? c.cnt + ' flottes' : 'Flotte');
+  }
+  for (; i < mpool.length; i++) mpool[i].style.display = 'none';
+}
+
 // ---------- flottes ----------
 const coneGeo = (() => { const g = new THREE.ConeGeometry(1.6, 4.6, 4); g.rotateX(Math.PI / 2); return g; })();
 function fleets() {
@@ -679,7 +731,7 @@ export function renderGalaxy(dt) {
     R.ctl.maxDistance = D; const off = R.cam.position.clone().sub(R.ctl.target), L = off.length();
     if (L > D) { off.setLength(D); R.cam.position.copy(R.ctl.target).add(off); }
     if (!R.focus && !R.dive && !GX.target) { const k = clamp((L - D * .72) / (D * .28), 0, 1); if (k > 0 && R.ctl.target.lengthSq() > .01) { const d = R.ctl.target.clone().multiplyScalar(-.08 * k); R.ctl.target.add(d); R.cam.position.add(d); } } }
-  if (!diveStep(dt) && !riseStep(dt)) { followSel(); viewOffset(); R.ctl.update(); } else R.cam.lookAt(R.ctl.target); R.renderer.render(R.scene, R.cam); labels();
+  if (!diveStep(dt) && !riseStep(dt)) { followSel(); viewOffset(); R.ctl.update(); } else R.cam.lookAt(R.ctl.target); R.renderer.render(R.scene, R.cam); labels(); marks();
 }
 export function setGalaxyVisible(v) { GX.visible = v; document.getElementById('c').style.display = v ? 'block' : 'none'; document.getElementById('labels').style.display = v ? 'block' : 'none'; }
 export function screenOf(o) { const p = objPos(o); return scr(p.x, p.y, p.z); }

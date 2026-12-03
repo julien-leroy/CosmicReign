@@ -25,6 +25,13 @@ button{font:inherit;color:inherit}
 @keyframes rise{to{transform:translate(-50%,-260%);opacity:0}}
 #emtxt{position:fixed;left:calc((100% - 430px)/2);top:22%;transform:translateX(-50%);font:600 24px "Chakra Petch",sans-serif;color:#fff;text-shadow:0 2px 12px #000;pointer-events:none;opacity:0;transition:opacity .4s;z-index:2}
 #labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.mk{position:absolute;left:0;top:0;width:28px;height:28px;margin:-14px 0 0 -14px;padding:0;place-items:center;border-radius:50%;border:2px solid var(--c);background:color-mix(in srgb,var(--c) 22%,#070a16e6);color:#eef3ff;pointer-events:auto;cursor:pointer;display:none;box-shadow:0 0 10px color-mix(in srgb,var(--c) 45%,transparent)}
+.mk svg{width:16px;height:16px}.mk img{width:22px;height:22px;object-fit:contain;pointer-events:none}
+.mk em{position:absolute;right:-7px;top:-7px;min-width:16px;height:16px;border-radius:8px;background:#0b0f1f;border:1px solid var(--c);font:700 10px/14px "Chakra Petch",sans-serif;font-style:normal;color:#fff;text-align:center;padding:0 3px}
+.mk.sta{border-radius:7px;transform-origin:center}.mk.hos{border-color:#ff5a5f;--c:#ff5a5f}.mk.thr{animation:mkp 1s ease-in-out infinite}.mk.sel{outline:2px solid #fff;outline-offset:2px}
+.mk.off{opacity:.92}.mk .arr{position:absolute;left:50%;top:50%;width:0;height:0;margin:-5px 0 0 -4px;border-left:8px solid var(--c);border-top:5px solid transparent;border-bottom:5px solid transparent}
+@keyframes mkp{50%{box-shadow:0 0 18px #ff5a5f,0 0 4px #ff5a5f}}@media (prefers-reduced-motion:reduce){.mk.thr{animation:none}}
+@media (pointer:coarse){.mk{width:34px;height:34px;margin:-17px 0 0 -17px}.mk svg{width:19px;height:19px}}
 .lbl{position:absolute;left:0;top:0;font:600 11px "Chakra Petch",sans-serif;color:#c3cdf0;white-space:nowrap;text-shadow:0 1px 3px #000,0 0 8px #000;display:none;gap:4px;align-items:center}
 .lbl i{width:6px;height:6px;border-radius:2px;background:var(--c);display:inline-block}
 .lbl.me span{color:#fff}.lbl.zone{color:var(--c);font-weight:500}.lbl.zone i{display:none}.lbl.cool{opacity:.55}

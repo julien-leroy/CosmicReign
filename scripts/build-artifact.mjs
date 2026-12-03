@@ -11,6 +11,7 @@ const CDN = [
   'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
   'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js',
   'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js',
+  'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/meshopt_decoder.js',
   'https://cdn.jsdelivr.net/npm/d3-delaunay@6.0.4/dist/d3-delaunay.min.js'
 ].map(u => `<script src="${u}"></script>`).join('\n');
 let html = fs.readFileSync(path.join(root, 'client', 'play.html'), 'utf8');
@@ -30,3 +31,5 @@ const glbToJson = buf => { const len = buf.readUInt32LE(12), j = JSON.parse(buf.
 (function walk(d) { for (const f of fs.readdirSync(path.join(msrc, d))) { const rel = path.join(d, f), full = path.join(msrc, rel); if (fs.statSync(full).isDirectory()) { fs.mkdirSync(path.join(mdst, rel), {recursive: true}); walk(rel); } else if (f.endsWith('.glb')) fs.writeFileSync(path.join(mdst, rel.replace(/\.glb$/, '.json')), glbToJson(fs.readFileSync(full))); } })('');
 fs.writeFileSync(path.join(mdst, 'manifest.json'), fs.readFileSync(path.join(msrc, 'manifest.json'), 'utf8').replace(/\.glb"/g, '.json"'));
 console.log('artifact/models copié');
+// icônes (client/public/icons, importées par « npm run icons »)
+{ const isrc = path.join(root, 'client', 'public', 'icons'), idst = path.join(root, 'artifact', 'icons'); fs.mkdirSync(idst, {recursive: true}); if (fs.existsSync(isrc)) for (const f of fs.readdirSync(isrc)) fs.copyFileSync(path.join(isrc, f), path.join(idst, f)); console.log('artifact/icons copié'); }

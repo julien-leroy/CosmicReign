@@ -245,7 +245,7 @@ async function loadDef(k, m) {
 export async function loadModels() {
   if (!THREE.GLTFLoader) return 0;
   let man; try { const r = await fetch('models/manifest.json'); if (!r.ok) return 0; man = await r.json(); } catch (e) { return 0; }
-  loader = new THREE.GLTFLoader();
+  loader = new THREE.GLTFLoader(); if (window.MeshoptDecoder) loader.setMeshoptDecoder(window.MeshoptDecoder); // modèles compressés
   const {deco, ...keys} = man;
   await Promise.all(Object.entries(keys).map(async ([k, m]) => { const list = (await Promise.all((Array.isArray(m) ? m : [m]).map(d => loadDef(k, d)))).filter(Boolean); if (list.length) MODELS[k] = list.sort((a, b) => a.minL - b.minL); }));
   if (deco) {
