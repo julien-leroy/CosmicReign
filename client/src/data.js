@@ -159,8 +159,9 @@ export const APROJ = {
 // zones de supervision : une colonie supervise son système ; une station en revendique un sans le coloniser
 // vaisseau colonial : il emporte des colons de la planète de départ et des matériaux, la colonie démarre avec une petite ville
 export const COLONY = {pop: .3, keep: .25, cost: {M: 250, E: 120, C: 40}, b: {hab: 1, farm: 1, rec: 1}};
-export const STATION = {n: 'Station de supervision', cost: {M: 400, E: 150, C: 200}, R: 46, guns: 6, atk: 15, hp: 80, scout: 2 * 3600};
-export const MIS_N = {col: 'Colonisation', atk: 'Assaut', pve: 'Expédition PvE', scout: 'Reconnaissance', move: 'Transfert', mine: 'Expédition minière', ret: 'Retour', raid: 'Raid commun', sup: 'Station de supervision', int: 'Interception'};
+// une station spatiale par système : lente et chère à envoyer, elle étend la zone et taxe les colonies des autres dans son système
+export const STATION = {n: 'Station de supervision', cost: {M: 2500, E: 1200, C: 900}, spd: .2, reach: 120, R: 46, tax: .2, taxMax: .5, guns: 6, atk: 8, hp: 60, scout: 2 * 3600};
+export const MIS_N = {col: 'Colonisation', atk: 'Assaut', pve: 'Expédition PvE', scout: 'Reconnaissance', move: 'Transfert', mine: 'Expédition minière', ret: 'Retour', raid: 'Raid commun', sup: 'Station de supervision', int: 'Interception', gar: 'Garnison de station'};
 export const MINE_UP = {
   cd: {n: 'Cadence d’extraction', d: 'Vos équipes récupèrent plus vite : un coup de pioche toutes les {v}.', max: 10, v: L => Math.max(1, 5 * Math.pow(.85, L)), cost: L => ({M: Math.round(40 * Math.pow(2.3, L)), E: Math.round(25 * Math.pow(2.3, L))})},
   yld: {n: 'Outils d’extraction', d: 'Chaque coup rapporte davantage : rendement {v}.', max: 12, v: L => 1 + .25 * L, cost: L => ({M: Math.round(60 * Math.pow(2, L)), C: Math.round(10 * Math.pow(2, L))})},

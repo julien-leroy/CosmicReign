@@ -285,7 +285,6 @@ export function startEmpire(f, pid) {
 export function startWhy(pid) {
   const p = P(pid); if (!p) return 'Planète inconnue.';
   if (p.owner) return 'Ce monde est déjà habité.';
-  if (p.st) return 'Une station de supervision d’un autre empire occupe cette planète.';
   if (p.type === 'gaz') return 'Une géante gazeuse n’a pas de sol où bâtir.';
   if (p.type === 'ast') return 'Pas d’atmosphère : impossible d’y fonder une civilisation.';
   if (p.size < 3) return 'Trop petite pour accueillir une capitale (taille 3 minimum).';
@@ -307,7 +306,7 @@ export const worldOpen = () => st.G.planets.some(p => !startWhy(p.id));
 export const freeWorlds = () => st.G.planets.filter(p => !startWhy(p.id)).length;
 export function startCandidates() {
   const G = st.G, taken = G.systems.filter(s => s.owner);
-  const ok = G.planets.filter(p => !p.owner && ['jar', 'ter', 'oce'].includes(p.type) && p.size >= 3 && !SY(p.sys).owner && !p.st && SY(p.sys).r > 190
+  const ok = G.planets.filter(p => !p.owner && ['jar', 'ter', 'oce'].includes(p.type) && p.size >= 3 && !SY(p.sys).owner && !SY(p.sys).sta && SY(p.sys).r > 190
     && taken.every(s => Math.hypot(s.x - SY(p.sys).x, s.z - SY(p.sys).z) > 75 * Math.max(.3, (G.R || 430) / 430)));
   // plus de monde sûr : on suggère les mondes viables les moins risqués (le joueur tente sa chance)
   const pool = ok.length ? ok : G.planets.filter(p => !startWhy(p.id)).sort((a, b) => startRisk(a.id).length - startRisk(b.id).length || habOf(b) * b.size - habOf(a) * a.size).slice(0, 12);

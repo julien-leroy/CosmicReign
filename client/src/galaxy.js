@@ -399,8 +399,8 @@ function buildTerritory() {
       arr.push(P1[0], -4.4, P1[1], Q1[0], -4.4, Q1[1]);
     }
   }
-  for (const p of G.planets) if (p.st && F(p.st.o)) { const s = SY(p.sys);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(7.5, 8.4, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({color: F(p.st.o).color, transparent: true, opacity: .8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide}));
+  for (const s of G.systems) if (s.sta && F(s.sta.o)) {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(7.5, 8.4, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({color: F(s.sta.o).color, transparent: true, opacity: .8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide}));
     ring.position.set(s.x, (s.y || 0) - 1, s.z); T.add(ring);
   }
   for (const fid in fills) {
