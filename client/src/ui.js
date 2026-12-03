@@ -7,8 +7,9 @@ import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates,
   generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites, foodOf, startWhy, startRisk, worldOpen, freeWorlds, stamMs, allyProj} from './state.js';
 import {startBuild, cancelBuild, startProj, startResearch, queueShips, launch, travelTime, inRange, maxShield, zonePower, defPower, zoneMult,
   rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, capCost, CAP_CD, dispatch, OFFER, score, fleetCargo, fleetStam, fleetStamMax, turretStats, GOALS, openRaids, canJoinRaid, raidWindow, atkWait} from './sim.js';
-import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt, saveCam, restoreCam, diveTo, vignette, riseFrom} from './galaxy.js';
-import {PV, openPlanet, closePlanet, planetView, focusBuilding, planetIntro} from './planet.js';
+import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt, saveCam, restoreCam, diveTo, vignette, riseFrom, planetOnMap} from './galaxy.js';
+import {PV, openPlanet, closePlanet, planetView, focusBuilding, planetIntro, planetCenter} from './planet.js';
+import {tunnel} from './tunnel.js';
 
 const $ = s => document.querySelector(s);
 // mode en ligne : branché par main.js quand le jeu est servi par un serveur Cosmic Reign
@@ -605,6 +606,7 @@ export function goPlanet(pid, emerge) {
   if (UI.view === 'map') saveCam();
   UI.view = 'planet'; UI.comp = zero(); openPlanet(pid, emerge); $('#tip').style.display = 'none'; document.body.classList.remove('sheet-full');
   const land = () => { setGalaxyVisible(false); planetIntro(); vignette(false); };
+  if (!window.__CR_NOANIM) { tunnel('in', () => (fromMap && planetOnMap(pid)) || planetCenter(), () => planetCenter()); }
   if (fromMap && !window.__CR_NOANIM) diveTo(pid, land); else { setGalaxyVisible(false); if (!window.__CR_NOANIM) { vignette(true); setTimeout(land, 200); } }
   if (P(pid).owner !== 'me') UI.ptab = 'b';
   renderAll(true);
@@ -766,7 +768,10 @@ bus.on('pick', o => {
   if (again) { goPlanet(o.id); return; }
   GX.sel = o; renderAll();
 });
-bus.on('dpick', o => { if (o.k === 's') focusOn(o, 70); else if (o.k === 'z') focusOn(o, 160); });
+bus.on('dpick', o => {
+  if (o.k === 'p') { if (GX.target) { bus.emit('pick', o); return; } GX.sel = o; goPlanet(o.id); return; } // double clic sur une planète : on entre dedans
+  if (o.k === 's') focusOn(o, 70); else if (o.k === 'z') focusOn(o, 160);
+});
 bus.on('rclick', () => { if (GX.target) { const f = GX.target.from; GX.target = null; goPlanet(f); } });
 bus.on('hover', (o, x, y) => {
   const tip = $('#tip'); tip.classList.remove('wide'); if (!o || UI.view !== 'map') { tip.style.display = 'none'; return; }
@@ -789,6 +794,7 @@ bus.on('pclick', h => { sheetUp(); if (h.k === 'b' && P(PV.pid).owner === 'me') 
 bus.on('galaxyIn', pid => { if (UI.view !== 'map' || GX.target) return; GX.sel = {k: 'p', id: pid}; goPlanet(pid); });
 bus.on('planetOut', () => {
   if (UI.view !== 'planet' || UI.outing) return; const pid = PV.pid; UI.outing = true; vignette(true);
+  tunnel('out', () => planetCenter(), () => UI.view === 'map' ? planetOnMap(pid) : null);
   setTimeout(() => { UI.outing = false; goMap(); GX.sel = {k: 'p', id: pid}; riseFrom(pid); vignette(false); renderAll(true); }, 200);
 });
 bus.on('modal', m => modal(m));

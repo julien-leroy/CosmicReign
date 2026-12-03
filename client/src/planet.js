@@ -603,13 +603,19 @@ const shipGeo = (() => { const g = new THREE.ConeGeometry(.12, .45, 4); g.rotate
 // caméra libre autour du globe (« trackball ») : aucune butée aux pôles, inertie douce
 class FreeOrbit {
   constructor(cam, el) {
-    Object.assign(this, {cam, el, target: new THREE.Vector3(), minDistance: 1, maxDistance: 100, rotateSpeed: .5, zoomSpeed: .9, vx: 0, vy: 0, drag: null, zoomTo: null});
-    // deux doigts : pincer pour zoomer (la rotation est suspendue pendant le geste)
+    Object.assign(this, {cam, el, target: new THREE.Vector3(), minDistance: 1, maxDistance: 100, rotateSpeed: .5, zoomSpeed: .9, vx: 0, vy: 0, drag: null, zoomTo: null, tilt: 0, orient: null});
+    // deux doigts : pincer pour zoomer, tourner les doigts pour pivoter la vue, glisser verticalement pour incliner (comme une carte)
     this.pts = new Map();
     const pinch = () => { const [a, b] = [...this.pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
-    el.addEventListener('pointerdown', e => { this.pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); if (this.pts.size === 2) { this.drag = null; this.pd = pinch(); return; } if (e.button !== 0 && e.pointerType === 'mouse') return; this.drag = {x: e.clientX, y: e.clientY, id: e.pointerId}; this.vx = this.vy = 0; });
-    addEventListener('pointermove', e => { if (!this.pts.has(e.pointerId)) return; this.pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); if (this.pts.size === 2 && this.pd) { const d = pinch(), len = this.cam.position.distanceTo(this.target); this.zoomTo = clamp((this.zoomTo || len) * this.pd / Math.max(1, d), this.minDistance, this.maxDistance); this.pd = d; } });
-    const up = e => { this.pts.delete(e.pointerId); if (this.pts.size < 2) this.pd = null; };
+    const two = () => { const [a, b] = [...this.pts.values()]; return {ang: Math.atan2(b.y - a.y, b.x - a.x), my: (a.y + b.y) / 2}; };
+    el.addEventListener('contextmenu', e => e.preventDefault());
+    el.addEventListener('pointerdown', e => { this.pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); if (this.pts.size === 2) { this.drag = null; this.pd = pinch(); this.g2 = two(); return; } if (e.pointerType === 'mouse' && e.button === 2) { this.orient = {x: e.clientX, y: e.clientY, id: e.pointerId}; return; } if (e.button !== 0 && e.pointerType === 'mouse') return; this.drag = {x: e.clientX, y: e.clientY, id: e.pointerId}; this.vx = this.vy = 0; });
+    addEventListener('pointermove', e => { if (!this.pts.has(e.pointerId)) return; this.pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); if (this.pts.size === 2 && this.pd) { const d = pinch(), len = this.cam.position.distanceTo(this.target); this.zoomTo = clamp((this.zoomTo || len) * this.pd / Math.max(1, d), this.minDistance, this.maxDistance); this.pd = d;
+      const g = two(); if (this.g2) { let da = g.ang - this.g2.ang; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI; this.roll(da); this.tiltBy((g.my - this.g2.my) * -2.4 / Math.max(300, el.clientHeight)); } this.g2 = g; } });
+    // clic droit glissé (PC) : horizontal pour pivoter la vue, vertical pour incliner
+    addEventListener('pointermove', e => { const o = this.orient; if (!o || o.id !== e.pointerId) return; this.roll((e.clientX - o.x) * 3.2 / Math.max(300, el.clientWidth)); this.tiltBy((e.clientY - o.y) * -2.4 / Math.max(300, el.clientHeight)); o.x = e.clientX; o.y = e.clientY; });
+    addEventListener('pointerup', e => { if (this.orient && this.orient.id === e.pointerId) this.orient = null; });
+    const up = e => { this.pts.delete(e.pointerId); if (this.pts.size < 2) this.pd = this.g2 = null; };
     addEventListener('pointerup', up); addEventListener('pointercancel', up);
     addEventListener('pointermove', e => { const d = this.drag; if (!d || d.id !== e.pointerId) return; const k = 2.6 / Math.max(300, el.clientHeight) * this.rotateSpeed / .5; this.vx = -(e.clientX - d.x) * k; this.vy = -(e.clientY - d.y) * k; this.apply(this.vx, this.vy); d.x = e.clientX; d.y = e.clientY; });
     addEventListener('pointerup', e => { if (this.drag && this.drag.id === e.pointerId) this.drag = null; });
@@ -619,6 +625,8 @@ class FreeOrbit {
     addEventListener('pointermove', e => { if (this.pts.size !== 2 || !this.pts.has(e.pointerId)) { this.lp = null; return; } const [a, b] = [...this.pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (this.lp && d < this.lp && this.cam.position.distanceTo(this.target) >= this.maxDistance - .08 && !(R && R.intro)) out((this.lp - d) / 120); this.lp = d; });
     el.addEventListener('wheel', e => { e.preventDefault(); const len = this.cam.position.distanceTo(this.target); this.zoomTo = clamp((this.zoomTo || len) * Math.exp(Math.sign(e.deltaY) * Math.min(.3, Math.abs(e.deltaY) * .0012 * this.zoomSpeed)), this.minDistance, this.maxDistance); }, {passive: false});
   }
+  roll(a) { const d = this.cam.position.clone().sub(this.target).normalize(); this.cam.up.applyAxisAngle(d, a); this.cam.lookAt(this.target); }
+  tiltBy(v) { this.tilt = clamp(this.tilt + v, -.8, .75); }
   apply(ax, ay) {
     const c = this.cam; c.updateMatrixWorld(); const up = new THREE.Vector3().setFromMatrixColumn(c.matrixWorld, 1).normalize(), right = new THREE.Vector3().setFromMatrixColumn(c.matrixWorld, 0).normalize();
     const q = new THREE.Quaternion().setFromAxisAngle(up, ax).multiply(new THREE.Quaternion().setFromAxisAngle(right, ay));
@@ -1097,14 +1105,14 @@ function tiltCam() {
   // l'inclinaison ne commence qu'une fois que la planète (nuages compris) ne tient plus entière à l'écran ; avant, le zoom reste centré
   const side = innerWidth > 900 ? 430 : 0, asp = Math.max(.3, (innerWidth - side) / innerHeight), hv = c.fov * Math.PI / 360, hh = Math.atan(Math.tan(hv) * asp), fit = RP * 1.22 / Math.sin(Math.min(hv, hh));
   const L = c.position.length(), near = R.ctl.minDistance, far = Math.max(near + .5, Math.min(R.intro ? R.intro.max : R.ctl.maxDistance, fit)), u = clamp(Math.log(far / L) / Math.log(far / near), 0, 1), t = u * u;
-  if (t <= .0005) return;
+  const ut = R.ctl.tilt || 0; if (t <= .0005 && ut <= 0) return;
   _d.copy(c.position).normalize(); _u.copy(c.up).addScaledVector(_d, -c.up.dot(_d)); if (_u.lengthSq() < 1e-8) return; _u.normalize();
-  const a = t * .92, h = L - RP, x = 2.6 * t;
+  const a = clamp(t * .92 + ut * (.35 + .65 * t), 0, 1.35), h = L - RP, x = 2.6 * t;
   rc.position.copy(_d).multiplyScalar(RP + h).addScaledVector(_u, -x);
   _t.copy(rc.position).addScaledVector(_d, -Math.cos(a)).addScaledVector(_u, Math.sin(a));
   rc.up.copy(_d).multiplyScalar(Math.sin(a)).addScaledVector(_u, Math.cos(a)); rc.lookAt(_t);
 }
-export function planetIntro() { if (!R || !PV.open) return; R.fly = null; R.intro = {t0: performance.now(), dur: 1700, from: 150, to: R.ctl.maxDistance, max: R.ctl.maxDistance}; R.ctl.maxDistance = 200; R.cam.position.setLength(150); if (PV.emerge) PV.t0 = performance.now() + 2600; } // à la fondation, le village naît une fois la caméra posée
+export function planetIntro() { if (!R || !PV.open) return; R.fly = null; R.ctl.tilt = 0; R.intro = {t0: performance.now(), dur: 1700, from: 150, to: R.ctl.maxDistance, max: R.ctl.maxDistance}; R.ctl.maxDistance = 200; R.cam.position.setLength(150); if (PV.emerge) PV.t0 = performance.now() + 2600; } // à la fondation, le village naît une fois la caméra posée
 function flyTo(dir, dist) { R.ctl.vx = R.ctl.vy = 0; R.ctl.zoomTo = null; R.fly = {dir: dir.clone().normalize(), dist: dist || clamp(R.cam.position.length(), RP + 3, 17)}; }
 export function planetView(mode) {
   if (!R || !PV.open) return null;
@@ -1116,6 +1124,9 @@ export function planetView(mode) {
   return `${k === 'M' ? 'Filon de métal' : 'Gisement de cristaux'} ${n + 1}/${list.length} · richesse ×${s.rich}`;
 }
 export function closePlanet() { if (R && PV.open) R.lastLen = R.cam.position.length(); PV.open = false; if (R) R.renderer.domElement.style.display = 'none'; }
+export function planetCenter() { // centre écran du globe (il est décalé par le panneau latéral ou, sur téléphone, remonté)
+  if (!R) return null; const v = new THREE.Vector3().project(R.rcam || R.cam); return {x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight};
+}
 export function planetScreen(k) { // position écran d'un bâtiment (pour le tutoriel)
   const o = R && R.blds && R.blds.find(b => b.userData.k === k); if (!o) return null;
   const v = o.getWorldPosition(new THREE.Vector3()).project(R.rcam || R.cam); return {x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight};

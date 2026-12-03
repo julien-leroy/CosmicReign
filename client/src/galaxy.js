@@ -235,9 +235,13 @@ export function initGalaxy(canvas) {
     if (!down) return; const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), b = down.b; down = null;
     if (moved > 6) return;
     if (b === 2) { bus.emit('rclick'); return; }
-    if (b === 0) bus.emit('pick', pickAt(e.clientX, e.clientY));
+    if (b !== 0) return;
+    // double clic / double tap : la caméra a pu glisser après le premier clic (centrage), on garde donc l'objet du premier
+    const now = performance.now(), touch = e.pointerType !== 'mouse', L = lastTap;
+    const h = pickAt(e.clientX, e.clientY, touch ? 26 : 14);
+    if (L && now - L.t < 420 && Math.hypot(e.clientX - L.x, e.clientY - L.y) < (touch ? 40 : 24) && (h || L.h)) { lastTap = null; bus.emit('dpick', L.h || h); return; }
+    lastTap = {t: now, x: e.clientX, y: e.clientY, h}; bus.emit('pick', h);
   });
-  canvas.addEventListener('dblclick', e => { const h = pickAt(e.clientX, e.clientY); if (h) bus.emit('dpick', h); });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
 }
 const pick2 = a => a[Math.floor(Math.random() * a.length)];
@@ -469,16 +473,23 @@ function updateDetail(t) {
 }
 
 // ---------- picking en espace écran ----------
+// position écran d'une planète sur la carte (centre du tunnel de plongée)
+export function planetOnMap(pid) {
+  if (!R || !st.G) return null; const p = P(pid), d = R.detail.get(p.sys), q = d && d.planets.find(x => x.p.id === pid);
+  const w = q ? q.m.getWorldPosition(new THREE.Vector3()) : (() => { const s = SY(p.sys); return new THREE.Vector3(s.x, s.y || 0, s.z); })();
+  return scr(w.x, w.y, w.z);
+}
 function scr(x, y, z) { R.v.set(x, y, z).project(R.cam); if (R.v.z > 1) return null; return {x: (R.v.x + 1) / 2 * innerWidth, y: (1 - R.v.y) / 2 * innerHeight}; }
-export function pickAt(x, y) {
+let lastTap = null;
+export function pickAt(x, y, rad = 14) {
   if (!R || !st.G) return null;
   let best = null, bd = 1e9;
   if (R.detailK > .3) for (const [sid, d] of R.detail) for (const q of d.planets) {
     const w = q.m.getWorldPosition(new THREE.Vector3()), s = scr(w.x, w.y, w.z); if (!s) continue;
-    const dd = Math.hypot(s.x - x, s.y - y); if (dd < 14 && dd < bd) { bd = dd; best = {k: 'p', id: q.p.id}; }
+    const dd = Math.hypot(s.x - x, s.y - y); if (dd < rad && dd < bd) { bd = dd; best = {k: 'p', id: q.p.id}; }
   }
   if (best) return best;
-  for (const s of st.G.systems) { const p = scr(s.x, s.y, s.z); if (!p) continue; const dd = Math.hypot(p.x - x, p.y - y); if (dd < 16 && dd < bd) { bd = dd; best = {k: 's', id: s.id}; } }
+  for (const s of st.G.systems) { const p = scr(s.x, s.y, s.z); if (!p) continue; const dd = Math.hypot(p.x - x, p.y - y); if (dd < rad + 2 && dd < bd) { bd = dd; best = {k: 's', id: s.id}; } }
   for (const z of st.G.zones) { const p = scr(z.x, z.y, z.z); if (!p) continue; const dd = Math.hypot(p.x - x, p.y - y); if (dd < 22 && dd < bd) { bd = dd; best = {k: 'z', id: z.id}; } }
   return best;
 }
@@ -489,10 +500,11 @@ export function diveTo(pid, done) {
   const to = q ? q.m.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(sys.x, sys.y || 0, sys.z);
   const off = R.cam.position.clone().sub(R.ctl.target);
   R.focus = null; R.dive = {el: 0, dur: 200, fT: R.ctl.target.clone(), tT: to, L0: off.length(), L1: Math.max(1.4, planetR(p) * 2.2), dir: off.normalize(), done};
-  document.getElementById('c').style.zIndex = 1; vignette(true);
+  document.getElementById('c').style.zIndex = 1;
 }
 // vignette : un cadre sombre qui se referme très vite (fin de la plongée) puis se rouvre sur la planète
 export function vignette(close) {
+  return; /* remplacé par l'effet tunnel (tunnel.js) */
   const w = document.getElementById('warp'), c = w && w.firstElementChild; if (!c) return;
   if (close) { w.style.visibility = 'visible'; c.style.transition = 'none'; c.style.transform = 'scale(1)'; c.getBoundingClientRect(); c.style.transition = 'transform 200ms cubic-bezier(.55,0,1,.45)'; c.style.transform = 'scale(0)'; }
   else { c.style.transition = 'transform 650ms cubic-bezier(.2,.7,.3,1)'; c.style.transform = 'scale(1)'; clearTimeout(w._t); w._t = setTimeout(() => { w.style.visibility = 'hidden'; }, 700); }
