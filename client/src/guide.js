@@ -4,7 +4,7 @@ import {BLD, BORDER, PROJ, TECH, SHIP, SK, ZT, ARTS, DOCS, PT} from './data.js';
 const $ = s => document.querySelector(s);
 const cost = c => Object.entries(c).map(([k, v]) => `<span class="r"><i class="res-${k}"></i>${v.toLocaleString('fr-FR')}</span>`).join(' ');
 const time = s => s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toLocaleString('fr-FR', {maximumFractionDigits: 1})} h`;
-const table = (id, head, rows) => { $(id).innerHTML = `<table><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`; };
+const table = (id, head, rows) => { $(id).innerHTML = `<table><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td data-l="${head[i]}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`; };
 const reqB = req => req ? Object.entries(req).map(([k, l]) => `${BLD[k].n} ${l}`).join(', ') : '';
 const reqT = req => Object.entries(req || {}).map(([k, l]) => `${TECH[k].n} ${l}`).join(', ');
 
