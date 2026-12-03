@@ -220,30 +220,45 @@ function tabBuild(p) {
   const wq = p.wq || [], cap = waitCap(me);
   if (wq.length) h += `<h3>File d’attente (${wq.length}/${cap})</h3>` + wq.map((k, i) => `<div class="row"><span>${i + 1}. ${BLD[k].n}</span><span>${i === 0 && p.wqStall ? '<span class="mut sm">en attente de ressources</span> ' : ''}<button class="btn sm" data-act="unqueue" data-v="${i}" title="Retirer de la file">×</button></span></div>`).join('');
   else if (!cap) h += `<p class="mut sm">Pas de file d’attente : un seul ordre à la fois. La recherche Logistique ajoute une place de file par niveau.</p>`;
+  let hidB = 0;
   for (const k of BORDER) {
     const b = BLD[k], L = p.b[k] || 0, lvl = L + 1, req = bReq(p, k), c = bCost(p, k, lvl), inq = p.q.some(q => q.k === k);
     if (b.cap && me.capital !== p.id) continue;
+    if (!SET.showAll && !nearB(p, k)) { hidB++; continue; }
     const busy = p.q.length >= qSlots(p) || inq || wq.length, canQ = busy && wq.length < cap, full = busy && !canQ;
     h += `<div class="bld" data-b="${k}" id="bld-${k}"><div class="fh"><b>${b.n} <span class="lv">${L ? 'niv. ' + L : 'non construit'}</span></b>${req ? `<span class="mut sm">${esc(req)}</span>` : `${inq ? '<span class="chip">En cours</span> ' : ''}${!inq || cap ? `<button class="btn sm ${L || canQ ? '' : 'pri'}" data-act="build" data-v="${k}" ${full || (!canQ && !canPay(me, c)) ? 'disabled' : ''} title="${canQ ? 'Payé au démarrage de la construction' : ''}">${canQ ? 'Mettre en file' : L ? 'Améliorer' : 'Construire'}</button>` : ''}`}</div>
       <small>${b.d}${b.wk ? ` · ${b.wk} M travailleurs/niv.` : ''}${LOADTXT(k)}</small><small>${costHTML(me, c)} · ${rt(bTime(k, lvl))}</small></div>`;
   }
+  h += eyeBtn(hidB);
   if (me.capital !== p.id) {
     const cc = capCost(me), wait = CAP_CD - (G().t - me.capMoveT);
     h += `<h3>Gouvernement</h3><div class="bld"><div class="fh"><b>Élire comme capitale</b><button class="btn sm" data-act="capmove" ${wait > 0 || !canPay(me, cc) ? 'disabled' : ''}>Déménager ici</button></div><small>Transfère le gouvernement et le Centre administratif sur ${esc(p.name)}. Utile quand votre capitale s’épuise.${wait > 0 ? ` Disponible dans ${rt(wait)}.` : ''}</small><small>${costHTML(me, cc)}</small></div>`;
   }
   return h;
 }
+// affichage progressif : on ne montre que ce qui est disponible ou à un niveau près ; l'œil révèle le reste
+const gapB = (p, req) => { let n = 0; for (const r in req || {}) n += Math.max(0, req[r] - (p.b[r] || 0)); return n; };
+const gapT = (f, req) => { let n = 0; for (const r in req || {}) n += Math.max(0, req[r] - (f.tech[r] || 0)); return n; };
+const nearB = (p, k) => (p.b[k] || 0) > 0 || gapB(p, BLD[k].req) <= 1;
+const nearP = (p, k) => !!p.proj[k] || gapB(p, PROJ[k].req.b) + gapT(F(p.owner), PROJ[k].req.t) <= 1;
+const nearS = (f, p, k) => Math.max(0, SHIP[k].cha - (p.b.cha || 0)) + gapT(f, SHIP[k].req) <= 1;
+const nearT = (f, k) => f.tech[k] > 0 || techCap(f, k) > 0;
+const EYE = '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z"/><circle cx="10" cy="10" r="2.4"/></svg>';
+const eyeBtn = n => n || SET.showAll ? `<button class="eye ${SET.showAll ? 'on' : ''}" data-act="showall" title="${SET.showAll ? 'Masquer ce qui est encore loin d’être disponible' : 'Afficher aussi ce qui est encore loin d’être disponible'}">${EYE}<span>${SET.showAll ? 'tout est affiché' : n + ' masqué' + (n > 1 ? 's' : '')}</span></button>` : '';
 function LOADTXT(k) { const v = {mine: .6, raf: .6, cen: .45, ars: .3, cha: .3, pro: .2, def: .1, lab: .1, gov: .1}[k]; return v ? ` · pollution ${v}/niv.` : k === 'eco' ? ' · dépollue' : ''; }
 function tabProj(p) {
   const me = F('me'); let h = '';
   if (p.pq) h += `<h3>Projet en cours</h3><div class="row"><span>${PROJ[p.pq.k].n}</span><span>${rt(p.pq.t)}</span></div>${bar(1 - p.pq.t / p.pq.T, '#ffd36a')}`;
   h += `<p class="mut">Les projets sont de grands chantiers uniques qui transforment durablement la planète. Un seul à la fois.</p>`;
-  let megaH = false;
+  let megaH = false, hidP = 0;
   for (const k in PROJ) {
     const x = PROJ[k], done = p.proj[k], req = projReq(p, k);
+    if (!SET.showAll && !nearP(p, k)) { hidP++; continue; }
     if (x.mega && !megaH) { megaH = true; h += `<h3>Mégastructures</h3><p class="mut sm">Les chantiers de fin de partie. Ils demandent des noyaux exotiques, qu’on n’obtient qu’en abattant les menaces communes lors de raids à plusieurs.</p>`; }
     h += `<div class="bld" data-p="${k}"><div class="fh"><b>${x.n}</b>${done ? '<span class="chip" style="--c:#4fe39a">Achevé</span>' : req ? `<span class="mut sm">${esc(req)}</span>` : `<button class="btn sm" data-act="proj" data-v="${k}" ${p.pq || !canPay(me, x.base) ? 'disabled' : ''}>Lancer</button>`}</div><small>${x.d}</small>${done ? '' : `<small>${costHTML(me, x.base)} · ${rt(x.t)}</small>`}</div>`;
   }
+  if (h.indexOf('class="bld"') < 0 && !SET.showAll) h += `<div class="hint">Aucun projet n’est encore à votre portée : ils se débloquent avec le niveau des bâtiments.</div>`;
+  h += eyeBtn(hidP);
   return h;
 }
 function tabYard(p) {
@@ -251,11 +266,14 @@ function tabYard(p) {
   if (!p.b.cha) return `<div class="hint">Construisez un Chantier spatial sur cette planète pour produire des vaisseaux.</div>`;
   if (p.yard.length) h += `<h3>File du chantier</h3>` + p.yard.map((y, i) => `<div class="row"><span>${y.n} × ${SHIP[y.k].n}</span><span>${i === 0 ? rt(y.t / (1 + .25 * (p.b.cha - 1))) + ' / unité' : 'en attente'}</span></div>${i === 0 ? bar(1 - y.t / y.T) : ''}`).join('');
   if (me.short) h += `<div class="hint warn">Pénurie d’énergie : le chantier est à l’arrêt.</div>`;
+  let hidS = 0;
   for (const k of SK) {
+    if (!SET.showAll && !nearS(me, p, k)) { hidS++; continue; }
     const s = SHIP[k], req = shipReq(me, p, k), c = shipCost(me, p, k), c5 = {}; for (const r in c) c5[r] = c[r] * 5;
     h += `<div class="bld" data-b="cha"><div class="fh"><b>${s.n}</b>${req ? `<span class="mut sm">${esc(req)}</span>` : `<span><button class="btn sm" data-act="ship" data-v="${k}" data-n="1" ${canPay(me, c) ? '' : 'disabled'}>+1</button> <button class="btn sm" data-act="ship" data-v="${k}" data-n="5" ${canPay(me, c5) ? '' : 'disabled'}>+5</button></span>`}</div>
       <small>${s.d}${s.atk ? ` · attaque ${s.atk} · coque ${s.hp}` : ''}${s.up ? ` · entretien ${s.up * 2} E/h` : ''} · soute ${s.cargo}</small><small>${costHTML(me, c)} · ${rt(s.t)}</small></div>`;
   }
+  h += eyeBtn(hidS);
   return h;
 }
 function tabFleet(p) {
@@ -319,11 +337,15 @@ function drTech() {
   const me = F('me'); let h = '';
   if (me.rq) h += `<div class="card on"><div class="fh"><b>${TECH[me.rq.k].n} niveau ${me.rq.lvl}</b><span>${rt(me.rq.t)}</span></div>${bar(1 - me.rq.t / me.rq.T)}</div>`;
   else h += `<div class="hint">Aucune recherche en cours. Une seule recherche à la fois pour tout l’empire.</div>`;
+  const lockedBy = new Set(); let hidT = 0;
   for (const k in TECH) {
+    if (!SET.showAll && !nearT(me, k)) { hidT++; lockedBy.add(BLD[TECH[k].bld].n); continue; }
     const t = TECH[k], L = me.tech[k], cap = techCap(me, k), c = techCost(k, L + 1);
     const blocked = cap < L + 1 ? `Requiert ${BLD[t.bld].n} ${L + 1}` : null;
     h += `<div class="card"><div class="fh"><b>${t.n} <span class="lv">niv. ${L}</span></b>${blocked ? `<span class="mut sm">${esc(blocked)}</span>` : `<button class="btn sm pri" data-act="research" data-v="${k}" ${me.rq || !canPay(me, c) ? 'disabled' : ''}>Rechercher</button>`}</div><small>${t.d}</small><small>${costHTML(me, c)} · ${rt(techTime(k, L + 1))}</small></div>`;
   }
+  if (hidT) h += `<p class="mut sm">${hidT} recherche${hidT > 1 ? 's' : ''} se débloquer${hidT > 1 ? 'ont' : 'a'} avec : ${[...lockedBy].join(', ')}.</p>`;
+  h += eyeBtn(hidT);
   return h;
 }
 const fmtS = v => (v < 1.05 ? '1' : v.toFixed(1).replace('.', ',').replace(',0', '')) + ' s';
@@ -636,6 +658,7 @@ function act(b) {
     case 'help': showHelp(); break;
     case 'msgs': UI.msgOpen = !UI.msgOpen; saveSettings({msgOpen: UI.msgOpen}); last.mlist = null; break;
     case 'mch': UI.mch = v; last.mlist = null; break;
+    case 'showall': saveSettings({showAll: !SET.showAll}); for (const k in last) last[k] = null; break;
     case 'acontrib': { const P_ = APROJ[v], j = allyProj('me', b.dataset.f)[v] || {paid: {M: 0, E: 0, C: 0}}, k = +b.dataset.r, me = F('me'), give = {};
       for (const r in P_.cost) give[r] = Math.floor(Math.min(me.res[r], Math.max(0, P_.cost[r] - (j.paid[r] || 0)) * k));
       err(doAction('acontrib', {f: b.dataset.f, k: v, give})); last.drawer = null; break; }
