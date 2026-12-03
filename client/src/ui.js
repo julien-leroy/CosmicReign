@@ -7,8 +7,8 @@ import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates,
   generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites, foodOf, startWhy, startRisk, worldOpen, freeWorlds, stamMs, allyProj} from './state.js';
 import {startBuild, cancelBuild, startProj, startResearch, queueShips, launch, travelTime, inRange, maxShield, zonePower, defPower, zoneMult,
   rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, capCost, CAP_CD, dispatch, OFFER, score, fleetCargo, fleetStam, fleetStamMax, turretStats, GOALS, openRaids, canJoinRaid, raidWindow, atkWait} from './sim.js';
-import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt, saveCam, restoreCam} from './galaxy.js';
-import {PV, openPlanet, closePlanet, planetView, focusBuilding} from './planet.js';
+import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt, saveCam, restoreCam, diveTo} from './galaxy.js';
+import {PV, openPlanet, closePlanet, planetView, focusBuilding, planetIntro} from './planet.js';
 
 const $ = s => document.querySelector(s);
 // mode en ligne : branché par main.js quand le jeu est servi par un serveur Cosmic Reign
@@ -576,9 +576,13 @@ function renderCrumb() {
 }
 
 // ================= NAVIGATION =================
+// entrée dans une planète : depuis la carte, la caméra plonge vers elle ; puis on arrive de loin jusqu'à la vue d'ensemble
 export function goPlanet(pid, emerge) {
+  const fromMap = UI.view === 'map' && GX.visible;
   if (UI.view === 'map') saveCam();
-  UI.view = 'planet'; UI.comp = zero(); setGalaxyVisible(false); openPlanet(pid, emerge); $('#tip').style.display = 'none'; document.body.classList.remove('sheet-full');
+  UI.view = 'planet'; UI.comp = zero(); openPlanet(pid, emerge); $('#tip').style.display = 'none'; document.body.classList.remove('sheet-full');
+  const land = () => { setGalaxyVisible(false); planetIntro(); const w = $('#warp'); if (w) { w.style.transition = 'opacity 600ms ease-out'; w.style.opacity = 0; } };
+  if (fromMap && !window.__CR_NOANIM) diveTo(pid, land); else { setGalaxyVisible(false); if (!window.__CR_NOANIM) { const w = $('#warp'); if (w) { w.style.transition = 'none'; w.style.opacity = .85; requestAnimationFrame(() => land()); } else land(); } }
   if (P(pid).owner !== 'me') UI.ptab = 'b';
   renderAll(true);
 }

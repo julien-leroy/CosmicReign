@@ -1,4 +1,4 @@
-import {planetLook} from './terrain.js';
+import {planetLook, gen, dirFromUV} from './terrain.js';
 // ===== Carte galactique (Three.js) : disque spiral en relief, nébuleuses, niveaux de détail =====
 import {PT, STARS, ZT} from './data.js';
 import {st, F, P, SY, Z, majors, owned, range, bus, esc, rnd, clamp} from './state.js';
@@ -376,6 +376,29 @@ function buildTerritory() {
 
 // ---------- niveau de détail : systèmes planétaires ----------
 const planetR = p => .45 + p.size * .17 + (p.type === 'gaz' ? .45 : 0);
+// Splendeur : chaque planète vue de près porte une carte grossière de son vrai terrain (continents, mers, calottes, bandes des géantes)
+// calculée à partir du même générateur que la vue planète, en 96 × 48, une planète par image pour ne jamais saccader
+const PTEX = new Map();
+function planetTex(p) {
+  const key = p.id + ':' + p.seed + ':' + p.type; if (PTEX.has(key)) return PTEX.get(key);
+  const W = 96, H = 48, c = document.createElement('canvas'); c.width = W; c.height = H; const ctx = c.getContext('2d'), img = ctx.createImageData(W, H), L = planetLook(p), g = gen(p);
+  const mix = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k], sm = (e0, e1, x) => { const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+  const caps = ['jar', 'ter', 'oce', 'des', 'tox'].includes(p.type);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const lat = (.5 - (y + .5) / H) * Math.PI, d = dirFromUV((x + .5) / W, lat); let col;
+    if (p.type === 'gaz') { const b = Math.sin(lat * 9 + g.fbm(g.n1, d[0] * 2, d[1] * 6, d[2] * 2, 3) * 3); col = mix(L.g1, L.g2, b * .5 + .5); col = mix(col, L.peak, sm(.75, .95, g.fbm(g.n2, d[0] * 3, d[1] * 3, d[2] * 3, 2) * .5 + .5) * .5); }
+    else {
+      const i = g.info(...d);
+      if (!i.land) col = mix(L.liqDeep, L.liq, sm(-.25, -.05, i.alt));
+      else { col = mix(L.g1, L.g2, sm(.45, .6, i.moist)); if (g.sea != null) col = mix(L.sand, col, sm(.02, .06, i.alt)); col = mix(col, L.rock, sm(.3, .4, i.alt)); col = mix(col, L.peak, sm(.6, .7, i.alt)); }
+      if (caps) col = mix(col, L.peak, sm(1.2, 1.3, Math.abs(lat) + (i.moist - .5) * .2) * .9);
+    }
+    const o = (y * W + x) * 4; img.data[o] = col[0] * 255; img.data[o + 1] = col[1] * 255; img.data[o + 2] = col[2] * 255; img.data[o + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(c); t.anisotropy = 2;
+  if (PTEX.size > 160) PTEX.delete(PTEX.keys().next().value);
+  PTEX.set(key, t); return t;
+}
 const orbitR = i => 4.2 + i * 3.1;
 function detailFor(s) {
   const g = new THREE.Group(); const planets = [];
@@ -384,7 +407,12 @@ function detailFor(s) {
     const pts = []; for (let k = 0; k <= 64; k++) { const a = k / 64 * 6.283; pts.push(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r)); }
     g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color: 0x6a7ab8, transparent: true, opacity: .28})));
     const m = new THREE.Mesh(new THREE.SphereGeometry(planetR(p), 20, 14), (() => { const L = planetLook(p), c = new THREE.Color(...(p.type === 'oce' || p.type === 'jar' || p.type === 'ter' ? L.liq.map((v, i) => v * .5 + L.g1[i] * .5) : L.g1)); return new THREE.MeshLambertMaterial({color: c, emissive: c.clone().multiplyScalar(.25)}); })());
-    g.add(m);
+    g.add(m); m.rotation.y = p.seed % 6.28;
+    // Splendeur : vraie carte du terrain (calculée plus tard, une planète par image) et halo d'atmosphère
+    if ((Q().fx || 0) >= 1) {
+      R.texQ = R.texQ || []; R.texQ.push({p, m});
+      const L = planetLook(p); if (L.atmo && p.type !== 'ast') { const h = new THREE.Sprite(new THREE.SpriteMaterial({map: R.soft, color: new THREE.Color(...L.atmo), transparent: true, opacity: .35, depthWrite: false, blending: THREE.AdditiveBlending})); h.scale.setScalar(planetR(p) * 3.1); m.add(h); }
+    }
     let ring = null;
     if (p.owner) { ring = new THREE.Mesh(new THREE.RingGeometry(planetR(p) + .45, planetR(p) + .75, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({color: F(p.owner).color, side: THREE.DoubleSide, transparent: true})); g.add(ring); }
     planets.push({p, m, ring, r});
@@ -403,8 +431,10 @@ function updateDetail(t) {
   for (const [, d] of R.detail) for (const q of d.planets) {
     const a = q.p.ang + t * .02 / (q.p.orb + 1); q.m.position.set(Math.cos(a) * q.r, 0, Math.sin(a) * q.r);
     if (q.ring) q.ring.position.copy(q.m.position);
-    q.m.material.opacity = k; q.m.material.transparent = k < 1;
+    q.m.material.opacity = k; q.m.material.transparent = k < 1; q.m.rotation.y += .0025;
   }
+  // une texture de terrain par image au plus
+  if (R.texQ && R.texQ.length) { const j = R.texQ.shift(); if (j.m.parent) { const tx = planetTex(j.p); j.m.material.map = tx; j.m.material.color.set(0xffffff); j.m.material.emissive.set(0x0b0d14); j.m.material.needsUpdate = true; } }
   R.detailK = k;
 }
 
@@ -421,6 +451,25 @@ export function pickAt(x, y) {
   for (const s of st.G.systems) { const p = scr(s.x, s.y, s.z); if (!p) continue; const dd = Math.hypot(p.x - x, p.y - y); if (dd < 16 && dd < bd) { bd = dd; best = {k: 's', id: s.id}; } }
   for (const z of st.G.zones) { const p = scr(z.x, z.y, z.z); if (!p) continue; const dd = Math.hypot(p.x - x, p.y - y); if (dd < 22 && dd < bd) { bd = dd; best = {k: 'z', id: z.id}; } }
   return best;
+}
+// plongée vers une planète : la caméra fonce sur elle, puis la vue planète prend le relais
+export function diveTo(pid, done) {
+  if (!R || !GX.visible) { done(); return; }
+  const p = P(pid), sys = SY(p.sys), d = R.detail.get(p.sys), q = d && d.planets.find(x => x.p.id === pid);
+  const to = q ? q.m.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(sys.x, sys.y || 0, sys.z);
+  const off = R.cam.position.clone().sub(R.ctl.target);
+  R.focus = null; R.dive = {el: 0, dur: 900, fT: R.ctl.target.clone(), tT: to, L0: off.length(), L1: Math.max(1.4, planetR(p) * 2.2), dir: off.normalize(), done};
+  document.getElementById('c').style.zIndex = 1; warp(.9);
+}
+function warp(at) { const w = document.getElementById('warp'); if (!w) return; w.style.transition = 'none'; w.style.opacity = 0; requestAnimationFrame(() => { w.style.transition = `opacity ${Math.round(at * 1000 * .35)}ms ease-in ${Math.round(at * 1000 * .65)}ms`; w.style.opacity = 1; }); }
+function diveStep(dt) {
+  const D = R.dive; if (!D) return false;
+  D.el += Math.min(dt * 1000, 40); // pas de saut même si une image est lente (la planète se construit pendant la plongée)
+  const k = Math.min(1, D.el / D.dur), e = k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+  R.ctl.target.lerpVectors(D.fT, D.tT, Math.min(1, e * 1.25));
+  const L = D.L0 * Math.pow(D.L1 / D.L0, e); R.cam.position.copy(R.ctl.target).addScaledVector(D.dir, L);
+  if (k >= 1) { R.dive = null; document.getElementById('c').style.zIndex = ''; D.done(); }
+  return true;
 }
 export function objPos(o) { return o.k === 'z' ? Z(o.id) : o.k === 's' ? SY(o.id) : SY(P(o.id).sys); }
 // la vue de la carte est conservée quand on passe sur une planète puis qu'on revient
@@ -526,7 +575,7 @@ export function renderGalaxy(dt) {
     if (k >= 1) { R.scene.remove(f.m); f.m.geometry.dispose(); f.m.material.dispose(); R.fx.splice(i, 1); }
   }
   if (R.focus) { const d = R.focus.t.clone().sub(R.ctl.target).multiplyScalar(.1); const o = R.cam.position.clone().sub(R.ctl.target); o.lerp(R.focus.off, .1); R.ctl.target.add(d); R.cam.position.copy(R.ctl.target).add(o); if (d.length() < .05 && o.distanceTo(R.focus.off) < .5) R.focus = null; }
-  followSel(); viewOffset(); R.ctl.update(); R.renderer.render(R.scene, R.cam); labels();
+  if (!diveStep(dt)) { followSel(); viewOffset(); R.ctl.update(); } else R.cam.lookAt(R.ctl.target); R.renderer.render(R.scene, R.cam); labels();
 }
 export function setGalaxyVisible(v) { GX.visible = v; document.getElementById('c').style.display = v ? 'block' : 'none'; document.getElementById('labels').style.display = v ? 'block' : 'none'; }
 export function screenOf(o) { const p = objPos(o); return scr(p.x, p.y, p.z); }

@@ -1054,7 +1054,7 @@ function tiltCam() {
   const c = R.cam, rc = R.rcam || (R.rcam = c.clone()); rc.copy(c);
   // transition très douce sur toute la plage de zoom (échelle logarithmique, courbe en S adoucie) :
   // vue d'ensemble centrée tout en haut, puis on s'incline peu à peu vers le paysage jusqu'au zoom maximal
-  const L = c.position.length(), near = R.ctl.minDistance, far = R.ctl.maxDistance, s0 = clamp(Math.log(far / L) / Math.log(far / near), 0, 1), k = s0 * s0 * s0 * (s0 * (s0 * 6 - 15) + 10), t = k;
+  const L = c.position.length(), near = R.ctl.minDistance, far = R.intro ? R.intro.max : R.ctl.maxDistance, s0 = clamp(Math.log(far / L) / Math.log(far / near), 0, 1), k = s0 * s0 * s0 * (s0 * (s0 * 6 - 15) + 10), t = k;
   if (t <= .001) return;
   _d.copy(c.position).normalize(); _u.copy(c.up).addScaledVector(_d, -c.up.dot(_d)); if (_u.lengthSq() < 1e-8) return; _u.normalize();
   const a = t * .92, dist = L - RP * t + t * 1.1; // un peu de recul en plus pour embrasser le paysage
@@ -1062,6 +1062,7 @@ function tiltCam() {
   rc.position.copy(_t).addScaledVector(_d, Math.cos(a) * dist).addScaledVector(_u, -Math.sin(a) * dist);
   rc.up.copy(_d).multiplyScalar(Math.sin(a)).addScaledVector(_u, Math.cos(a)); rc.lookAt(_t);
 }
+export function planetIntro() { if (!R || !PV.open) return; R.fly = null; R.intro = {t0: performance.now(), dur: 1700, from: 150, to: R.ctl.maxDistance, max: R.ctl.maxDistance}; R.ctl.maxDistance = 200; R.cam.position.setLength(150); }
 function flyTo(dir, dist) { R.ctl.vx = R.ctl.vy = 0; R.ctl.zoomTo = null; R.fly = {dir: dir.clone().normalize(), dist: dist || clamp(R.cam.position.length(), RP + 3, 17)}; }
 export function planetView(mode) {
   if (!R || !PV.open) return null;
@@ -1132,6 +1133,10 @@ export function renderPlanet(dt) {
   for (let i = R.smoke.length - 1; i >= 0; i--) { const m = R.smoke[i]; m.userData.t += dt; m.position.addScaledVector(m.userData.v, dt); m.userData.v.multiplyScalar(.96); m.rotation.x += dt * 5; if (m.userData.t > .9) { R.scene.remove(m); m.geometry.dispose(); R.smoke.splice(i, 1); } }
   R.ctl.update(); tiltCam(); R.renderer.render(R.scene, R.rcam);
   if (PV.emerge && em < 1) { const d = R.cam.position.length(); if (d > 13) R.cam.position.multiplyScalar(1 - dt * .12); }
+  if (R.intro) { // arrivée : on vient de loin et on plonge jusqu'à la vue d'ensemble de la planète
+    const I = R.intro; I.el = (I.el || 0) + Math.min(dt * 1000, 40); const k = Math.min(1, I.el / I.dur), e = 1 - Math.pow(1 - k, 3);
+    R.ctl.vx = R.ctl.vy = 0; R.ctl.zoomTo = null; R.cam.position.setLength(I.from * Math.pow(I.to / I.from, e)); if (k >= 1) { R.ctl.maxDistance = I.max; R.intro = null; }
+  }
   if (R.fly) { // déplacement doux autour du globe
     const cur = R.cam.position.clone(), d = cur.length(), nd = d + (R.fly.dist - d) * .08, dir = cur.normalize().lerp(R.fly.dir, .08).normalize();
     R.cam.position.copy(dir.multiplyScalar(nd)); if (dir.angleTo(R.fly.dir) < .01 && Math.abs(nd - R.fly.dist) < .05) R.fly = null;

@@ -231,11 +231,13 @@ code{background:rgba(255,255,255,.07);padding:1px 5px;border-radius:4px;font-siz
  #msgs .mlist{font-size:13.5px}
  #nav [data-act=help]{display:none}
 }
+#warp{position:fixed;inset:0;pointer-events:none;opacity:0;z-index:1;background:radial-gradient(circle at 50% 50%,rgba(255,255,255,.95) 0,rgba(190,220,255,.55) 18%,rgba(40,60,120,.35) 45%,rgba(3,4,10,.96) 80%)}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <canvas id="pc"></canvas>
+<div id="warp" aria-hidden="true"></div>
 <div id="labels"></div>
 <div id="emtxt"></div>
 

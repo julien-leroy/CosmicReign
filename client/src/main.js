@@ -3,7 +3,7 @@ import './vendor.js';
 import {SET, Q} from './settings.js';
 import {st, F, P, save, loadSave, H, touchOwnership, newFaction, owned} from './state.js';
 import {step, SIMF} from './sim.js';
-import {initGalaxy, buildGalaxy, renderGalaxy, setGalaxyVisible, focusOn} from './galaxy.js';
+import {initGalaxy, buildGalaxy, renderGalaxy, setGalaxyVisible, focusOn, GX} from './galaxy.js';
 import {initPlanet, renderPlanet, PV} from './planet.js';
 import {UI, NET, renderAll, initStart, initNetStart, goPlanet, catchupSummary} from './ui.js';
 
@@ -41,7 +41,7 @@ function loop(now) {
     srvT -= dt; if (srvT <= 0) { srvT = 30; serverSave(); } }
   }
   adaptQuality(dt);
-  if (UI.view === 'map') renderGalaxy(dt); else renderPlanet(dt);
+  if (UI.view === 'map' || GX.visible) renderGalaxy(dt); if (UI.view !== 'map') renderPlanet(dt); // pendant la plongée, la galaxie continue d'être rendue par-dessus
   if (G) { uiT -= dt; if (uiT <= 0) { uiT = .35; renderAll(); } }
   } catch (e) { console.error(e); }
   requestAnimationFrame(loop);
