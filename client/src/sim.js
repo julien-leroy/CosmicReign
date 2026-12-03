@@ -360,7 +360,16 @@ export function fireMissile(f, fromPid, tk, tid) {
   const T = d3(a, b) / fleetSpeed(f, {msl: 1}) * H * .5 + 60;
   G().fleets.push({id: G().nid++, owner: f.id, ships: Object.assign(zero(), {msl: 1}), home: fromPid, mis: 'missile', tk, tid, sx: a.x, sy: a.y || 0, sz: a.z, ex: b.x, ey: b.y || 0, ez: b.z, t: 0, T, dmg: missileDmg(f)});
   if (tk === 'p') (f.atkT = f.atkT || {})[P(tid).owner] = G().t;
-  plog(f.id, `Missile tiré depuis ${esc(p.name)} : impact dans ${dur(T / (G().speed || 1))}.`, 'info'); return null;
+  // un tir de missile se détecte au lancement : la cible et ses alliés sont prévenus tout de suite et le voient filer
+  const fl = G().fleets.at(-1), victims = new Set(), eta = dur(T / (G().speed || 1));
+  if (tk === 'p') victims.add(P(tid).owner);
+  else if (tk === 's') { const s = SY(tid); if (s.sta) victims.add(s.sta.o); for (const x of G().fleets) if (x.mis === 'pos' && x.hold && x.owner !== f.id && Math.hypot(x.ex - s.x, x.ez - s.z) < PASS_R) victims.add(x.owner); }
+  victims.delete(f.id); victims.delete(undefined); victims.delete(null);
+  const tn = tk === 'p' ? esc(P(tid).name) : tk === 's' ? esc(SY(tid).name) : esc(Z(tid).name), told = new Set();
+  for (const v of victims) { if (!F(v)) continue; told.add(v); plog(v, `Lancement de missile détecté ! ${fn(f.id)} vise ${tn} depuis ${esc(p.name)} : impact dans ${eta}.`, 'alert');
+    for (const o of allies(v)) if (o.id !== f.id && !victims.has(o.id) && !told.has(o.id)) { told.add(o.id); plog(o.id, `Lancement de missile détecté : ${fn(f.id)} vise ${tn}, chez votre allié ${fn(v)}. Impact dans ${eta}.`, 'alert'); } }
+  fl.seen = [...told];
+  plog(f.id, `Missile tiré depuis ${esc(p.name)} : impact dans ${eta}.${told.size ? ' Le lancement a été détecté.' : ''}`, 'info'); return null;
 }
 function missileHit(fl) {
   const f = F(fl.owner), o = fl.owner, g = G(); let dmg = fl.dmg || missileDmg(f); const pos = {x: fl.ex, y: fl.ey, z: fl.ez};
@@ -659,6 +668,7 @@ export function zoneAt(fid, pos, own) {
 }
 export function fleetVisible(fid, fl) {
   if (fl.owner === fid) return true;
+  if (fl.seen && fl.seen.includes(fid)) return true; // missile repéré dès son lancement
   if (rel(fid, fl.owner) === 'alliance' && allyActive(fid, fl.owner, 'rad2')) return true;
   return !!zoneAt(fid, fleetPos(fl));
 }
@@ -715,6 +725,7 @@ function watchZones() {
       if (f.id === fl.owner || rel(f.id, fl.owner) === 'alliance') continue;
       let s = zoneAt(f.id, pos, true), via = null;
       if (!s) for (const o of allies(f.id)) if (o.id !== fl.owner && allyActive(f.id, o.id, 'rad2')) { s = zoneSys(o.id).find(x => near2(x, pos)); if (s) { via = o.id; break; } }
+      if (s && !fl.sn[f.id] && fl.seen && fl.seen.includes(f.id)) { fl.sn[f.id] = 1; continue; }
       if (s && !fl.sn[f.id]) {
         fl.sn[f.id] = 1;
         const n = shipCount(fl.ships), pw = Math.round(milPow(fl.ships) * atkM(F(fl.owner))), eta = Math.max(0, fl.T - fl.t) / (g.speed || 1);
