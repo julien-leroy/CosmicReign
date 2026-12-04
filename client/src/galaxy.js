@@ -154,7 +154,7 @@ export function initGalaxy(canvas) {
   Object.assign(ctl, {enableDamping: true, dampingFactor: .07, minPolarAngle: .02, maxPolarAngle: Math.PI - .02, minDistance: 7, maxDistance: 1500, screenSpacePanning: false, rotateSpeed: .5, zoomSpeed: 1.1, enableZoom: false});
   // zoom vers la sélection (ou vers le point visé au centre de l'écran) : la molette rapproche ou éloigne de la cible
   // au zoom maximal, insister encore fait entrer dans la planète visée (molette ou pincement)
-  const inPush = amt => { const now = performance.now(); if (!R.push || now - R.push.t > 700) R.push = {v: 0, t: now}; R.push.v += amt; R.push.t = now; if (R.push.v > 1) { R.push = null; const pid = aimedPlanet(); if (pid != null) bus.emit('galaxyIn', pid); } };
+  const inPush = amt => { const now = performance.now(); if (!R.push || now - R.push.t > 700) R.push = {v: 0, t: now}; R.push.v += amt; R.push.t = now; if (R.push.v > 1) { R.push = null; const o = aimedEntry(); if (o) bus.emit('galaxyIn', o); } };
   R_inPush = inPush;
   canvas.addEventListener('wheel', e => {
     e.preventDefault(); if (!R) return;
@@ -252,7 +252,7 @@ export function initGalaxy(canvas) {
     if (L && now - L.t < 420 && Math.hypot(e.clientX - L.x, e.clientY - L.y) < (touch ? 40 : 24) && (h || L.h)) { lastTap = null; bus.emit('dpick', L.h || h); return; }
     // clic dans une zone de supervision (hors de tout objet) : on sélectionne le système de cette zone, la caméra s'y centre
     const terr = !h && !GX.target ? territoryAt(e.clientX, e.clientY) : null;
-    lastTap = {t: now, x: e.clientX, y: e.clientY, h}; bus.emit('pick', h || (terr ? {k: 's', id: terr.sys} : null));
+    lastTap = {t: now, x: e.clientX, y: e.clientY, h}; bus.emit('pick', h || (terr ? {k: 's', id: terr.sys, terr: 1} : null));
     if (touch && !GX.target) bus.emit('tapinfo', h && h.k === 'p' ? h : h ? null : terr, e.clientX, e.clientY); // au doigt : fiche flottante de la planète ou de l'empire touché
   });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
@@ -635,11 +635,19 @@ function riseStep(dt) {
 }
 // la planète visée : la sélection si c'est une planète, sinon la plus proche du centre de la vue parmi celles affichées
 let R_inPush = null;
-function aimedPlanet() {
-  if (GX.sel && GX.sel.k === 'p') return GX.sel.id;
-  let best = null, bd = 1e9; const v = new THREE.Vector3();
-  for (const [, d] of R.detail) for (const q of d.planets) { q.m.getWorldPosition(v); const dd = v.distanceTo(R.ctl.target); if (dd < bd) { bd = dd; best = q.p.id; } }
-  return bd < 40 ? best : null;
+// ce qu'on « entre » en insistant au zoom maximal : la sélection elle-même, jamais une planète voisine
+// (zone PvE ou station : leur vue rapprochée ; planète : la vue planète ; système : une de ses planètes ;
+// zone de supervision ou objet sans vue propre : rien)
+function aimedEntry() {
+  const sel = GX.sel, G = st.G;
+  const nearest = sys => { let best = null, bd = 1e9; const v = new THREE.Vector3(); for (const [, d] of R.detail) for (const q of d.planets) { if (sys != null && q.p.sys !== sys) continue; q.m.getWorldPosition(v); const dd = v.distanceTo(R.ctl.target); if (dd < bd) { bd = dd; best = q.p.id; } } return bd < 40 ? best : null; };
+  if (!sel) { const pid = nearest(null); return pid != null ? {k: 'p', id: pid} : null; }
+  if (sel.terr) return null;
+  if (sel.k === 'p') return {k: 'p', id: sel.id};
+  if (sel.k === 'z') return {k: 'z', id: sel.id};
+  if (sel.k === 's') { const pid = nearest(sel.id); return pid != null ? {k: 'p', id: pid} : SY(sel.id).sta ? {k: 's', id: sel.id} : null; }
+  if (sel.k === 'f') { const fl = G.fleets.find(x => x.id === sel.id), B = fl && fl.bat && (G.battles || []).find(b => b.id === fl.bat); return B ? (B.kind === 'z' ? {k: 'z', id: B.zid} : B.kind === 's' ? {k: 's', id: B.sid} : {k: 'p', id: B.pid}) : null; }
+  return null;
 }
 export function objPos(o) { if (o.k === 'f') { const fl = st.G.fleets.find(x => x.id === o.id); return fl ? fleetPos(fl) : {x: 0, y: 0, z: 0}; } return o.k === 'z' ? Z(o.id) : o.k === 's' ? SY(o.id) : SY(P(o.id).sys); }
 // la vue de la carte est conservée quand on passe sur une planète puis qu'on revient

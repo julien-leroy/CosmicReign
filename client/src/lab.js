@@ -99,6 +99,7 @@ const SCENES = [
   {g: 'Vues', id: 'galaxie', n: 'Galaxie entière', run: () => { labClear(); closeSite(); if (UI.view !== 'map') goMap(); GX.sel = null; focusOn({k: 's', id: 0}, 900); const R = window.__CRG; if (R) R.focus.t.set(0, 0, 0); renderAll(true); }},
   {g: 'Vues', id: 'capitale', n: 'Capitale développée', d: 'Villes, champs, habitants, lampadaires', run: capital},
   {g: 'Vues', id: 'colonie', n: 'Ma jeune colonie', d: 'Le village de départ', run: () => { labClear(); toPlanet(F('me').capital); }},
+  {g: 'Vues', id: 'repos', n: 'Flotte au repos', d: 'Vos vaisseaux en attente autour de la capitale : orbites, atterrissages, décollages', run: () => { labClear(); const p = myCap(); Object.assign(p.ships, zero(), {chs: 6, fre: 4, cro: 2, cui: 1}); toPlanet(p.id); }},
   {g: 'Vues', id: 'ville', n: 'Grande ville', d: 'Votre capitale très développée : tous les bâtiments haut niveau, pleine de monde', run: () => { labClear(); develop(12); toPlanet(F('me').capital); }},
   {g: 'Vues', id: 'ville-moy', n: 'Ville moyenne', d: 'Votre capitale à mi-parcours', run: () => { labClear(); develop(5); toPlanet(F('me').capital); }},
   {g: 'Défense de votre planète', id: 'detect', n: 'Une flotte ennemie approche', d: 'Elle part hors de votre zone de surveillance : regardez-la apparaître en y entrant, puis attaquer', bat: 1, run: incoming},
@@ -210,7 +211,7 @@ export async function bootLab() {
   // une zone de chaque niveau, même celles qui n'apparaissent qu'en cours de partie
   for (const zt of ZT) if (!zoneOf(zt.tier)) { const a = Math.random() * 6.283, r = 60 + 20 * zt.tier; g.zones.push({id: g.zones.length, tier: zt.tier, name: zt.n, x: Math.cos(a) * r, y: 0, z: Math.sin(a) * r, r, guards: Object.assign(zero(), zt.g), cd: 0, sc: {}, hitT: 0}); }
   joinPlayer('me', startCandidates()[0]);
-  const me = F('me'); Object.assign(me.tech, {pro: 30, arm: 4, bli: 3}); me.protD = 0; g.tut = -1; me.goals = Object.fromEntries(GOALS.map(x => [x.id, 1])); // pas de fenêtres d'objectifs
+  const me = F('me'); Object.assign(me.tech, {pro: 30, arm: 4, bli: 3}); P(me.capital).b.ars = 3; me.protD = 0; g.tut = -1; me.goals = Object.fromEntries(GOALS.map(x => [x.id, 1])); // pas de fenêtres d'objectifs
   g.speed = L.speed;
   for (const f of ai()) { (me.met = me.met || {})[f.id] = g.t; (f.met = f.met || {}).me = g.t; }
   window.__CR_NOANIM = 1;

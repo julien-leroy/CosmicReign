@@ -8,7 +8,7 @@ import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates,
   generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites, foodOf, startWhy, startRisk, worldOpen, freeWorlds, stamMs, allyProj, embOf} from './state.js';
 import {startBuild, cancelBuild, startProj, startResearch, queueShips, launch, travelTime, inRange, maxShield, zonePower, defPower, zoneMult,
   rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, fleetSpeed, capCost, CAP_CD, dispatch, OFFER, score, fleetCargo, fleetStam, fleetStamMax, turretStats, GOALS, openRaids, canJoinRaid, raidWindow, atkWait,
-  fleetVisible, zoneAt, supOf, supCheck, stationCap, stationsOf, interceptWhy, stationTargets, stationETA, stationReach, staAtkWhy, rebelWait, missileWhy, missileDmg, missileRange, metF, protLeft, battleAt, battleOf, battleVisible, battleFor, battleShown, bName} from './sim.js';
+  fleetVisible, zoneAt, supOf, supCheck, stationCap, stationsOf, interceptWhy, stationTargets, stationETA, stationReach, staAtkWhy, rebelWait, missileWhy, missileDmg, missileRange, metF, protLeft, battleAt, battleOf, battleVisible, battleFor, battleShown, bName, canAutoRetreat} from './sim.js';
 import {goFullscreen} from './pwa.js';
 import {SV, openSite, closeSite} from './siteview.js';
 import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt, saveCam, restoreCam, diveTo, vignette, riseFrom, planetOnMap, iconImg, ranking} from './galaxy.js';
@@ -650,6 +650,7 @@ function drFleets() {
   const row = (fl, c) => `<button data-act="locfl" data-v="${fl.id}"><span>${fl.owner === 'me' ? '' : `<span style="color:${F(fl.owner).color}">${esc(F(fl.owner).name)}</span> → `}${esc(missionName(fl.mis === 'ret' ? 'ret' : fl.mis)).replace('ret', 'Retour')} · ${esc(tname(fl))}<br><small>${SK.filter(k => fl.ships[k]).map(k => fl.ships[k] + ' ' + SHIP[k].n.toLowerCase()).join(', ')}</small></span><span style="text-align:right;color:${c}">${rt(fl.T - fl.t)}</span></button>`;
   let h = '';
   const spot = g.fleets.filter(f => f.owner !== 'me' && !threats.includes(f) && fleetVisible('me', f));
+  h += `<h3>Repli automatique</h3>${retreatRow(null)}`;
   { const reps = (F('me').reps || []).slice(0, 6); if (reps.length) h += `<h3>Rapports de bataille</h3><div class="list">${reps.map(r => { const v = repView(r); return `<button data-act="rep" data-v="${r.id}"><span><span style="color:${v.good ? '#7be3a4' : '#ff9a9d'}">${esc(v.title)}</span><br><small>${r.rounds} manches · ${ago(r.t)}</small></span></button>`; }).join('')}</div>`; }
   if (threats.length) h += `<h3 style="color:#ff9a9d">Menaces en approche</h3><div class="list">${threats.map(f => row(f, '#ff9a9d')).join('')}</div>`;
   const landed = mine.filter(fl => fl.land);
@@ -977,6 +978,7 @@ function act(b) {
     case 'svclose': closeSite(); break;
     case 'bretreat': err(doAction('bretreat', {b: +v})); break;
     case 'bthr': err(doAction('bthr', {b: +v, v: +b.dataset.t})); break;
+    case 'retreatdef': err(doAction('retreat', {v: +b.dataset.t})); break;
     case 'tutopen': tutoMin(false); UI.drawer = null; document.body.classList.remove('sheet-full'); UI.msgOpen = false; break;
     case 'map': goMap(); restoreCam(); break;
     case 'bmenu': { const B = document.body.classList, open = !UI.drawer && UI.ptab === 'b' && B.contains('sheet-full'); UI.drawer = null; UI.ptab = 'b'; if (open) B.remove('sheet-full'); else { B.remove('sheet-min'); B.add('sheet-full'); setTimeout(() => { const t = document.querySelector('#pside .tabs'); if (t) t.scrollIntoView({block: 'start', behavior: 'smooth'}); }, 60); } break; }
@@ -1157,11 +1159,18 @@ function bSide(B, side) {
 }
 // encart de bataille (panneau de planète, flotte engagée) : état, et pour l'assaillant la retraite et le repli automatique
 function battleBox(B) {
-  const me = 'me', att = B.att === me || (B.side || []).includes(me) && G().fleets.some(f => f.bat === B.id && f.owner === me), def = B.def === me, thr = B.thr && B.thr[me] != null ? B.thr[me] : BATTLE.retreat;
+  const me = 'me', att = B.att === me || (B.side || []).includes(me) && G().fleets.some(f => f.bat === B.id && f.owner === me), def = B.def === me;
   let h = `<div class="batbox">${battleCard(B)}`;
-  if (att) h += `<div class="row"><span>Repli automatique</span><span>${[.5, .7, .9].map(v => `<button class="btn sm ${Math.abs(thr - v) < .01 ? 'on' : ''}" data-act="bthr" data-v="${B.id}" data-t="${v}">${Math.round(v * 100)} %</button>`).join('')}</span></div><p class="mut sm">La flotte se replie seule si elle perd plus que ce pourcentage de sa puissance.</p><div class="acts"><button class="btn red" data-act="bretreat" data-v="${B.id}">Se replier maintenant</button></div>`;
+  if (att) h += retreatRow(B) + `<div class="acts"><button class="btn red" data-act="bretreat" data-v="${B.id}">Se replier maintenant</button></div>`;
   else if (def) h += `<p class="mut sm">Envoyez des vaisseaux depuis vos planètes voisines (Flotte → Transfert vers cette planète) : ils rejoignent la défense à leur arrivée. Vos alliés peuvent aussi venir en renfort.</p>`;
   return h + '</div>';
+}
+// repli automatique : verrouillé sans Arsenal niveau 3 ; sinon le joueur choisit son seuil (aucun au départ), qui devient sa valeur par défaut
+function retreatRow(B) {
+  const me = F('me');
+  if (!canAutoRetreat('me')) return `<div class="row"><span>Repli automatique</span><span class="mut sm">${LOCK} Arsenal niveau ${BATTLE.retreatLv}</span></div><p class="mut sm">Sans repli automatique, la flotte se bat jusqu’au bout, sauf si vous ordonnez le repli.</p>`;
+  const cur = B && B.thr && B.thr.me != null ? B.thr.me : me.retreat || 0, act = B ? `data-act="bthr" data-v="${B.id}"` : 'data-act="retreatdef"';
+  return `<div class="row"><span>Repli automatique</span><span>${[0, .5, .7, .9].map(v => `<button class="btn sm ${Math.abs(cur - v) < .01 ? 'on' : ''}" ${act} data-t="${v}">${v ? Math.round(v * 100) + ' %' : 'Aucun'}</button>`).join('')}</span></div><p class="mut sm">${cur ? `La flotte se replie seule si elle perd plus de ${Math.round(cur * 100)} % de sa puissance.` : 'Aucun repli automatique : la flotte se bat jusqu’au bout.'} Ce choix vaut aussi pour vos prochaines batailles.</p>`;
 }
 export function battleCard(B) {
   const p = B.kind === 'p' || !B.kind ? P(B.pid) : {tur: B.kind === 's' ? Math.round((SY(B.sid).sta || {}).n || 0) : 0, shield: 0}, a = F(B.att), zt = B.kind === 'z' ? ZT[Z(B.zid).tier - 1] : null, d = zt ? {name: 'Gardiens', color: zt.col} : F(B.def), A = bSide(B, 'A'), D = bSide(B, 'D'), tot = Math.max(1, A.pw + D.pw + (p.tur || 0) * 15 + (p.shield || 0) / 5);
@@ -1245,7 +1254,7 @@ bus.on('phover', (h, x, y) => {
 });
 bus.on('pclick', h => { sheetUp(); if (h.k === 'b' && P(PV.pid).owner === 'me') { UI.drawer = null; UI.ptab = h.id === 'cha' ? 'y' : h.id === 'def' ? 'd' : 'b'; renderAll(true); const el = document.getElementById('bld-' + h.id); if (el) { el.scrollIntoView({block: 'center', behavior: 'smooth'}); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1200); } } });
 // sortie d'une planète par le dézoom : vignette éclair, puis la carte s'ouvre sur la planète et recule
-bus.on('galaxyIn', pid => { if (UI.view !== 'map' || GX.target) return; GX.sel = {k: 'p', id: pid}; goPlanet(pid); });
+bus.on('galaxyIn', o => { if (UI.view !== 'map' || GX.target || SV.open) return; if (o.k === 'p') { GX.sel = {k: 'p', id: o.id}; goPlanet(o.id); } else { GX.sel = {k: o.k, id: o.id}; openSite(o.k, o.id); renderAll(true); } });
 bus.on('planetOut', () => {
   if (UI.view !== 'planet' || UI.outing) return; const pid = PV.pid; UI.outing = true; vignette(true);
   sfx('warpOut', 300); tunnel('out', () => planetCenter(), () => UI.view === 'map' ? planetOnMap(pid) : null);

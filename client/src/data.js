@@ -41,7 +41,7 @@ export const BLD = {
   raf: {n: 'Raffinerie de cristaux', d: 'Extrait les cristaux nécessaires à la haute technologie.', base: {M: 100, E: 90}, g: 1.6, t: 70, tg: 1.45, wk: .3, req: {mine: 1}},
   lab: {n: 'Centre de recherche', d: 'Produit de la science. Son niveau limite Industrie, Biologie et Administration.', base: {M: 160, E: 160, C: 40}, g: 1.7, t: 180, tg: 1.5, wk: .4, req: {hab: 2, farm: 2}},
   pro: {n: 'Laboratoire de propulsion', d: 'Recherche des vaisseaux : son niveau limite la Propulsion (portée et vitesse).', base: {M: 250, E: 250, C: 80}, g: 1.8, t: 300, tg: 1.5, wk: .3, req: {lab: 1}},
-  ars: {n: 'Arsenal', d: 'Recherche militaire : son niveau limite l’Armement et le Blindage.', base: {M: 400, E: 200, C: 150}, g: 1.8, t: 360, tg: 1.5, wk: .4, req: {lab: 2}},
+  ars: {n: 'Arsenal', d: 'Recherche militaire : son niveau limite l’Armement et le Blindage. Au niveau 3, vos flottes peuvent se replier seules en bataille (repli automatique, à régler vous-même).', base: {M: 400, E: 200, C: 150}, g: 1.8, t: 360, tg: 1.5, wk: .4, req: {lab: 2}},
   cha: {n: 'Chantier spatial', d: 'Construit les vaisseaux. Chaque niveau débloque des coques plus lourdes et accélère la production.', base: {M: 320, E: 260, C: 50}, g: 1.8, t: 300, tg: 1.5, wk: .5, req: {mine: 2}},
   def: {n: 'Défense orbitale', d: 'Bouclier planétaire et batteries de défense.', base: {M: 300, E: 300, C: 100}, g: 1.7, t: 300, tg: 1.5, wk: .2, req: {ars: 1}},
   eco: {n: 'Station écologique', d: 'Recycle, dépollue et soigne la biosphère : +3 de capacité écologique et +1,6 M nourris par niveau.', base: {M: 150, E: 120, C: 30}, g: 1.6, t: 120, tg: 1.45, wk: .2, req: {farm: 2}},
@@ -185,7 +185,8 @@ export const PILLAGE = {gap: 2, max: 5, check: 30 * 60, cd: 12 * 3600, base: .3,
 // batailles dans la durée : une manche toutes les 30 s d'univers. Chaque type de vaisseau a sa cadence (tirs par manche), sa précision,
 // son esquive (les petits vaisseaux sont durs à toucher) et ses cibles préférées. scale règle la durée des batailles (≈ 20 à 40 manches).
 // turArmor : les tourelles et batteries sont blindées
-export const BATTLE = {round: 30, approach: 1, bomb: 1, maxRounds: 80, retreat: .7, scale: .3, turArmor: 1.6};
+// retreatLv : niveau d'Arsenal qui débloque le repli automatique (sans lui, une flotte se bat jusqu'au bout ou jusqu'au repli ordonné)
+export const BATTLE = {round: 30, approach: 1, bomb: 1, maxRounds: 80, retreat: .7, retreatLv: 3, scale: .3, turArmor: 1.6};
 export const COMBAT = {
   chs: {rate: 3, acc: .55, eva: .42, pref: ['chs', 'fre', 'cro', 'cui']},
   fre: {rate: 2, acc: .68, eva: .26, pref: ['chs', 'fre', 'cro', 'cui']},

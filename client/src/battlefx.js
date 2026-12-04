@@ -97,7 +97,9 @@ const pickType = T => { let s = 0; for (const k of MILK) s += T[k]; let r = Math
 function sync(V, side, n, T, now, prog) {
   const arr = side === 'A' ? V.A : V.D, want = Math.min(V.opts.cap || 40, n), alive = arr.filter(s => !s.dead).length;
   for (let i = alive; i < want; i++) {
-    const s = {a: Math.random() * 6.283, rr: Math.random(), sp: .22 + Math.random() * .22, h: Math.random(), ph: Math.random() * 6.28, k: pickType(T), dead: 0, last: new THREE.Vector3(), dir: new THREE.Vector3(1, 0, 0)};
+    const s = {a: Math.random() * 6.283, rr: Math.random(), sp: .22 + Math.random() * .22, h: Math.random(), ph: Math.random() * 6.28, k: pickType(T), dead: 0, last: new THREE.Vector3(), dir: new THREE.Vector3(1, 0, 0),
+      // de la vie : sens de rotation propre (après la charge), orbite inclinée, écarts brusques de trajectoire
+      sg: Math.random() < (side === 'A' ? .7 : .6) ? 1 : -1, inc: Math.random() * .55, node: Math.random() * 6.283, j: new THREE.Vector3(), jt: new THREE.Vector3(), jn: 0};
     s.ang = s.a;
     // les premiers assaillants suivent l'approche de la bataille ; les renforts arrivent chacun à leur tour
     if (side === 'A') { if (prog < 1 && V.B.phase === 'approach') s.useProg = 1; else if (V.started) s.inT = now; }
@@ -129,7 +131,16 @@ function shipPos(V, s, side, t, out) {
     const k = ease.out3(e), a0 = V.a0 + (s.rr - .5) * .7, d = ((ang - a0) % 6.283 + 9.42) % 6.283 - 3.14;
     rad = L.far + (rad - L.far) * k; ang = a0 + d * k; h = h * (.4 + .6 * k) + (side === 'A' && L.sphere ? (1 - k) * 1.2 : 0);
   }
-  return L.map(rad, ang, h, out);
+  // orbite inclinée : chaque vaisseau tourne dans son propre plan
+  h += Math.sin(ang - s.node) * s.inc * (L.sphere ? .3 : rad * .35);
+  L.map(rad, ang, h, out);
+  return e < 1 ? out : out.add(s.j);
+}
+// écarts de trajectoire : de temps en temps, un vaisseau change de cap (cible aléatoire vers laquelle il glisse)
+function jink(V, s, side, dt, now) {
+  const L = V.L, calm = side === 'A' && V.chg < .5 ? .25 : 1;
+  if (now > s.jn) { s.jn = now + 1200 + Math.random() * 3200; const m = L.core * (L.sphere ? .5 : .9) * calm; s.jt.set((Math.random() - .5) * m, (Math.random() - .5) * m * .6, (Math.random() - .5) * m); if (Math.random() < .25) s.sg = -s.sg * (side === 'A' && V.chg < .5 ? 0 : 1) || s.sg; }
+  s.j.lerp(s.jt, Math.min(1, dt * 1.6));
 }
 
 // une image ; t : temps réel en secondes ; active : la scène est à l'écran (pour l'éclair et la caméra)
@@ -186,10 +197,13 @@ export function stepFX(V, dt, t, active) {
   // vaisseaux : orbite (vitesse qui suit la phase et le ralenti), orientés selon leur trajectoire
   V.glow.begin();
   for (const [arr, m, side] of [[V.A, V.mA, 'A'], [V.D, V.mD, 'D']]) {
-    let i = 0; const spin = (side === 'A' ? 1 : -1.3) * (side === 'A' ? orbK * (1 + (V.chg > 0 && V.chg < 1 ? 1.2 * (1 - V.chg) : 0)) : 1);
+    let i = 0; const spin = (side === 'A' ? 1 : 1.3) * (side === 'A' ? orbK * (1 + (V.chg > 0 && V.chg < 1 ? 1.2 * (1 - V.chg) : 0)) : 1);
     for (const s of arr) {
       if (s.dead) continue;
-      s.ang += dt * s.sp * spin * V.ts;
+      // avant la charge, les assaillants tournent ensemble ; ensuite chacun suit son sens, à vitesse changeante
+      const dirS = side === 'A' ? (V.chg > .5 ? s.sg : 1) : -s.sg;
+      s.ang += dt * s.sp * spin * dirS * (1 + .4 * Math.sin(t * .45 + s.ph)) * V.ts;
+      if (!s.form) jink(V, s, side, dt * V.ts, now);
       shipPos(V, s, side, t, tmp);
       if (s.dying && now >= s.dying) { s.dead = 1; boom(V, tmp, SIZE[s.k] * 2.2, now); wreck(V, tmp, s); continue; }
       if (i >= (V.opts.cap || 40)) continue;

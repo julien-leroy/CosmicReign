@@ -1041,12 +1041,19 @@ function bRound(B) {
   const left = bPools(B), RA = bTot(left.A), RD = bTot(left.D);
   if (!shipCount(RA)) return bEnd(B, 'lost');
   if (!armed(RD) && !(c.turN() >= 1) && !(c.shield() > 1) && !(c.guns > 0 && B.round < 3)) { B.phase = B.kind === 'z' ? 'loot' : B.kind === 's' ? 'bomb' : 'bomb'; if (B.kind === 'z') plog(B.att, `${esc(c.name)} : les gardiens sont vaincus. La fouille commence.`, 'good'); return; }
-  const thr = Math.min(...left.A.map(q => B.thr[q.fl.owner] ?? BATTLE.retreat));
-  if (milPow(RA) < B.pow0 * (1 - thr)) return bEnd(B, 'retreat');
+  const thrs = left.A.map(q => autoThr(B, q.fl.owner)).filter(x => x != null);
+  if (thrs.length && milPow(RA) < B.pow0 * (1 - Math.min(...thrs))) return bEnd(B, 'retreat');
   if (B.round >= BATTLE.maxRounds) return bEnd(B, 'stall');
 }
 // rapport de bataille : forces engagées, pertes, butin ; gardé par chaque empire humain concerné (15 derniers)
 let REP = null;
+// repli automatique : débloqué par l'Arsenal ; aucun seuil par défaut, c'est le joueur qui le choisit (les IA, elles, se replient à 70 %)
+export const canAutoRetreat = fid => owned(fid).some(p => (p.b.ars || 0) >= BATTLE.retreatLv);
+function autoThr(B, o) {
+  const f = F(o); if (!f || !canAutoRetreat(o)) return null;
+  const v = B.thr[o] != null ? B.thr[o] : f.retreat; if (v == null) return f.ai ? BATTLE.retreat : null;
+  return v > 0 ? v : null;
+}
 function bEnd(B, how) {
   const g = G(), rep = {id: B.id, t0: B.t0, t: g.t, kind: B.kind || 'p', name: bName(B), loc: B.kind === 'z' ? {k: 'z', id: B.zid} : B.kind === 's' ? {k: 's', id: B.sid} : {k: 'p', id: B.pid},
     att: B.att, def: B.def, side: [...(B.side || [])], how, rounds: B.round, A0: B.s0 ? B.s0.A : null, D0: B.s0 ? B.s0.D : null, LA: B.loss ? B.loss.A : {}, LD: B.loss ? B.loss.D : {},
@@ -1508,7 +1515,8 @@ export function dispatch(fid, type, a = {}) {
     case 'frecall': return recallFleet(f, G().fleets.find(x => x.id === +a.fl));
     case 'bretreat': { const B = battleOf(+a.b); if (!B || B.end) return 'Plus de bataille ici.'; const mine = bPools(B).A.filter(q => q.fl.owner === fid); if (!mine.length) return 'Aucune de vos flottes dans cette bataille.';
       if (mine.length === bPools(B).A.length) { bEnd(B, 'order'); return null; } for (const q of mine) { q.fl.bat = null; q.fl.hold = false; B.fl = B.fl.filter(id => id !== q.fl.id); sendHome(q.fl); } plog(fid, `Vos flottes quittent la bataille de ${esc(P(B.pid).name)}.`, 'war'); return null; }
-    case 'bthr': { const B = battleOf(+a.b); if (!B || B.end) return 'Plus de bataille ici.'; B.thr[fid] = clamp(+a.v || 0, .1, 1); return null; }
+    case 'bthr': { if (!canAutoRetreat(fid)) return `Le repli automatique se débloque avec l’Arsenal niveau ${BATTLE.retreatLv}.`; const B = battleOf(+a.b); if (!B || B.end) return 'Plus de bataille ici.'; const v = +a.v > 0 ? clamp(+a.v, .1, 1) : 0; B.thr[fid] = v; f.retreat = v || null; return null; }
+    case 'retreat': { if (!canAutoRetreat(fid)) return `Le repli automatique se débloque avec l’Arsenal niveau ${BATTLE.retreatLv}.`; f.retreat = +a.v > 0 ? clamp(+a.v, .1, 1) : null; return null; }
     case 'capmove': return moveCapital(f, a.pid);
     case 'turret': return buildTurrets(f, pl, a.n);
     case 'unqueue': return unqueue(f, pl, a.i | 0);

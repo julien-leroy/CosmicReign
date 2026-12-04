@@ -8,7 +8,7 @@ import {st, F, P, SY, bus, clamp, depSites} from './state.js';
 import {gen, cityPlan, siteOf, uvOf, offset, tangent, decoSites, planetLook, fib, settlementView, settlementPlan, speciesOf} from './terrain.js';
 import {paint} from './paint.js';
 import {planetGeometry, reliefFn} from './lowpoly.js';
-import {maxShield, metF, battleAt, battleVisible, battleShown} from './sim.js';
+import {maxShield, metF, battleAt, battleVisible, battleShown, battleFor} from './sim.js';
 import {BATTLE} from './data.js';
 import {Q} from './settings.js';
 
@@ -1302,6 +1302,67 @@ export function planetScreen(k) { // position écran d'un bâtiment (pour le tut
 }
 
 
+// ---------- vaisseaux en attente autour de la planète : de la vie ----------
+// Chacun suit sa propre orbite (plan incliné, sens, rayon, vitesse) ; de temps en temps il change d'orbite, ou descend se poser
+// sur une aire près de la colonie, y reste un moment, puis redécolle. Trajectoires en courbes d'Hermite : vitesse continue.
+const _hp = new THREE.Vector3(), _hv = new THREE.Vector3(), _hq = new THREE.Vector3(), _hm = new THREE.Matrix4();
+function orbitDef() {
+  const n = Math.random() < .65 ? new THREE.Vector3(Math.random() - .5, 1.4 + Math.random(), Math.random() - .5) : new THREE.Vector3(Math.random() - .5, Math.random() - .5, Math.random() - .5);
+  if (Math.random() < .5) n.negate(); n.normalize();
+  const u = new THREE.Vector3(1, 0, 0).cross(n); if (u.lengthSq() < .01) u.set(0, 0, 1).cross(n); u.normalize();
+  return {u, w: n.clone().cross(u), r: 6.1 + Math.random() * 2.4, om: (.07 + Math.random() * .15) * (1 + Math.random() * .3), ph: Math.random() * 6.283};
+}
+const orbP = (O, t, out) => { const a = O.ph + O.om * t; return out.copy(O.u).multiplyScalar(Math.cos(a) * O.r).addScaledVector(O.w, Math.sin(a) * O.r); };
+const orbV = (O, t, out) => { const a = O.ph + O.om * t; return out.copy(O.u).multiplyScalar(-Math.sin(a) * O.r * O.om).addScaledVector(O.w, Math.cos(a) * O.r * O.om); };
+function hermite(L, k, out) { const k2 = k * k, k3 = k2 * k, T = L.T; return out.copy(L.p0).multiplyScalar(2 * k3 - 3 * k2 + 1).addScaledVector(L.v0, (k3 - 2 * k2 + k) * T).addScaledVector(L.p1, -2 * k3 + 3 * k2).addScaledVector(L.v1, (k3 - k2) * T); }
+// aires d'atterrissage : à l'écart des bâtiments, autour de la colonie
+function landPads(p) {
+  if (R.pads && R.pads.sig === R.sig) return R.pads.list;
+  const site = siteOf(p), list = [];
+  for (let i = 0; i < 40 && list.length < 3; i++) {
+    const a = i * 2.4 + (p.seed % 7), r = .3 + (i % 4) * .06, d = offset(site, Math.cos(a) * r, Math.sin(a) * r);
+    if ((R.occ && R.occ.hit(d, .07)) || surfR(p, d) < RP + .004 || list.some(q => Math.hypot(q.d[0] - d[0], q.d[1] - d[1], q.d[2] - d[2]) < .14)) continue;
+    const pad = new THREE.Group(); placeAt(pad, p, d, .012);
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(.07, 24).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({color: '#4a5060', polygonOffset: true, polygonOffsetFactor: -3})); pad.add(disc);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(.062, .07, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({color: p.owner ? F(p.owner).color : '#9aa3b5'})); ring.position.y = .002; pad.add(ring);
+    R.colony.add(pad); const up = V3(d).normalize(); list.push({d, p: up.clone().multiplyScalar(surfR(p, d) + .03), up, busy: null});
+  }
+  R.pads = {sig: R.sig, list}; return list;
+}
+function idleShip(p, o, t) {
+  let S = o.userData.fly;
+  const startLeg = (p1, v1, T, then) => { S.leg = {p0: o.position.clone(), v0: S.vel.clone(), p1, v1, T, t0: t, then}; S.mode = 'leg'; };
+  const toOrbit = T => { const O = orbitDef(), te = t + T; startLeg(orbP(O, te, new THREE.Vector3()), orbV(O, te, new THREE.Vector3()), T, () => { S.mode = 'orbit'; S.O = O; S.until = t + 14 + Math.random() * 30; }); };
+  if (!S) {
+    S = o.userData.fly = {mode: 'orbit', O: orbitDef(), until: t + 4 + Math.random() * 26, vel: new THREE.Vector3(), last: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, 1)};
+    orbP(S.O, t, o.position); orbV(S.O, t, S.vel);
+  }
+  if (S.mode === 'orbit') {
+    orbP(S.O, t, o.position); orbV(S.O, t, S.vel);
+    if (t > S.until) {
+      const pads = landPads(p).filter(q => !q.busy);
+      if (pads.length && Math.random() < .35) { // descente : au-dessus de l'aire, puis à la verticale
+        const pad = pads[Math.floor(Math.random() * pads.length)]; pad.busy = o; S.pad = pad;
+        const hover = pad.p.clone().addScaledVector(pad.up, .9);
+        startLeg(hover, pad.up.clone().multiplyScalar(-.25), 7 + Math.random() * 3, () => startLeg(pad.p.clone(), pad.up.clone().multiplyScalar(-.03), 3.2, () => { S.mode = 'land'; S.until = t + 10 + Math.random() * 22; S.vel.set(0, 0, 0); }));
+      } else toOrbit(5 + Math.random() * 4); // nouvelle orbite : autre plan, autre sens, autre altitude
+    }
+  } else if (S.mode === 'leg') {
+    const L = S.leg, k = Math.min(1, (t - L.t0) / L.T);
+    _hq.copy(o.position); hermite(L, k, o.position); S.vel.copy(o.position).sub(_hq).divideScalar(Math.max(1 / 240, t - (S.lt || t - 1 / 60)));
+    if (k >= 1) L.then();
+  } else if (S.mode === 'land') {
+    o.position.copy(S.pad.p);
+    if (t > S.until) { const pad = S.pad; S.vel.copy(pad.up).multiplyScalar(.05); startLeg(pad.p.clone().addScaledVector(pad.up, .8), pad.up.clone().multiplyScalar(.5), 2.6, () => { pad.busy = null; S.pad = null; toOrbit(6 + Math.random() * 3); }); }
+  }
+  S.lt = t;
+  // orientation : le nez suit la trajectoire (posé, il garde son cap), le dessus vers le ciel
+  const up = _hp.copy(o.position).normalize(), mv = _hv.copy(o.position).sub(S.last); S.last.copy(o.position);
+  if (S.mode !== 'land' && mv.lengthSq() > 1e-9) { mv.addScaledVector(up, -mv.dot(up) * (S.mode === 'leg' && S.pad ? .9 : 0)); if (mv.lengthSq() > 1e-9) S.dir.lerp(mv.normalize(), .12).normalize(); }
+  _hq.copy(o.position).add(S.dir); _hm.lookAt(_hq, o.position, up); o.quaternion.setFromRotationMatrix(_hm);
+  // posés près des maisons, les vaisseaux rapetissent (à l'échelle de la colonie)
+  const alt = o.position.length() - RP; o.scale.setScalar(.4 + .6 * clamp(alt / 1.4, 0, 1));
+}
 // ---------- bataille vue depuis la planète : assaillants en orbite au-dessus de la ville, défenseurs plus bas,
 // tourelles qui tirent vers le ciel, bouclier qui encaisse, explosions (rejoué depuis les manches calculées)
 const PBC = 36, pShipGeo = (() => { const g = new THREE.ConeGeometry(.05, .16, 4); g.rotateX(Math.PI / 2); return g; })();
@@ -1374,7 +1435,8 @@ export function renderPlanet(dt) {
   const kinds = []; for (const k of SK) for (let n = 0; n < Math.min(p.ships[k] || 0, 8); n++) kinds.push(k);
   const kSig = kinds.join(); if (R.kSig !== kSig) { R.kSig = kSig; for (const o of R.orbit.children.filter(o => o.userData.ship)) R.orbit.remove(o); }
   while (R.orbit.children.filter(o => o.userData.ship).length < want) { const kind = kinds[R.orbit.children.filter(o => o.userData.ship).length], col = p.owner ? F(p.owner).color : '#ccc'; const m = model(kind, col) || new THREE.Mesh(shipGeo, new THREE.MeshBasicMaterial({color: col})); m.userData.ship = 1 + R.orbit.children.length; R.orbit.add(m); }
-  let si = 0; for (const o of R.orbit.children) { if (!o.userData.ship) continue; if (si >= want) { o.visible = false; continue; } o.visible = true; const a = t * (.12 + (si % 3) * .03) + si * 1.7, rr = 7 + (si % 4) * .5, inc = (si % 5 - 2) * .15; o.position.set(Math.sin(a) * rr, Math.sin(a) * rr * inc + (si % 3 - 1) * .5, Math.cos(a) * rr); o.lookAt(Math.sin(a + .1) * rr, Math.sin(a + .1) * rr * inc + (si % 3 - 1) * .5, Math.cos(a + .1) * rr); si++; }
+  { const inBattle = !!battleFor('p', p.id); let si = 0; // pendant une bataille, ce sont les vaisseaux de la scène de bataille qui défendent
+    for (const o of R.orbit.children) { if (!o.userData.ship) continue; if (si >= want || inBattle) { o.visible = false; si++; continue; } o.visible = true; idleShip(p, o, t); si++; } }
   // bouclier
   const ms = maxShield(p); R.shield.visible = ms > 0 && p.shield > 0; if (R.shield.visible) { R.shieldMat.uniforms.k.value = .35 + .5 * p.shield / ms; R.shieldMat.uniforms.t.value = t; }
   // éclats de minage
