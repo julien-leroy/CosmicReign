@@ -184,8 +184,8 @@ export const TRAVEL = {rate: .3, ev: [
 export const PILLAGE = {gap: 2, max: 5, check: 30 * 60, cd: 12 * 3600, base: .3, loot: .08, minPl: 5, minScore: 1500};
 // batailles dans la durée : une manche toutes les 30 s d'univers. Chaque type de vaisseau a sa cadence (tirs par manche), sa précision,
 // son esquive (les petits vaisseaux sont durs à toucher) et ses cibles préférées. scale règle la durée des batailles (≈ 20 à 40 manches).
-// home : le défenseur se bat chez lui (dégâts et résistance en plus) ; turArmor : les tourelles et batteries sont blindées
-export const BATTLE = {round: 30, approach: 1, bomb: 1, maxRounds: 80, retreat: .7, scale: .3, home: {atk: .1, hp: .15}, turArmor: 1.6};
+// turArmor : les tourelles et batteries sont blindées
+export const BATTLE = {round: 30, approach: 1, bomb: 1, maxRounds: 80, retreat: .7, scale: .3, turArmor: 1.6};
 export const COMBAT = {
   chs: {rate: 3, acc: .55, eva: .42, pref: ['chs', 'fre', 'cro', 'cui']},
   fre: {rate: 2, acc: .68, eva: .26, pref: ['chs', 'fre', 'cro', 'cui']},

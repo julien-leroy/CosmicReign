@@ -4,7 +4,8 @@
 // Les modèles qu'on n'a pas encore sont remplacés par des formes procédurales (voir FAKE ci-dessous).
 import {st, F, P, SY, Z, bus, clamp, zero} from './state.js';
 import {ZT, BATTLE} from './data.js';
-import {battleFor, battleVisible} from './sim.js';
+import {battleFor, battleVisible, battleShown} from './sim.js';
+import {battleFX, stepFX, disposeFX, flatLayout, flashScreen} from './battlefx.js';
 
 const THREE = window.THREE;
 export const SV = {open: false, kind: null, id: null};
@@ -43,10 +44,10 @@ function fromModel(k, size) { const m = GXM[k]; if (!m) return null; const o = m
 // le lieu : station ou illustration de la zone
 function build() {
   if (!R) return; if (R.site) { R.scene.remove(R.site); R.site = null; }
-  const g = new THREE.Group(); R.site = g; R.scene.add(g); R.spin = []; R.core = 3; R.def = '#ff5a5f';
+  const g = new THREE.Group(); R.site = g; R.scene.add(g); R.spin = []; R.core = 3; R.def = '#ff5a5f'; R.main = null;
   if (SV.kind === 's') {
     const s = SY(SV.id), sta = s.sta, col = sta && F(sta.o) ? F(sta.o).color : '#9aa3b5'; R.def = col;
-    const o = fromModel('station', 10) || fakeStation(col); g.add(o); R.spin.push([o, .06]);
+    const o = fromModel('station', 10) || fakeStation(col); g.add(o); R.spin.push([o, .06]); R.main = o;
     const ring = new THREE.Mesh(new THREE.TorusGeometry(5.2, .09, 6, 96), new THREE.MeshBasicMaterial({color: col})); ring.rotation.x = Math.PI / 2 - .3; g.add(ring); R.spin.push([ring, -.1, 'z']);
     const star = new THREE.Sprite(new THREE.SpriteMaterial({map: R.glow, color: '#ffe2b0', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending})); star.scale.setScalar(90); star.position.set(-160, 40, -260); g.add(star);
     R.core = 3.2; return;
@@ -110,75 +111,27 @@ function fakeDevourer(col) {
   return g;
 }
 
-// ---------- la bataille rejouée ----------
+// ---------- la bataille rejouée (mise en scène commune : battlefx.js) ----------
 const CAP = 44, shipGeo = (() => { const g = new THREE.ConeGeometry(.28, .9, 4); g.rotateX(Math.PI / 2); return g; })();
-const SHOTC = {chs: '#9fe7ff', fre: '#7fd0ff', cro: '#ffd36a', cui: '#ff7a3a', tur: '#ffe08a', def: '#ffb0ff'};
-const MILK = ['chs', 'fre', 'cro', 'cui'];
-function battleNow() { const B = battleFor(SV.kind, SV.id); return B && battleVisible('me', B) ? B : null; }
-function forces(B) {
-  let a = 0, d = 0; for (const fl of st.G.fleets) if (fl.bat === B.id) for (const k of MILK) a += fl.ships[k] || 0;
-  const ds = B.kind === 'z' ? Z(B.zid).guards : ((SY(B.sid).sta || {}).ships || zero()); for (const k of MILK) d += ds[k] || 0;
-  if (B.kind === 's') d += Math.round((SY(B.sid).sta || {}).n || 0) ? 0 : 0;
-  return {a, d};
+function battleNow() { const B = battleShown(SV.kind, SV.id); return B && battleVisible('me', B) ? B : null; }
+// la station tombe : elle se disloque en une gerbe d'éclats
+function destroyMain() {
+  const o = R.main; if (!o || !R.bat) return; R.main = null;
+  const s = {k: 'cui', dir: new THREE.Vector3(0, 0, 1)}; for (let i = 0; i < 6; i++) R.bat.wr.push(...[0, 1, 2].map(() => ({p: new THREE.Vector3((Math.random() - .5) * 3, (Math.random() - .5) * 2, (Math.random() - .5) * 3), v: new THREE.Vector3(Math.random() - .5, (Math.random() - .5) * .6, Math.random() - .5).multiplyScalar(4), r: new THREE.Euler(Math.random() * 6, Math.random() * 6, 0), w: new THREE.Vector2((Math.random() - .5) * 2, (Math.random() - .5) * 2), s: 2 + Math.random() * 3, t: 0})));
+  const t0 = performance.now(), sc = o.scale.clone(); R.dying = {o, t0, sc};
 }
-function batInit(B) {
-  if (R.bat) { R.scene.remove(R.bat.g); R.bat = null; }
-  const g = new THREE.Group(); R.scene.add(g);
-  const mk = c => { const m = new THREE.InstancedMesh(shipGeo, new THREE.MeshLambertMaterial({color: c, emissive: new THREE.Color(c).multiplyScalar(.35)}), CAP); m.count = 0; m.frustumCulled = false; g.add(m); return m; };
-  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(900 * 6), 3)); lg.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(900 * 6), 3)); lg.setDrawRange(0, 0);
-  const lines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false})); lines.frustumCulled = false; g.add(lines);
-  R.bat = {id: B.id, g, mA: mk(F(B.att) ? F(B.att).color : '#3ad1ff'), mD: mk(R.def), A: [], D: [], shots: [], booms: [], r: B.round, lines}; return R.bat;
-}
-const live = arr => arr.filter(s => !s.dead && !s.dying);
-function sync(arr, n, side) { const want = Math.min(CAP, n), al = arr.filter(s => !s.dead).length; for (let i = al; i < want; i++) arr.push({a: Math.random() * 6.283, rr: Math.random(), sp: .18 + Math.random() * .2, h: (Math.random() - .5) * 5, ph: Math.random() * 6.28, inT: side === 'A' ? performance.now() : 0}); }
-function spos(B, s, side, t, out) {
-  const fight = B.phase !== 'approach', c = R.core;
-  let rad = side === 'A' ? (fight ? c + 3 + Math.max(0, Math.sin(t * .6 + s.ph)) * 8 + Math.sin(t * 2 + s.rr * 5) * .6 : c + 16 + s.rr * 4) : c + 1.5 + s.rr * 3 + Math.sin(t * 1.5 + s.ph) * .8;
-  if (s.inT) rad += Math.max(0, 1 - (performance.now() - s.inT) / 3000) * 30;
-  const a = s.a + t * s.sp * (side === 'A' ? 1 : -1.25);
-  return out.set(Math.cos(a) * rad, s.h + Math.sin(t * .9 + s.ph) * 1.4, Math.sin(a) * rad);
-}
-function boom(V, p, k) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: R.glow, color: k > 1 ? '#ffb347' : '#ffe0a0', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending})); sp.position.copy(p); V.g.add(sp); V.booms.push({sp, t: 0, k}); }
 function batStep(dt, t) {
   const B = battleNow();
-  if (!B) { if (R.bat && R.bat.endAt === undefined) R.bat.endAt = performance.now(); if (R.bat && performance.now() - R.bat.endAt > 4000) { R.scene.remove(R.bat.g); R.bat = null; } if (!R.bat) return; }
-  const V = (B && R.bat && R.bat.id === B.id) ? R.bat : B ? batInit(B) : R.bat; if (!V) return;
-  const now = performance.now(), tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), S1 = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
-  if (B) {
-    const f = forces(B); sync(V.A, B.end ? 0 : f.a, 'A'); sync(V.D, f.d, 'D');
-    const h = B.hist && B.hist[B.hist.length - 1];
-    if (h && h.r > V.r) { V.r = h.r; const dur = Math.max(4, BATTLE.round / (st.G.speed || 1)) * 1000, aA = live(V.A), aD = live(V.D);
-      for (const [side, k, tg, n, hit] of h.ev) { const vis = Math.min(n, 26), hv = Math.round(vis * hit / Math.max(1, n)), from = side === 'A' ? aA : aD, to = side === 'A' ? aD : aA;
-        for (let i = 0; i < vis; i++) V.shots.push({at: now + Math.random() * dur * .95, side, k, tg, hit: i < hv, from: from[Math.floor(Math.random() * from.length)] || null, to: to[Math.floor(Math.random() * to.length)] || null, ground: k === 'tur' || k === 'def'}); }
-      for (const side of ['A', 'D']) for (const tg in h.K[side]) { if (tg === 'tur') { for (let i = 0; i < Math.min(4, h.K[side][tg]); i++) V.booms.push({core: 1, at: now + dur * (.2 + Math.random() * .7)}); continue; }
-        const pool = live(side === 'A' ? V.A : V.D); for (let i = 0; i < Math.min(pool.length, Math.max(1, Math.round(h.K[side][tg] * Math.min(1, CAP / Math.max(1, pool.length + h.K[side][tg]))))); i++) pool[i].dying = now + dur * (.2 + Math.random() * .75); } }
-    if ((B.phase === 'fight' || B.phase === 'bomb') && !B.end) { const aA = live(V.A), aD = live(V.D), rate = clamp((aA.length + aD.length) * .6, 3, 34);
-      for (let i = 0, n = Math.floor(rate * dt + Math.random()); i < n; i++) { const side = !aD.length || Math.random() < .55 ? 'A' : 'D', from = side === 'A' ? aA : aD, to = side === 'A' ? aD : aA; if (!from.length) continue;
-        V.shots.push({at: now, side, k: MILK[Math.floor(Math.random() * 3)], tg: to.length ? 'x' : 'tur', hit: Math.random() < .45, from: from[Math.floor(Math.random() * from.length)], to: to.length ? to[Math.floor(Math.random() * to.length)] : null, ground: side === 'D' && Math.random() < .25}); } }
-    if (B.phase === 'loot' && Math.random() < dt * 1.5) boom(V, tmp.set((Math.random() - .5) * 8, (Math.random() - .5) * 4, (Math.random() - .5) * 8), .6);
+  if (R.bat && (!B || R.bat.B.id !== B.id)) { disposeFX(R.bat); R.bat = null; }
+  if (!B) return;
+  if (!R.bat) {
+    if (B.end && (st.G.t - B.end) / (st.G.speed || 1) > 3) return;
+    const pos = B.kind === 'z' ? Z(B.zid) : SY(B.sid);
+    R.bat = battleFX({B, L: flatLayout(R.core * .12, R.core), parent: R.scene, geo: shipGeo, cap: CAP, lit: true, center: {x: pos.x, z: pos.z}, flash: flashScreen,
+      onDestroy: () => { if (B.kind === 's') destroyMain(); }, onCharge: () => { R.push = {t0: performance.now(), from: R.cam.position.distanceTo(R.ctl.target)}; }});
   }
-  for (const [arr, m, side] of [[V.A, V.mA, 'A'], [V.D, V.mD, 'D']]) { let i = 0;
-    for (const s of arr) { if (s.dead) continue; spos(V.B || B, s, side, t, tmp); if (s.dying && now >= s.dying) { s.dead = 1; boom(V, tmp, 2.6); continue; }
-      if (i >= CAP) continue; const a = s.a + t * s.sp * (side === 'A' ? 1 : -1.25); Q.setFromAxisAngle(up, -a + (side === 'A' ? 0 : Math.PI)); M4.compose(tmp, Q, S1); m.setMatrixAt(i++, M4); }
-    m.count = i; m.instanceMatrix.needsUpdate = true; }
-  V.B = B || V.B;
-  const lp = V.lines.geometry.attributes.position, lc = V.lines.geometry.attributes.color, cc = new THREE.Color(); let n = 0;
-  V.shots = V.shots.filter(x => now < x.at + 320);
-  for (const sh of V.shots) {
-    if (now < sh.at || n >= 900) continue; const age = (now - sh.at) / 320;
-    if (sh.ground) { const a = Math.random() * 6.28; tmp.set(Math.cos(a) * R.core, Math.random() * R.core * .6, Math.sin(a) * R.core); } else if (sh.from && !sh.from.dead) spos(V.B, sh.from, sh.side, t, tmp); else continue;
-    if (sh.tg === 'tur' || sh.tg === 'sh') tmp2.copy(tmp).setLength(R.core); else if (sh.to && !sh.to.dead) spos(V.B, sh.to, sh.side === 'A' ? 'D' : 'A', t, tmp2); else continue;
-    if (!sh.hit) tmp2.add(new THREE.Vector3((Math.random() - .5) * 4, (Math.random() - .5) * 3, (Math.random() - .5) * 4));
-    const head = tmp.clone().lerp(tmp2, Math.min(1, age * 1.5)), tail = tmp.clone().lerp(tmp2, Math.max(0, age * 1.5 - .35));
-    cc.set(SHOTC[sh.k] || '#fff'); lp.setXYZ(n * 2, tail.x, tail.y, tail.z); lp.setXYZ(n * 2 + 1, head.x, head.y, head.z); lc.setXYZ(n * 2, cc.r * .3, cc.g * .3, cc.b * .3); lc.setXYZ(n * 2 + 1, cc.r, cc.g, cc.b); n++;
-    if (sh.hit && age > .6 && !sh.sp && Math.random() < .3) { sh.sp = 1; boom(V, tmp2.clone(), .7); }
-  }
-  V.lines.geometry.setDrawRange(0, n * 2); lp.needsUpdate = true; lc.needsUpdate = true;
-  for (let i = V.booms.length - 1; i >= 0; i--) { const b = V.booms[i];
-    if (b.core) { if (now >= b.at) { const a = Math.random() * 6.28; boom(V, tmp.set(Math.cos(a) * R.core, (Math.random() - .5) * R.core, Math.sin(a) * R.core), 3); V.booms.splice(i, 1); } continue; }
-    b.t += dt / .75; b.sp.scale.setScalar(b.k * (.3 + b.t)); b.sp.material.opacity = Math.max(0, 1 - b.t * b.t); if (b.t >= 1) { V.g.remove(b.sp); b.sp.material.dispose(); V.booms.splice(i, 1); } }
+  R.bat.B = B; if (!R.bat.done) stepFX(R.bat, dt, t, SV.open);
 }
-
 export function openSite(kind, id) {
   if (!R) init(); SV.open = true; SV.kind = kind; SV.id = id; R.cv.style.display = 'block'; document.body.classList.add('site-open');
   if (R.bat) { R.scene.remove(R.bat.g); R.bat = null; } build(); R.resize(); R.cam.position.set(0, 9, 26); R.ctl.target.set(0, 0, 0); R.ctl.update();
@@ -190,6 +143,9 @@ export function renderSite(dt) {
   if (SV.kind === 's' && !SY(SV.id).sta && !battleNow()) { /* la station n'existe plus */ }
   for (const [o, sp, ax] of R.spin || []) { if (ax === 'z') o.rotation.z += sp * dt; else o.rotation.y += sp * dt; }
   if (R.lev) R.lev.userData.seg.forEach((s, i) => { const a = t * .5 - i * .28; s.position.set(Math.cos(a) * (6 + i * .1), Math.sin(t * .8 - i * .35) * 1.6, Math.sin(a) * (6 + i * .1)); });
-  batStep(dt, t); R.ctl.update(); R.renderer.render(R.scene, R.cam);
+  batStep(dt, t);
+  if (R.push) { const k = Math.min(1, (performance.now() - R.push.t0) / 1600), d = R.push.from * (1 - .22 * (k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2)), off = R.cam.position.clone().sub(R.ctl.target); off.setLength(Math.max(R.ctl.minDistance, d)); R.cam.position.copy(R.ctl.target).add(off); if (k >= 1) R.push = null; }
+  if (R.dying) { const k = (performance.now() - R.dying.t0) / 900; R.dying.o.scale.copy(R.dying.sc).multiplyScalar(Math.max(0, 1 - k)); R.dying.o.rotation.z += dt * 2; if (k >= 1) { R.dying.o.visible = false; R.dying = null; } }
+  R.ctl.update(); R.renderer.render(R.scene, R.cam);
 }
 if (typeof window !== 'undefined') window.__CR_SITE = openSite;

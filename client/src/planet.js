@@ -1,13 +1,14 @@
 // ===== Vue planète en 3D : le globe, sa colonie, ses filons =====
 // Le globe ne tourne pas sur lui-même : c'est l'étoile qui tourne autour (cycle jour/nuit de 4 min),
 // pour que la colonie reste face à la caméra. On fait pivoter la vue à la souris.
+import {battleFX, stepFX, disposeFX, sphereLayout, flashScreen} from './battlefx.js';
 import {applyFix} from './modelfix.js';
 import {PT, STARS, SK} from './data.js';
 import {st, F, P, SY, bus, clamp, depSites} from './state.js';
 import {gen, cityPlan, siteOf, uvOf, offset, tangent, decoSites, planetLook, fib, settlementView, settlementPlan, speciesOf} from './terrain.js';
 import {paint} from './paint.js';
 import {planetGeometry, reliefFn} from './lowpoly.js';
-import {maxShield, metF, battleAt, battleVisible} from './sim.js';
+import {maxShield, metF, battleAt, battleVisible, battleShown} from './sim.js';
 import {BATTLE} from './data.js';
 import {Q} from './settings.js';
 
@@ -779,7 +780,9 @@ class FreeOrbit {
   update() {
     if (!this.drag && (Math.abs(this.vx) > 1e-5 || Math.abs(this.vy) > 1e-5)) { this.apply(this.vx, this.vy); this.vx *= .9; this.vy *= .9; }
     const off = this.cam.position.clone().sub(this.target); let len = off.length();
-    if (this.zoomTo != null) { len += (this.zoomTo - len) * .18; if (Math.abs(this.zoomTo - len) < .002) this.zoomTo = null; }
+    // zoom amorti en échelle logarithmique, indépendant de la cadence d'image : glisse doucement vers la distance visée
+    const now = performance.now(), dt = Math.min(.1, (now - (this.lt || now)) / 1000); this.lt = now;
+    if (this.zoomTo != null) { len = Math.exp(Math.log(len) + (Math.log(this.zoomTo) - Math.log(len)) * (1 - Math.exp(-dt * 6.5))); if (Math.abs(this.zoomTo - len) < .002) this.zoomTo = null; }
     off.setLength(clamp(len, this.minDistance, this.maxDistance)); this.cam.position.copy(this.target).add(off); this.cam.lookAt(this.target);
   }
 }
@@ -789,7 +792,7 @@ export function initPlanet(canvas) {
   const scene = new THREE.Scene(); scene.background = new THREE.Color(0x020309);
   const cam = new THREE.PerspectiveCamera(42, 1, .1, 4000);
   const ctl = new FreeOrbit(cam, canvas);
-  Object.assign(ctl, { minDistance: RP + 2.4, maxDistance: 34, rotateSpeed: .5, zoomSpeed: .9});
+  Object.assign(ctl, { minDistance: RP + 1.75, maxDistance: 34, rotateSpeed: .5, zoomSpeed: .9});
   const glow = glowTex();
   // ciel étoilé
   { const n = 3500, p = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const u = Math.random() * 2 - 1, t = Math.random() * 6.283, s = Math.sqrt(1 - u * u); p.set([Math.cos(t) * s * 1500, u * 1500, Math.sin(t) * s * 1500], i * 3); }
@@ -1251,7 +1254,7 @@ function tiltCam() {
   // et s'incline vers l'horizon ; recul et inclinaison suivent le carré de la progression du zoom (échelle logarithmique)
   // l'inclinaison ne commence qu'une fois que la planète (nuages compris) ne tient plus entière à l'écran ; avant, le zoom reste centré
   const side = innerWidth > 900 ? 430 : 0, asp = Math.max(.3, (innerWidth - side) / innerHeight), hv = c.fov * Math.PI / 360, hh = Math.atan(Math.tan(hv) * asp), fit = RP * 1.22 / Math.sin(Math.min(hv, hh));
-  const L = c.position.length(), near = R.ctl.minDistance, far = Math.max(near + .5, Math.min(R.intro ? R.intro.max : R.ctl.maxDistance, fit)), u = clamp(Math.log(far / L) / Math.log(far / near), 0, 1), t = u * u;
+  const L = c.position.length(), near = R.ctl.minDistance, far = Math.max(near + .5, Math.min(R.intro ? R.intro.max : R.ctl.maxDistance, fit)), u = clamp(Math.log(far / L) / Math.log(far / near), 0, 1), t = u * u * (2 - u * u); // l'inclinaison s'adoucit en arrivant au plus près
   const ut = R.ctl.tilt || 0; if (t <= .0005 && ut <= 0) return;
   _d.copy(c.position).normalize(); _u.copy(c.up).addScaledVector(_d, -c.up.dot(_d)); if (_u.lengthSq() < 1e-8) return; _u.normalize();
   const a = clamp(t * .92 + ut * (.35 + .65 * t), 0, 1.35), h = L - RP, x = 2.6 * t;
@@ -1303,57 +1306,20 @@ export function planetScreen(k) { // position écran d'un bâtiment (pour le tut
 // tourelles qui tirent vers le ciel, bouclier qui encaisse, explosions (rejoué depuis les manches calculées)
 const PBC = 36, pShipGeo = (() => { const g = new THREE.ConeGeometry(.05, .16, 4); g.rotateX(Math.PI / 2); return g; })();
 function battlePlanet(p, dt, t) {
-  const B = battleAt(p.id), V = R.pbat;
-  if (!B || !battleVisible('me', B)) { if (V) { R.scene.remove(V.g); V.g.traverse(o => { if (o.geometry && o.geometry !== pShipGeo) o.geometry.dispose(); if (o.material) o.material.dispose(); }); R.pbat = null; } return; }
-  let W = V && V.id === B.id ? V : null;
-  if (!W) {
-    if (V) { R.scene.remove(V.g); R.pbat = null; }
-    const g = new THREE.Group(); R.scene.add(g); const mk = c => { const m = new THREE.InstancedMesh(pShipGeo, new THREE.MeshBasicMaterial({color: c}), PBC); m.count = 0; m.frustumCulled = false; g.add(m); return m; };
-    W = R.pbat = {id: B.id, g, mA: mk(F(B.att).color), mD: mk(F(B.def).color), A: [], D: [], shots: [], r: B.round};
-    W.shield = new THREE.Mesh(new THREE.SphereGeometry(RP * 1.14, 48, 32), new THREE.MeshBasicMaterial({color: '#7fd8ff', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide})); g.add(W.shield);
-    const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(400 * 6), 3)); lg.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(400 * 6), 3)); lg.setDrawRange(0, 0);
-    W.lines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false})); W.lines.frustumCulled = false; g.add(W.lines);
+  let B = battleShown('p', p.id); if (B && !battleVisible('me', B)) B = null;
+  const g = st.G, V = R.pbat;
+  if (V && (!B || V.B.id !== B.id || V.done)) { if (!B || V.B.id !== B.id) { disposeFX(V); R.pbat = null; } else { V.g.visible = false; return; } }
+  if (!B) return;
+  if (!R.pbat) {
+    if (B.end && (g.t - B.end) / (g.speed || 1) > 3) return; // fin déjà ancienne
+    const c = V3(siteOf(p)), {E, N} = tangent(siteOf(p)), Lp = sphereLayout(RP, c, V3(E), V3(N), {onGround: (q, k) => smoke(q.clone(), Math.min(1.4, k * .55))});
+    const cs = SY(p.sys); R.pbat = battleFX({B, L: Lp, parent: R.scene, geo: pShipGeo, cap: PBC, center: {x: cs.x, z: cs.z}, flash: flashScreen});
+    // direction d'arrivée : on la ramène dans le plan tangent au-dessus de la ville
+    if (B.hx != null) R.pbat.a0 = Math.atan2(B.hz - cs.z, B.hx - cs.x);
   }
-  const now = performance.now(), c = V3(siteOf(p)), {E, N} = tangent(siteOf(p)), e = V3(E), nn = V3(N), tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), S1 = new THREE.Vector3(1, 1, 1);
-  const cnt = side => { let n = 0; if (side === 'A') { for (const fl of st.G.fleets) if (fl.bat === B.id) for (const k of ['chs', 'fre', 'cro', 'cui']) n += fl.ships[k] || 0; } else for (const k of ['chs', 'fre', 'cro', 'cui']) n += p.ships[k] || 0; return n; };
-  for (const [arr, side] of [[W.A, 'A'], [W.D, 'D']]) { const want = Math.min(PBC, B.end && side === 'A' ? 0 : cnt(side)), alive = arr.filter(s => !s.dead).length; for (let i = alive; i < want; i++) arr.push({a: Math.random() * 6.283, rr: Math.random(), sp: .12 + Math.random() * .12, h: Math.random()}); }
-  const pos = (s, side, out) => { const chg = B.phase !== 'approach', rad = side === 'A' ? (chg ? .26 + Math.max(0, Math.sin(t * .8 + s.rr * 9)) * .35 + s.rr * .15 : .8 + s.rr * .3) : .18 + s.rr * .25 + Math.sin(t * 1.6 + s.rr * 7) * .05, alt = side === 'A' ? RP + .9 + s.h * .7 : RP + .35 + s.h * .25, a = s.a + t * s.sp * (side === 'A' ? 1 : -1.4);
-    return out.copy(c).addScaledVector(e, Math.cos(a) * rad).addScaledVector(nn, Math.sin(a) * rad).normalize().multiplyScalar(alt); };
-  const ground = out => { const a = Math.random() * 6.283, r = .04 + Math.random() * .16; return out.copy(c).addScaledVector(e, Math.cos(a) * r).addScaledVector(nn, Math.sin(a) * r).normalize().multiplyScalar(RP + .03); };
-  const h = B.hist && B.hist[B.hist.length - 1];
-  if (h && h.r > W.r) { W.r = h.r; const dur = Math.max(4, BATTLE.round / (st.G.speed || 1)) * 1000, aA = W.A.filter(s => !s.dead && !s.dying), aD = W.D.filter(s => !s.dead && !s.dying);
-    for (const [side, k, tg, n, hit] of h.ev) { const vis = Math.min(n, 18), hv = Math.round(vis * hit / Math.max(1, n)), from = side === 'A' ? aA : aD, to = side === 'A' ? aD : aA;
-      for (let i = 0; i < vis; i++) W.shots.push({at: now + Math.random() * dur * .9, side, k, tg, hit: i < hv, from: from[Math.floor(Math.random() * from.length)] || null, to: to[Math.floor(Math.random() * to.length)] || null, ground: k === 'tur' || k === 'def'}); }
-    for (const side of ['A', 'D']) for (const tg in h.K[side]) { if (tg === 'tur') { for (let i = 0; i < Math.min(3, h.K[side][tg]); i++) W.shots.push({boom: 1, at: now + dur * (.3 + Math.random() * .6)}); continue; }
-      const pool = (side === 'A' ? W.A : W.D).filter(s => !s.dead && !s.dying); for (let i = 0; i < Math.min(pool.length, Math.max(1, Math.round(h.K[side][tg] * Math.min(1, PBC / Math.max(1, cnt(side) + h.K[side][tg]))))); i++) pool[i].dying = now + dur * (.25 + Math.random() * .7); } }
-  for (const [arr, m, side] of [[W.A, W.mA, 'A'], [W.D, W.mD, 'D']]) { let i = 0;
-    for (const s of arr) { if (s.dead) continue; pos(s, side, tmp); if (s.dying && now >= s.dying) { s.dead = 1; smoke(tmp.clone(), .7); continue; }
-      if (i >= PBC) continue; tmp2.copy(tmp).normalize(); Q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3().crossVectors(tmp2, c).normalize().lengthSq() > .5 ? new THREE.Vector3().crossVectors(tmp2, c).normalize() : e); M4.compose(tmp, Q, S1); m.setMatrixAt(i++, M4); }
-    m.count = i; m.instanceMatrix.needsUpdate = true; }
-  // feu nourri entre deux manches calculées (sans pertes)
-  if ((B.phase === 'fight' || B.phase === 'bomb') && !B.end) { const aA = W.A.filter(x => !x.dead && !x.dying), aD = W.D.filter(x => !x.dead && !x.dying), rate = Math.min(22, Math.max(2, (aA.length + aD.length) * .4));
-    for (let i = 0, nn = Math.floor(rate * dt + Math.random()); i < nn; i++) { const side = !aD.length || Math.random() < .55 ? 'A' : 'D', from = side === 'A' ? aA : aD, to = side === 'A' ? aD : aA; if (!from.length) continue;
-      W.shots.push({at: now, side, k: ['chs', 'fre', 'cro'][Math.floor(Math.random() * 3)], tg: to.length ? 'x' : 'tur', hit: Math.random() < .45, from: from[Math.floor(Math.random() * from.length)], to: to.length ? to[Math.floor(Math.random() * to.length)] : null, ground: side === 'D' && Math.random() < .3}); } }
-  const shOn = (p.shield || 0) > 1 && !B.end; W.shield.visible = shOn || W.shield.material.opacity > .01; W.shield.material.opacity *= .92;
-  const lp = W.lines.geometry.attributes.position, lc = W.lines.geometry.attributes.color, cc = new THREE.Color(); let n = 0;
-  W.shots = W.shots.filter(x => now < x.at + 300);
-  for (const sh of W.shots) {
-    if (now < sh.at || n >= 400) continue;
-    if (sh.boom) { if (!sh.done) { sh.done = 1; smoke(ground(tmp).clone(), 1.4); } continue; }
-    const age = (now - sh.at) / 300;
-    if (sh.ground) ground(tmp); else if (sh.from && !sh.from.dead) pos(sh.from, sh.side, tmp); else continue;
-    if (sh.tg === 'sh') { tmp2.copy(tmp).setLength(RP * 1.14); W.shield.material.opacity = Math.min(.28, W.shield.material.opacity + .02); }
-    else if (sh.tg === 'tur') ground(tmp2);
-    else if (sh.to && !sh.to.dead) pos(sh.to, sh.side === 'A' ? 'D' : 'A', tmp2); else continue;
-    if (!sh.hit) tmp2.add(new THREE.Vector3((Math.random() - .5) * .3, (Math.random() - .5) * .3, (Math.random() - .5) * .3));
-    const head = tmp.clone().lerp(tmp2, Math.min(1, age * 1.6)), tail = tmp.clone().lerp(tmp2, Math.max(0, age * 1.6 - .4));
-    cc.set({chs: '#9fe7ff', fre: '#7fd0ff', cro: '#ffd36a', cui: '#ff7a3a', tur: '#ffe08a', def: '#ffb0ff'}[sh.k] || '#fff');
-    lp.setXYZ(n * 2, tail.x, tail.y, tail.z); lp.setXYZ(n * 2 + 1, head.x, head.y, head.z); lc.setXYZ(n * 2, cc.r * .3, cc.g * .3, cc.b * .3); lc.setXYZ(n * 2 + 1, cc.r, cc.g, cc.b); n++;
-    if (sh.hit && age > .6 && !sh.sp && (sh.tg === 'tur' || Math.random() < .25)) { sh.sp = 1; smoke(tmp2.clone(), .35); }
-  }
-  W.lines.geometry.setDrawRange(0, n * 2); lp.needsUpdate = true; lc.needsUpdate = true;
-  if (B.phase === 'bomb' && Math.random() < dt * 2.5) smoke(ground(tmp).clone(), 1.2);
+  R.pbat.B = B; stepFX(R.pbat, dt, t, PV.open && UI_VIEW_PLANET());
 }
+const UI_VIEW_PLANET = () => !document.getElementById('pc') || document.getElementById('pc').style.display !== 'none';
 export function renderPlanet(dt) {
   if (!PV.open || !st.G || !R) return;
   const p = P(PV.pid), t = performance.now() / 1000;

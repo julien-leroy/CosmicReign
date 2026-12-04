@@ -1,3 +1,4 @@
+import {battleFX, stepFX, disposeFX, flatLayout, flashScreen} from './battlefx.js';
 import {planetLook, gen, dirFromUV} from './terrain.js';
 // ===== Carte galactique (Three.js) : disque spiral en relief, nébuleuses, niveaux de détail =====
 import {PT, STARS, ZT} from './data.js';
@@ -159,8 +160,8 @@ export function initGalaxy(canvas) {
     e.preventDefault(); if (!R) return;
     if (e.deltaY < 0 && !R.dive && !R.rise && (R.focus ? R.focus.off.length() : R.cam.position.distanceTo(R.ctl.target)) <= ctl.minDistance + .3) inPush(Math.min(.6, Math.abs(e.deltaY) / 260));
     const k = Math.exp(Math.sign(e.deltaY) * Math.min(.35, Math.abs(e.deltaY) * .0016 * ctl.zoomSpeed)), off = (R.focus ? R.focus.off : cam.position.clone().sub(ctl.target));
-    const d = clamp(off.length() * k, ctl.minDistance, ctl.maxDistance); off.setLength(d);
-    if (!R.focus) cam.position.copy(ctl.target).add(off);
+    const d0 = off.length(), d = clamp(d0 * k, ctl.minDistance, ctl.maxDistance); off.setLength(d);
+    if (!R.focus) { cam.position.copy(ctl.target).add(off); if (d < d0) pullToSel(1 - d / d0); }
   }, {passive: false});
   const qr = Q().spriteRes, glow = radialTex([[0, 1], [.15, .7], [.4, .18], [1, 0]], qr);
   const soft = radialTex([[0, .9], [.3, .35], [1, 0]], qr);
@@ -223,7 +224,7 @@ export function initGalaxy(canvas) {
     if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); if (pts.size !== 2 || !pd) return;
     const d = pdist(), m = pmid(); R.focus = null;
     if (!lock) { const dz = Math.abs(d - p0), dm = Math.hypot(m.x - m0.x, m.y - m0.y); if (Math.max(dz, dm) < 12) { pd = d; pm = m; return; } lock = dz > dm ? 'zoom' : 'pan'; }
-    const off = R.cam.position.clone().sub(R.ctl.target); if (lock === 'zoom') { if (d > pd && off.length() <= R.ctl.minDistance + .3 && R_inPush) R_inPush((d - pd) / 120); off.setLength(clamp(off.length() * pd / Math.max(1, d), R.ctl.minDistance, R.ctl.maxDistance)); } pd = d;
+    const off = R.cam.position.clone().sub(R.ctl.target); if (lock === 'zoom') { if (d > pd && off.length() <= R.ctl.minDistance + .3 && R_inPush) R_inPush((d - pd) / 120); const L0 = off.length(); off.setLength(clamp(L0 * pd / Math.max(1, d), R.ctl.minDistance, R.ctl.maxDistance)); if (off.length() < L0) { R.cam.position.copy(R.ctl.target).add(off); pullToSel(1 - off.length() / L0); off.copy(R.cam.position).sub(R.ctl.target); } } pd = d;
     if (pm && lock === 'pan') {
       const dx = m.x - pm.x, dy = m.y - pm.y, L = off.length(), k = L * 2 * Math.tan(R.cam.fov * Math.PI / 360) / innerHeight;
       const right = new THREE.Vector3().setFromMatrixColumn(R.cam.matrixWorld, 0); right.y = 0; right.normalize();
@@ -665,6 +666,11 @@ function viewOffset() {
   const v = R.vo || (R.vo = {x: tx, y: ty}); v.x += (tx - v.x) * .12; v.y += (ty - v.y) * .12;
   if (Math.abs(v.x) < .5 && Math.abs(v.y) < .5) R.cam.clearViewOffset(); else R.cam.setViewOffset(w, h, v.x, v.y, w, h);
 }
+// en rezoomant après un grand dézoom, la vue revient vers le système (ou l'objet) encore sélectionné
+function pullToSel(f) {
+  if (!GX.sel || R.focus || GX.target) return; const p = objPos(GX.sel), tg = new THREE.Vector3(p.x, p.y || 0, p.z);
+  const d = tg.sub(R.ctl.target).multiplyScalar(clamp(f * 2.4, 0, .6)); R.ctl.target.add(d); R.cam.position.add(d);
+}
 export function camDist() { return R ? R.cam.position.distanceTo(R.ctl.target) : 0; }
 
 // ---------- étiquettes ----------
@@ -796,7 +802,8 @@ function fleets() {
       } else m = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({color: F(fl.owner).color}));
       R.fleetG.add(m); R.fleets.set(fl.id, m);
     }
-    m.visible = !fl.bat; if (fl.bat) continue; // en bataille : la scène de bataille montre ses vaisseaux
+    const regroup = fl.batEnd && (G.t - fl.batEnd) / (G.speed || 1) < 8; // la scène de bataille joue encore le regroupement et le départ
+    m.visible = !fl.bat && !regroup; if (fl.bat || regroup) continue; // en bataille : la scène de bataille montre ses vaisseaux
     const p = fleetPos(fl); m.position.set(p.x, p.y + 3, p.z); tmp.set(fl.ex, fl.ey + 3, fl.ez); if (tmp.distanceToSquared(m.position) > .01) m.lookAt(tmp);
     const hostile = fl.owner !== 'me' && fl.tk === 'p' && P(fl.tid).owner === 'me' && (fl.mis === 'atk' || fl.mis === 'missile' || fl.mis === 'pill');
     if (fl.owner === 'me' || hostile) {
@@ -857,107 +864,28 @@ function battleCenter(B) {
 }
 export const defShips = B => B.kind === 'z' ? Z(B.zid).guards : B.kind === 's' ? ((SY(B.sid).sta || {}).ships || zero()) : P(B.pid).ships;
 export const defColor = B => B.kind === 'z' ? ZT[Z(B.zid).tier - 1].col : F(B.def) ? F(B.def).color : '#ff5a5f';
-function bForces(B) {
-  const G = st.G, A = zero(), D = zero(), ds = defShips(B);
-  for (const fl of G.fleets) if (fl.bat === B.id) for (const k of MILK) A[k] += fl.ships[k] || 0;
-  for (const k of MILK) D[k] += ds[k] || 0;
-  return {A, D, nA: MILK.reduce((a, k) => a + A[k], 0), nD: MILK.reduce((a, k) => a + D[k], 0)};
-}
 const MILK = ['chs', 'fre', 'cro', 'cui'];
-function initBattleV(B) {
-  const g = new THREE.Group(); R.scene.add(g);
-  const mk = col => { const m = new THREE.InstancedMesh(shipGeoB, new THREE.MeshBasicMaterial({color: col}), BCAP); m.count = 0; m.frustumCulled = false; g.add(m); return m; };
-  const V = {B, g, mA: mk(F(B.att) ? F(B.att).color : '#ff5a5f'), mD: mk(defColor(B)), core: B.kind === 's' ? .9 : B.kind === 'z' ? 1.6 : 1.4, A: [], D: [], shots: [], booms: [], r: B.round, ph: Math.random() * 6.28, endAt: 0};
-  V.shield = new THREE.Mesh(new THREE.SphereGeometry(2.6, 24, 16), new THREE.MeshBasicMaterial({color: '#7fd8ff', transparent: true, opacity: .08, depthWrite: false, blending: THREE.AdditiveBlending})); g.add(V.shield);
-  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(600 * 6), 3)); lg.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(600 * 6), 3)); lg.setDrawRange(0, 0);
-  V.lines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false})); V.lines.frustumCulled = false; g.add(V.lines);
-  BV.set(B.id, V); return V;
-}
-// tient le nombre de vaisseaux affichés à jour (au plus BCAP par camp, chacun peut représenter une escadrille)
-function syncShips(V, arr, n, side) {
-  const want = Math.min(BCAP, n), alive = arr.filter(s => !s.dead);
-  for (let i = alive.length; i < want; i++) arr.push({a: Math.random() * 6.283, r: side === 'A' ? 1 : 0, h: (Math.random() - .5) * 2.2, sp: .25 + Math.random() * .25, rr: Math.random(), dead: 0, inT: performance.now()});
-}
-function aliveOf(arr) { return arr.filter(s => !s.dead && !s.dying); }
-function shipPos(V, s, side, t, out) {
-  const ph = V.B.phase, chg = ph === 'fight' || ph === 'bomb';
-  let rad = side === 'A' ? (chg ? 4.6 + Math.max(0, Math.sin(t * .7 + s.rr * 9)) * 4.2 + Math.sin(t * 2.1 + s.rr * 5) * .5 : 11 + s.rr * 2) : 2.9 + s.rr * 1.1 + Math.sin(t * 1.7 + s.rr * 11) * .5;
-  if (side === 'A' && s.inT) { const k = Math.min(1, (performance.now() - s.inT) / 2500); rad += (1 - k) * 14; }
-  const a = s.a + t * s.sp * (side === 'A' ? 1 : -1.3);
-  return out.set(Math.cos(a) * rad, s.h + Math.sin(t * (side === 'D' ? 1.3 : .9) + s.rr * 7) * (side === 'D' ? .5 : 1.1), Math.sin(a) * rad);
-}
-function boomAt(V, pos, big) {
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: R.glow, color: big ? '#ffb347' : '#ffd38a', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending}));
-  sp.position.copy(pos); V.g.add(sp); V.booms.push({sp, t: 0, k: big ? 3.2 : 2});
-}
+// la mise en scène (arrivée, charge, manches, épilogue) est commune aux trois vues : voir battlefx.js
+const bLoc = B => B.kind === 'z' ? {k: 'z', id: B.zid} : B.kind === 's' ? {k: 's', id: B.sid} : {k: 'p', id: B.pid};
 function battleScene(dt) {
-  const G = st.G, now = performance.now(), t = now / 1000, live = new Set(), far = R.cam.position.distanceTo(R.ctl.target) > 700, tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), S1 = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
+  const G = st.G, now = performance.now(), t = now / 1000, live = new Set(), dist = R.cam.position.distanceTo(R.ctl.target), far = dist > 700;
   for (const B of G.battles || []) {
-    if (!battleVisible('me', B)) continue; live.add(B.id);
-    const V = BV.get(B.id) || initBattleV(B); V.B = B; V.g.visible = !far; V.g.position.copy(battleCenter(B));
-    if (B.end && !V.endAt) V.endAt = now;
-    const f = bForces(B); syncShips(V, V.A, B.end ? 0 : f.nA, 'A'); syncShips(V, V.D, f.nD, 'D');
-    // une nouvelle manche calculée : on programme ses tirs et ses pertes sur la durée de la manche
-    const h = B.hist && B.hist[B.hist.length - 1];
-    if (h && h.r > V.r) {
-      V.r = h.r; const dur = Math.max(4, BATTLE.round / (G.speed || 1)) * 1000, aA = aliveOf(V.A), aD = aliveOf(V.D);
-      for (const [side, k, tg, n, hit] of h.ev) {
-        const vis = Math.min(n, k === 'tur' || k === 'def' ? 14 : 22), hv = Math.round(vis * hit / Math.max(1, n));
-        const from = side === 'A' ? aA : aD, to = side === 'A' ? aD : aA;
-        for (let i = 0; i < vis; i++) V.shots.push({at: now + Math.random() * dur * .9, side, k, tg, hit: i < hv, from: from.length ? from[Math.floor(Math.random() * from.length)] : null, to: to.length ? to[Math.floor(Math.random() * to.length)] : null, ground: k === 'tur' || k === 'def'});
-      }
-      for (const side of ['A', 'D']) for (const tg in h.K[side]) {
-        const pool = aliveOf(side === 'A' ? V.A : V.D), tot = side === 'A' ? f.nA + h.K.A[tg] : f.nD + h.K.D[tg], ratio = Math.min(1, BCAP / Math.max(1, tot));
-        if (tg === 'tur') { for (let i = 0; i < Math.min(4, h.K[side][tg]); i++) V.booms.push({ground: 1, at: now + dur * (.3 + Math.random() * .7)}); continue; }
-        const nv = Math.min(pool.length, Math.max(1, Math.round(h.K[side][tg] * ratio)));
-        for (let i = 0; i < nv; i++) { const s = pool[i]; s.dying = now + dur * (.25 + Math.random() * .7); }
-      }
+    if (!battleVisible('me', B)) continue;
+    let V = BV.get(B.id);
+    if (!V && B.end && (G.t - B.end) / (G.speed || 1) > 3) continue; // fin déjà ancienne : rien à rejouer
+    live.add(B.id); if (V && V.done) { V.g.visible = false; continue; }
+    const c = battleCenter(B);
+    if (!V) {
+      const core = B.kind === 's' ? .9 : B.kind === 'z' ? 1.6 : 1.4;
+      V = battleFX({B, L: flatLayout(core * .15, core), parent: R.scene, geo: shipGeoB, cap: BCAP, center: {x: c.x, z: c.z}, flash: flashScreen,
+        onCharge: () => { if (GX.sel && !R.focus) focusOn(GX.sel, Math.max(18, camDist() * .8)); }});
+      BV.set(B.id, V);
     }
-    // vaisseaux
-    for (const [arr, m, side] of [[V.A, V.mA, 'A'], [V.D, V.mD, 'D']]) {
-      let i = 0;
-      for (const s of arr) {
-        if (s.dead) continue;
-        shipPos(V, s, side, t, tmp);
-        if (s.dying && now >= s.dying) { s.dead = 1; boomAt(V, tmp, side === 'D' || Math.random() < .3); continue; }
-        if (i >= BCAP) continue; const a = s.a + t * s.sp * (side === 'A' ? 1 : -1.3);
-        Q.setFromAxisAngle(up, -a + (side === 'A' ? 0 : Math.PI)); M4.compose(tmp, Q, S1); m.setMatrixAt(i++, M4);
-      }
-      m.count = i; m.instanceMatrix.needsUpdate = true;
-    }
-    // feu nourri : entre deux manches calculées, les escadres continuent d'échanger des tirs (sans pertes : seules celles du calcul comptent)
-    if ((B.phase === 'fight' || B.phase === 'bomb') && !B.end) { const aA = aliveOf(V.A), aD = aliveOf(V.D), rate = clamp((aA.length + aD.length) * .45, 2, 26);
-      for (let i = 0, nn = Math.floor(rate * dt + Math.random()); i < nn; i++) { const side = Math.random() < aA.length / Math.max(1, aA.length + aD.length) ? 'A' : 'D', from = side === 'A' ? aA : aD, to = side === 'A' ? aD : aA;
-        if (!from.length) continue; const tg = !to.length ? (side === 'A' ? 'tur' : null) : null; if (!to.length && side === 'D') continue;
-        V.shots.push({at: now, side, k: MILK[Math.floor(Math.random() * 3)], tg: tg || 'x', hit: Math.random() < .45, from: from[Math.floor(Math.random() * from.length)], to: to.length ? to[Math.floor(Math.random() * to.length)] : null}); } }
-    // bouclier
-    const p = B.kind === 'p' || !B.kind ? P(B.pid) : {shield: 0}, shOn = (p.shield || 0) > 1 && !B.end; V.shield.visible = shOn; if (shOn) V.shield.material.opacity += (.08 - V.shield.material.opacity) * .1;
-    // tirs : un trait bref ; manqué, il file à côté
-    const pos = V.lines.geometry.attributes.position, col = V.lines.geometry.attributes.color; let n = 0; const cA = new THREE.Color(F(B.att) ? F(B.att).color : '#fff'), cc = new THREE.Color();
-    V.shots = V.shots.filter(sh => now < sh.at + 260);
-    for (const sh of V.shots) {
-      if (now < sh.at || n >= 600) continue; const age = (now - sh.at) / 260;
-      if (sh.ground) { const a = Math.random() * 6.28; tmp.set(Math.cos(a) * V.core, V.core * .7, Math.sin(a) * V.core); } else if (sh.from && !sh.from.dead) shipPos(V, sh.from, sh.side, t, tmp); else continue;
-      if (sh.tg === 'sh') { tmp2.copy(tmp).setLength(2.6); if (age < .2) V.shield.material.opacity = Math.min(.45, V.shield.material.opacity + .05); }
-      else if (sh.tg === 'tur') tmp2.copy(tmp).setLength(V.core);
-      else if (sh.to && !sh.to.dead) shipPos(V, sh.to, sh.side === 'A' ? 'D' : 'A', t, tmp2); else continue;
-      if (!sh.hit) tmp2.add(new THREE.Vector3((Math.random() - .5) * 3, (Math.random() - .5) * 2, (Math.random() - .5) * 3));
-      const head = tmp.clone().lerp(tmp2, Math.min(1, age * 1.6)), tail = tmp.clone().lerp(tmp2, Math.max(0, age * 1.6 - .35));
-      cc.set(SHOTC[sh.k] || '#ffffff'); if (sh.side === 'A') cc.lerp(cA, .35);
-      pos.setXYZ(n * 2, tail.x, tail.y, tail.z); pos.setXYZ(n * 2 + 1, head.x, head.y, head.z); col.setXYZ(n * 2, cc.r * .3, cc.g * .3, cc.b * .3); col.setXYZ(n * 2 + 1, cc.r, cc.g, cc.b); n++;
-      if (sh.hit && age > .55 && !sh.sp && sh.tg !== 'sh') { sh.sp = 1; if (Math.random() < .35) V.booms.push({sp: null, small: tmp2.clone(), t: 0}); }
-    }
-    V.lines.geometry.setDrawRange(0, n * 2); pos.needsUpdate = true; col.needsUpdate = true;
-    // bombardement : impacts au sol
-    if (B.phase === 'bomb' && Math.random() < dt * 3) { const a = Math.random() * 6.28, b = Math.random() * 1.2 - .6; boomAt(V, tmp.set(Math.cos(a) * 1.3 * Math.cos(b), Math.sin(b) * 1.3, Math.sin(a) * 1.3 * Math.cos(b)), true); }
-    // explosions
-    for (let i = V.booms.length - 1; i >= 0; i--) { const b = V.booms[i];
-      if (b.ground) { if (now >= b.at) { const a = Math.random() * 6.28; boomAt(V, tmp.set(Math.cos(a) * 1.3, .4, Math.sin(a) * 1.3), true); V.booms.splice(i, 1); } continue; }
-      if (b.small) { boomAt(V, b.small, false); V.booms[V.booms.length - 1].k = .9; V.booms.splice(i, 1); continue; }
-      b.t += dt / .7; const k = b.t; b.sp.scale.setScalar(b.k * (.3 + k)); b.sp.material.opacity = Math.max(0, 1 - k * k); if (k >= 1) { V.g.remove(b.sp); b.sp.material.dispose(); V.booms.splice(i, 1); } }
-    if (V.endAt && now - V.endAt > 5000) V.g.visible = false;
+    V.B = B; V.g.visible = !far; V.g.position.copy(c);
+    const l = bLoc(B), sel = GX.sel && (GX.sel.k === l.k && GX.sel.id === l.id || (l.k === 'p' && GX.sel.k === 's' && P(l.id).sys === GX.sel.id));
+    stepFX(V, dt, t, GX.visible && !!sel && dist < 160);
   }
-  for (const [id, V] of BV) if (!live.has(id)) { R.scene.remove(V.g); V.g.traverse(o => { if (o.geometry && o.geometry !== shipGeoB) o.geometry.dispose(); if (o.material) o.material.dispose(); }); BV.delete(id); }
+  for (const [id, V] of BV) if (!live.has(id)) { disposeFX(V); BV.delete(id); }
 }
 export function renderGalaxy(dt) {
   if (!R) return;
@@ -991,10 +919,11 @@ export function renderGalaxy(dt) {
   }
   if (R.focus) { const d = R.focus.t.clone().sub(R.ctl.target).multiplyScalar(.1); const o = R.cam.position.clone().sub(R.ctl.target); o.lerp(R.focus.off, .1); R.ctl.target.add(d); R.cam.position.copy(R.ctl.target).add(o); if (d.length() < .05 && o.distanceTo(R.focus.off) < .5) R.focus = null; }
   // dézoom limité : au plus loin, la galaxie occupe toute la largeur de l'écran, et elle se recentre d'elle-même
-  { const Rg = (st.G && st.G.R || 430) * 1.12, hf = Math.tan(R.cam.fov * Math.PI / 360) * Math.max(.5, R.cam.aspect), D = Rg / hf;
-    R.ctl.maxDistance = D; const off = R.cam.position.clone().sub(R.ctl.target), L = off.length();
-    if (L > D) { off.setLength(D); R.cam.position.copy(R.ctl.target).add(off); }
-    if (!R.focus && !R.dive && !GX.target) { const k = clamp((L - D * .72) / (D * .28), 0, 1); if (k > 0 && R.ctl.target.lengthSq() > .01) { const d = R.ctl.target.clone().multiplyScalar(-.08 * k); R.ctl.target.add(d); R.cam.position.add(d); } } }
+  // dézoom : on peut reculer bien au-delà de la galaxie entière ; plus on recule, plus la vue se recentre d'elle-même sur son cœur
+  { const Rg = (st.G && st.G.R || 430) * 1.12, hf = Math.tan(R.cam.fov * Math.PI / 360) * Math.max(.5, R.cam.aspect), D = Rg / hf, Dmax = D * 1.8;
+    R.ctl.maxDistance = Dmax; const off = R.cam.position.clone().sub(R.ctl.target), L = off.length();
+    if (L > Dmax) { off.setLength(Dmax); R.cam.position.copy(R.ctl.target).add(off); }
+    if (!R.focus && !R.dive && !GX.target) { const k = clamp((L - D * .6) / (D * .6), 0, 1); if (k > 0 && R.ctl.target.lengthSq() > .01) { const d = R.ctl.target.clone().multiplyScalar(-Math.min(1, dt * 5) * k * k); R.ctl.target.add(d); R.cam.position.add(d); } } }
   if (!diveStep(dt) && !riseStep(dt)) { followSel(); viewOffset(); R.ctl.update(); } else R.cam.lookAt(R.ctl.target); R.renderer.render(R.scene, R.cam); labels(); marks();
 }
 export function setGalaxyVisible(v) { GX.visible = v; document.getElementById('c').style.display = v ? 'block' : 'none'; document.getElementById('labels').style.display = v ? 'block' : 'none'; const vg = document.getElementById('gxvig'); if (vg) vg.style.display = v ? 'block' : 'none'; }

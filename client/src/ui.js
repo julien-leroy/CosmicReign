@@ -8,7 +8,7 @@ import {st, H, F, P, SY, Z, majors, owned, zero, shipCount, milPow, planetRates,
   generate, newFaction, startCandidates, hpM, atkM, ecoCap, ecoLoad, depF, vitProd, stamNow, stamMax, resMult, ECO, art, depSites, foodOf, startWhy, startRisk, worldOpen, freeWorlds, stamMs, allyProj, embOf} from './state.js';
 import {startBuild, cancelBuild, startProj, startResearch, queueShips, launch, travelTime, inRange, maxShield, zonePower, defPower, zoneMult,
   rel, atWar, powerOf, protectedMe, presim, joinPlayer, fleetPos, fleetSpeed, capCost, CAP_CD, dispatch, OFFER, score, fleetCargo, fleetStam, fleetStamMax, turretStats, GOALS, openRaids, canJoinRaid, raidWindow, atkWait,
-  fleetVisible, zoneAt, supOf, supCheck, stationCap, stationsOf, interceptWhy, stationTargets, stationETA, stationReach, staAtkWhy, rebelWait, missileWhy, missileDmg, missileRange, metF, protLeft, battleAt, battleOf, battleVisible, battleFor, bName} from './sim.js';
+  fleetVisible, zoneAt, supOf, supCheck, stationCap, stationsOf, interceptWhy, stationTargets, stationETA, stationReach, staAtkWhy, rebelWait, missileWhy, missileDmg, missileRange, metF, protLeft, battleAt, battleOf, battleVisible, battleFor, battleShown, bName} from './sim.js';
 import {goFullscreen} from './pwa.js';
 import {SV, openSite, closeSite} from './siteview.js';
 import {GX, focusOn, setGalaxyVisible, buildGalaxy, camDist, fxAt, saveCam, restoreCam, diveTo, vignette, riseFrom, planetOnMap, iconImg, ranking} from './galaxy.js';
@@ -680,7 +680,8 @@ function watchEvents() {
   seen.reps = seen.reps || new Set(); const firstR = !seen.repInit; seen.repInit = true;
   for (const r of me.reps || []) { if (seen.reps.has(r.id)) continue; seen.reps.add(r.id); if (firstR) continue;
     const v = repView(r); sfx(v.good ? 'goal' : 'war', 1200);
-    if (watching(r.loc)) showReport(r.id); else toast(`${v.title}. Le rapport est dans Flottes et dans les messages.`); }
+    if (watching(r.loc)) setTimeout(() => showReport(r.id), 7200); else // on laisse d'abord se jouer l'épilogue (regroupement, départ)
+      toast(`${v.title}. Le rapport est dans Flottes et dans les messages.`); }
   for (const l of me.log || []) {
     if (seen.ids.has(l.id)) continue; seen.ids.add(l.id);
     if (l.c === 'goal') { modal({title: 'Objectif accompli !', text: l.m.replace(/<[^>]+>/g, ''), choices: [{l: 'Continuer', p: 1}, {l: 'Voir les objectifs', fn: () => { UI.drawer = 'goals'; renderAll(true); }}]}); notify('Objectif accompli', l.m); }
@@ -838,10 +839,44 @@ export function renderAll(force) {
   if (!G() || !F('me')) return;
   setMusic(UI.view === 'planet' ? 'planet' : 'galaxy');
   if (F('me').rebelUntil > G().t || (G().battles || []).some(B => !B.end && (B.att === 'me' || B.def === 'me' || (B.side || []).includes('me'))) || G().fleets.some(f => f.owner !== 'me' && (f.mis === 'atk' || f.mis === 'pill' || f.mis === 'missile') && f.tk === 'p' && P(f.tid).owner === 'me' && fleetVisible('me', f))) combat(20);
-  watchEvents(); renderTop(); renderSide(); renderPlanetPanel(); renderMineHud(); renderDrawer(); renderLog(); renderCrumb(); renderRank(); renderProt(); renderTuto();
+  watchEvents(); renderTop(); renderSide(); renderPlanetPanel(); renderMineHud(); renderDrawer(); renderLog(); renderCrumb(); renderRank(); renderProt(); renderTuto(); renderBatBan();
   $('#back').hidden = UI.view !== 'planet'; $('#pviews').hidden = UI.view !== 'planet' || UI.mode === 'choose';
 }
 
+// bandeau de bataille : quand on regarde une bataille (vue rapprochée, vue planète ou sélection sur la carte), sa phase et le rapport de forces en direct
+function watchedBattle() {
+  const ok = B => B && battleVisible('me', B) && (!B.end || (G().t - B.end) / (G().speed || 1) < 9) ? B : null;
+  if (SV.open) return ok(battleShown(SV.kind, SV.id));
+  if (UI.view === 'planet' && PV.pid != null) return ok(battleShown('p', PV.pid));
+  const s = GX.sel; if (!s || UI.view !== 'map') return null;
+  if (s.k === 'p' || s.k === 'z') return ok(battleShown(s.k, s.id));
+  if (s.k === 's') return ok(battleShown('s', s.id)) || ok((G().battles || []).filter(B => B.sys === s.id && (!B.kind || B.kind === 'p')).pop());
+  if (s.k === 'f') { const fl = G().fleets.find(x => x.id === s.id); return fl && fl.bat ? ok(battleOf(fl.bat)) : null; }
+  return null;
+}
+function batPhase(B) {
+  const g = G(), prog = (g.t - B.t0) / (BATTLE.round * BATTLE.approach), next = Math.max(0, Math.ceil((B.next - g.t) / (g.speed || 1)));
+  if (B.end) { const meA = B.att === 'me' || (B.side || []).includes('me') && B.def !== 'me', win = B.how === 'won'; return [meA ? (win ? 'Victoire' : B.how === 'lost' ? 'Défaite' : 'Repli') : B.def === 'me' ? (win ? 'Défaite' : 'Défense réussie') : (win ? 'Les assaillants l’emportent' : 'Les assaillants échouent'), 'Les survivants se regroupent', (meA ? win : !win) ? 'ok' : 'ko']; }
+  if (B.phase === 'approach') return [prog < .45 ? 'Arrivée de la flotte' : prog < .75 ? 'Mise en orbite' : 'Premiers tirs', `Charge dans ${next} s`, ''];
+  if (B.phase === 'fight') return [!B.round ? 'La charge' : `Manche ${B.round}`, `Manche suivante dans ${next} s`, ''];
+  if (B.phase === 'bomb') return [B.kind === 's' ? 'Les derniers modules cèdent' : 'Bombardement', `Fin dans ${next} s`, ''];
+  if (B.phase === 'loot') return [`Fouille ${Math.min(4, (B.lootN || 0) + 1)}/4`, `Suite dans ${next} s`, ''];
+  return ['', '', ''];
+}
+function renderBatBan() {
+  const el = $('#batban'); if (!el) return; const B = watchedBattle();
+  if (!B || UI.modalOpen) { el.hidden = true; el.dataset.b = ''; return; }
+  const a = F(B.att), zt = B.kind === 'z' ? ZT[Z(B.zid).tier - 1] : null, d = zt ? {name: 'Gardiens', color: zt.col} : F(B.def) || {name: 'Défenseurs', color: '#9aa7bd'};
+  const A = bSide(B, 'A'), D = bSide(B, 'D'), p = B.kind === 'p' || !B.kind ? P(B.pid) : {tur: B.kind === 's' ? Math.round((SY(B.sid).sta || {}).n || 0) : 0, shield: 0};
+  const dp = D.pw + (p.tur || 0) * 15 + (p.shield || 0) / 5, ap = A.pw, tot = Math.max(1, ap + dp), [ph, sub, cls] = batPhase(B);
+  const first = el.dataset.b !== String(B.id); el.dataset.b = B.id; el.hidden = false; el.className = 'hud ' + cls;
+  setHTML(el, `<div class="bb-h"><b>${esc(ph)}</b><span>${B.kind === 'z' ? 'Expédition à' : 'Bataille de'} ${esc(bName(B))} · ${esc(sub)}</span></div>
+    ${B.end ? '' : `<div class="bb-f"><span style="color:${a ? a.color : '#fff'}">${A.n}</span><div class="bb-bar"><i style="width:${(ap / tot * 100).toFixed(1)}%;background:${a ? a.color : '#fff'}"></i><i style="width:${(dp / tot * 100).toFixed(1)}%;background:${d.color}"></i></div><span style="color:${d.color}">${D.n}${p.tur ? ` + ${p.tur} ${B.kind === 's' ? 'batt.' : 'tour.'}` : ''}</span></div>
+    <div class="bb-n"><span>${a ? esc(a.name) : ''}</span><span>${esc(d.name)}</span></div>`}`);
+  // centré dans l'espace laissé libre par le panneau de droite (ordinateur)
+  if (innerWidth > 900) { const sd = [$('#side'), $('#pside')].find(x => x && !x.hidden), right = sd ? sd.getBoundingClientRect().left : innerWidth, lab = document.getElementById('lab'), left = lab && !lab.classList.contains('min') ? lab.getBoundingClientRect().right : 0; el.style.left = ((left + right) / 2) + 'px'; } else el.style.left = '';
+  if (first) { el.classList.remove('in'); void el.offsetWidth; el.classList.add('in'); }
+}
 // fil d'Ariane des chantiers (téléphone) : constructions et recherche en cours, sans ouvrir le panneau
 // carte galactique : qui mène la galaxie, et où en sont nos liens avec chacun
 // minuteur de protection des nouveaux arrivants, en haut à gauche de la carte galactique (en temps réel, à la seconde)
@@ -1161,8 +1196,7 @@ function reportHTML(r) {
   const real = (r.t - r.t0) / (G().speed || 1);
   let h = `<div class="rp ${v.good ? 'ok' : 'ko'}"><p class="rp-sum">${r.kind === 'z' ? 'Expédition' : r.kind === 's' ? 'Assaut de station' : 'Bataille planétaire'} · ${r.rounds} manche${r.rounds > 1 ? 's' : ''} de combat · ${dur(real)} · ${ago(r.t)}</p>
     <div class="rp-sides">${repSide(r, 'A', a ? a.name : 'Assaillants', a ? a.color : '#9aa7bd')}${repSide(r, 'D', d.name, d.color)}</div>`;
-  if (r.home) h += `<p class="rp-note">Avantage du défenseur : il se bat chez lui (+${Math.round(BATTLE.home.atk * 100)} % de dégâts, +${Math.round(BATTLE.home.hp * 100)} % de résistance) et ses tourelles sont blindées.</p>`;
-  else if (r.kind === 's') h += `<p class="rp-note">Les batteries de la station sont blindées.</p>`;
+  if ((r.D0 || {}).tur) h += `<p class="rp-note">${r.kind === 's' ? 'Les batteries de la station' : 'Les tourelles'} sont blindées : elles encaissent ${BATTLE.turArmor} fois plus de coups qu’un vaisseau de même résistance.</p>`;
   if (r.story && r.story.length) h += `<h3>Fouille</h3><ol class="rp-story">${r.story.map(x => `<li>${esc(x)}</li>`).join('')}</ol>`;
   const loot = r.loot ? Object.keys(r.loot).filter(k => r.loot[k] > 0) : [];
   if (loot.length || (r.gain || []).length) {

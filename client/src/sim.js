@@ -940,6 +940,8 @@ const brng = seed => { let a = seed >>> 0 || 1; return () => { a = (a + 0x6D2B79
 export const battleAt = pid => (G().battles || []).find(b => b.pid === pid && b.kind !== 's' && b.kind !== 'z' && !b.end);
 export const battleFor = (kind, id) => (G().battles || []).find(b => !b.end && (kind === 'p' ? b.pid === id && (!b.kind || b.kind === 'p') : kind === 's' ? b.kind === 's' && b.sid === id : b.kind === 'z' && b.zid === id));
 export const battlePos = B => B.kind === 'z' ? Z(B.zid) : SY(B.sys);
+// pour les vues : la bataille en cours en ce lieu, sinon la dernière terminée (son épilogue se joue encore à l'écran)
+export const battleShown = (kind, id) => battleFor(kind, id) || (G().battles || []).filter(b => b.end && (kind === 'p' ? b.pid === id && (!b.kind || b.kind === 'p') : kind === 's' ? b.kind === 's' && b.sid === id : b.kind === 'z' && b.zid === id)).pop() || null;
 export const battleOf = id => (G().battles || []).find(b => b.id === id);
 export function battleVisible(fid, B) {
   if (!fid || !B) return false; if (B.att === fid || B.def === fid || (B.side || []).includes(fid)) return true;
@@ -953,8 +955,7 @@ function bCtx(B) {
   if (B.kind === 's') { const s = SY(B.sid), S_ = s.sta; if (!S_) return null; S_.ships = S_.ships || zero(); const X = F(S_.o);
     return {name: 'la station de ' + s.name, own: [{ships: S_.ships}], turN: () => S_.n || 0, setTur: v => { S_.n = v; }, tur: {atk: STATION.atk, hp: STATION.hp}, shield: () => 0, setShield() {}, guns: 0, dm: atkM(X), dh: hpM(X)}; }
   const p = P(B.pid), FD = F(p.owner);
-  const home = FD && B.def === p.owner, ha = home ? 1 + BATTLE.home.atk : 1, hh = home ? 1 + BATTLE.home.hp : 1; // on défend sa propre colonie
-  return {name: p.name, home, own: [{ships: p.ships}], turN: () => p.tur || 0, setTur: v => { p.tur = v; }, tur: turretStats(p), shield: () => p.shield || 0, setShield: v => { p.shield = v; }, guns: p.b.def || 0, dm: (FD ? atkM(FD) : 1) * ha, dh: (FD ? hpM(FD) : 1) * hh};
+  return {name: p.name, own: [{ships: p.ships}], turN: () => p.tur || 0, setTur: v => { p.tur = v; }, tur: turretStats(p), shield: () => p.shield || 0, setShield: v => { p.shield = v; }, guns: p.b.def || 0, dm: FD ? atkM(FD) : 1, dh: FD ? hpM(FD) : 1};
 }
 function bPools(B) {
   const g = G(), c = bCtx(B), s = battlePos(B);
@@ -972,6 +973,7 @@ function openBattle(fl, kind = 'p', tid = fl.tid) {
   const p = kind === 'p' ? P(tid) : null, s = kind === 's' ? SY(tid) : null, z = kind === 'z' ? Z(tid) : null;
   const B = {id: g.nid++, kind, pid: p ? p.id : null, sid: s ? s.id : null, zid: z ? z.id : null, sys: p ? p.sys : s ? s.id : null, att: fl.owner, def: p ? p.owner : s ? s.sta.o : null, side: [], fl: [], t0: g.t, next: g.t + BATTLE.round * BATTLE.approach, round: 0, phase: 'approach',
     W: {A: {}, D: {}}, hist: [], kills: {A: 0, D: 0}, pow0: 0, dp0: p ? defPower(p) : 0, tur0: p ? p.tur || 0 : s ? s.sta.n || 0 : 0, sh0: p ? p.shield || 0 : 0, seed: (g.nid * 7919 + tid * 104729 + Math.floor(g.t)) >>> 0, thr: {}};
+  { const hp = P(fl.home), hs = hp ? SY(hp.sys) : null; if (hs) { B.hx = hs.x; B.hz = hs.z; } } // d'où arrivent les assaillants (pour le spectacle)
   g.battles.push(B); { const P0 = bPools(B); B.s0 = {A: zero(), D: Object.assign(bTot(P0.D), {tur: Math.round(P0.c ? P0.c.turN() : 0)})}; B.loss = {A: {}, D: {}}; }
   joinBattle(B, fl);
   const nm = esc(bName(B));
@@ -1060,7 +1062,7 @@ function bEnd0(B, how) {
   if (B.kind === 'z' || B.kind === 's') return bEndOther(B, how);
   const g = G(), p = P(B.pid), o = B.att, victim = B.def, {A} = bPools(B);
   B.end = g.t; B.how = how; B.phase = 'end';
-  for (const q of A) { q.fl.bat = null; q.fl.hold = false; }
+  for (const q of A) { q.fl.bat = null; q.fl.hold = false; q.fl.batEnd = g.t; }
   if (B.round > 0 && p.owner === victim) warDamage(p, B.pow0 * atkM(F(o)), B.dp0, victim, B.tur0 - (p.tur || 0));
   if (how === 'won') {
     const [lead, ...rest] = A.map(q => q.fl); if (!lead) return;
@@ -1079,7 +1081,7 @@ const FOUILLE = ['Vos sondes balaient les épaves à la recherche de soutes inta
 function bEndOther(B, how) {
   const g = G(), o = B.att, {A} = bPools(B), nm = esc(bName(B));
   B.end = g.t; B.how = how; B.phase = 'end';
-  for (const q of A) { q.fl.bat = null; q.fl.hold = false; }
+  for (const q of A) { q.fl.bat = null; q.fl.hold = false; q.fl.batEnd = g.t; }
   if (B.kind === 's') {
     const s = SY(B.sid), X = B.def;
     if (how === 'won' && s.sta) { if (REP) REP.gain.push(`Station détruite : ${s.name} est libre pour la vôtre.`); delete s.sta; touchOwnership(); plog(o, `Station de supervision de ${fn(X)} détruite dans ${esc(s.name)} : le système est libre, envoyez-y la vôtre.`, 'good'); plog(X, `Votre station de supervision de ${esc(s.name)} a été détruite par ${fn(o)} !`, 'war'); }

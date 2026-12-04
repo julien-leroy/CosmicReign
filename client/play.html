@@ -349,6 +349,16 @@ code{background:rgba(255,255,255,.07);padding:1px 5px;border-radius:4px;font-siz
 .rp-story{margin:0;padding-left:20px;color:#c9d3e8;font-size:13px}.rp-story li{margin:3px 0}
 .btn.rpb{min-height:22px;padding:1px 8px;font-size:11.5px;margin-left:4px}
 @media (max-width:600px){.rp-sides{grid-template-columns:1fr}}
+#batban{position:fixed;top:78px;left:50%;transform:translateX(-50%);z-index:30;width:min(440px,calc(100vw - 24px));padding:8px 14px 9px;border-radius:14px;pointer-events:none}
+#batban.in{animation:bbin .45s cubic-bezier(.2,.8,.2,1)}@keyframes bbin{from{opacity:0;transform:translate(-50%,-12px)}to{opacity:1;transform:translate(-50%,0)}}
+#batban .bb-h{display:flex;justify-content:space-between;align-items:baseline;gap:10px}#batban .bb-h b{font-size:15px}#batban .bb-h span{font-size:12px;color:#9aa7bd;text-align:right}
+#batban.ok .bb-h b{color:#7be3a4}#batban.ko .bb-h b{color:#ff9a9d}
+#batban .bb-f{display:flex;align-items:center;gap:8px;margin-top:6px;font-weight:600;font-variant-numeric:tabular-nums;font-size:13px}
+#batban .bb-bar{flex:1;height:7px;border-radius:4px;display:flex;overflow:hidden;background:rgba(255,255,255,.08)}#batban .bb-bar i{display:block;height:100%;transition:width .9s ease}
+#batban .bb-n{display:flex;justify-content:space-between;font-size:11px;color:#8592ad;margin-top:2px}
+#bflash{position:fixed;inset:0;pointer-events:none;z-index:28;opacity:0}#bflash.on{animation:bfl 1.1s ease-out}@keyframes bfl{0%{opacity:0}12%{opacity:.85}100%{opacity:0}}
+@media (max-width:900px){#batban{top:calc(var(--toph,56px) + 6px)}}
+@media (prefers-reduced-motion:reduce){#bflash.on,#batban.in{animation:none}}
 </style>
 </head>
 <body>
@@ -380,6 +390,7 @@ code{background:rgba(255,255,255,.07);padding:1px 5px;border-radius:4px;font-siz
 <div id="tip" class="hud"></div>
 <div id="ghud" class="hud" hidden></div>
 <div id="toast" class="hud"></div>
+<div id="batban" class="hud" hidden></div>
 <div id="tuto" class="hud" hidden></div>
 <div id="modal" hidden></div>
 <div id="catch" hidden><div class="mbox hud"><h2>Rattrapage de l’univers</h2><p class="mut">L’univers a continué de tourner pendant votre absence…</p><div class="bar" style="height:8px"><i id="catchbar" style="width:0"></i></div></div></div>

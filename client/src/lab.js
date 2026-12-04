@@ -1,10 +1,10 @@
 // ===== Labo des visuels : univers jetable pour regarder tourner chaque vue et chaque bataille =====
 // play.html?lab (ou ?lab=z3 pour ouvrir directement une scène). Rien n'est sauvegardé.
-import {st, F, P, SY, Z, zero, shipCount, LABF, generate, newFaction, startCandidates, touchOwnership} from './state.js';
-import {ZT, PCOLORS, BATTLE} from './data.js';
-import {presim, joinPlayer, labBattle, labClear, zoneMult, GOALS} from './sim.js';
+import {st, F, P, SY, Z, zero, shipCount, LABF, generate, newFaction, startCandidates, touchOwnership, popMax} from './state.js';
+import {ZT, PCOLORS, BATTLE, BLD, TUR} from './data.js';
+import {presim, joinPlayer, labBattle, labClear, zoneMult, GOALS, step} from './sim.js';
 import {buildGalaxy, setGalaxyVisible, focusOn, GX} from './galaxy.js';
-import {UI, goPlanet, goMap, renderAll} from './ui.js';
+import {UI, goPlanet, goMap, renderAll, showReport} from './ui.js';
 import {openSite, closeSite, SV, FAKE} from './siteview.js';
 
 const $ = s => document.querySelector(s);
@@ -67,11 +67,46 @@ function capital() {
   toPlanet(c.id);
 }
 
+// ---------- scénarios de défense et de développement ----------
+const myCap = () => P(F('me').capital);
+const foe = () => ai()[0];
+function atWarWith(X) { const me = F('me'); me.rel[X.id] = 'guerre'; X.rel.me = 'guerre'; }
+// la capitale à un stade donné : bâtiments, population, réserves
+function develop(lv) {
+  const p = myCap(), me = F('me');
+  for (const k in BLD) if (k !== 'cha' || lv > 3) p.b[k] = k === 'gov' ? Math.min(lv, 9) : lv;
+  p.pop = popMax(p) * .95; p.vit = 100; p.born = Math.min(p.born || 0, G().t - 60 * 86400); p.tur = Math.min(TUR.max(p), lv); for (const k of ['M', 'E', 'C']) me.res[k] = 1e6;
+  touchOwnership(); return p;
+}
+function defend(kind) {
+  labClear(); const p = myCap(), X = foe(); atWarWith(X);
+  Object.assign(p.ships, zero()); p.shield = 0;
+  if (kind === 'tur') { p.tur = 6; p.turL = 1; }
+  if (kind === 'big') { p.tur = 8; p.turL = 2; p.b.def = 2; p.shield = 600; Object.assign(p.ships, {chs: 30, fre: 12, cro: 3}); }
+  const A = kind === 'big' ? {chs: 90, fre: 35, cro: 12, cui: 4} : {chs: 10, fre: 3};
+  L.B = labBattle(X.id, 'p', p.id, A); return p;
+}
+// une flotte ennemie part vers notre capitale depuis l'extérieur de notre zone de surveillance
+function incoming() {
+  labClear(); const g = G(), p = myCap(), s = SY(p.sys), X = foe(); atWarWith(X); Object.assign(p.ships, zero()); p.tur = 4; p.turL = 1;
+  const xs = SY(P(X.capital).sys), dx = xs.x - s.x, dz = xs.z - s.z, d = Math.hypot(dx, dz) || 1, far = 190;
+  const fl = {id: g.nid++, owner: X.id, ships: Object.assign(zero(), {chs: 12, fre: 4}), home: X.capital, mis: 'atk', tk: 'p', tid: p.id, sx: s.x + dx / d * far, sy: 0, sz: s.z + dz / d * far, ex: s.x, ey: s.y || 0, ez: s.z, t: 0, T: 50 * g.speed, lab: 1};
+  g.fleets.push(fl); L.watch = fl.id; L.B = null;
+  toMap({k: 's', id: s.id}, 330);
+}
 const SCENES = [
   {g: 'Outils', id: 'atelier', n: 'Atelier des modèles', d: 'Orienter et mettre à l’échelle chaque modèle 3D', run: () => { labClear(); const back = L.prev || 'galaxie'; import('./atelier.js').then(m => { if (!document.getElementById('atlcss')) { const c = document.createElement('style'); c.id = 'atlcss'; c.textContent = m.ATELIER_CSS; document.head.appendChild(c); } m.openAtelier(() => run(back)); }); }},
   {g: 'Vues', id: 'galaxie', n: 'Galaxie entière', run: () => { labClear(); closeSite(); if (UI.view !== 'map') goMap(); GX.sel = null; focusOn({k: 's', id: 0}, 900); const R = window.__CRG; if (R) R.focus.t.set(0, 0, 0); renderAll(true); }},
   {g: 'Vues', id: 'capitale', n: 'Capitale développée', d: 'Villes, champs, habitants, lampadaires', run: capital},
   {g: 'Vues', id: 'colonie', n: 'Ma jeune colonie', d: 'Le village de départ', run: () => { labClear(); toPlanet(F('me').capital); }},
+  {g: 'Vues', id: 'ville', n: 'Grande ville', d: 'Votre capitale très développée : tous les bâtiments haut niveau, pleine de monde', run: () => { labClear(); develop(12); toPlanet(F('me').capital); }},
+  {g: 'Vues', id: 'ville-moy', n: 'Ville moyenne', d: 'Votre capitale à mi-parcours', run: () => { labClear(); develop(5); toPlanet(F('me').capital); }},
+  {g: 'Défense de votre planète', id: 'detect', n: 'Une flotte ennemie approche', d: 'Elle part hors de votre zone de surveillance : regardez-la apparaître en y entrant, puis attaquer', bat: 1, run: incoming},
+  {g: 'Défense de votre planète', id: 'tourelles', n: 'Petite attaque, tourelles seules', d: 'Aucun vaisseau pour défendre : seules les tourelles tirent', bat: 1, run: () => { defend('tur'); toPlanet(F('me').capital); }},
+  {g: 'Défense de votre planète', id: 'repousse', n: 'Attaque déjà repoussée', d: 'La bataille s’est jouée pendant votre absence : le rapport vous attend', run: () => { const p = defend('tur'); const B = L.B; for (let i = 0; i < 400 && B && !B.end; i++) step(10); L.B = null; toPlanet(p.id); setTimeout(() => B && showReport(B.id), 1500); }},
+  {g: 'Défense de votre planète', id: 'gros', n: 'Grand assaut contre vos défenses', d: 'Flotte, tourelles, Défense orbitale et bouclier contre une armada', bat: 1, run: () => { defend('big'); toPlanet(F('me').capital); }},
+  {g: 'Bataille planétaire', id: 'renforts', n: 'Avec renforts en cours de route', d: 'Une deuxième flotte rejoint la bataille à la 2e manche', bat: 1, run: () => { planetBattle('map'); L.reinf = 1; }},
+  {g: 'Bataille planétaire', id: 'epilogue', n: 'Victoire rapide : regroupement et départ', d: 'Pour regarder la fin : explosions, ralenti, formation, retour avec le butin', bat: 1, run: () => { labClear(); const z = freshZone(1); L.B = labBattle('me', 'z', z.id, {chs: 40, fre: 14, cro: 4}); GX.sel = {k: 'z', id: z.id}; openSite('z', z.id); }},
   {g: 'Bataille planétaire', id: 'pl-carte', n: 'Sur la carte', bat: 1, run: () => planetBattle('map')},
   {g: 'Bataille planétaire', id: 'pl-vue', n: 'Vue planète', bat: 1, run: () => planetBattle('planet')},
   {g: 'Station de supervision', id: 'st-carte', n: 'Sur la carte', bat: 1, run: () => stationScene('map')},
@@ -82,7 +117,7 @@ const SCENES = [
 
 function run(id) {
   const sc = SCENES.find(s => s.id === id) || SCENES[4]; if (L.scene && L.scene.id !== 'atelier') L.prev = L.scene.id;
-  L.scene = sc; L.B = null; L.again = 0; G().speed = L.speed;
+  L.scene = sc; L.B = null; L.again = 0; L.watch = null; L.reinf = 0; G().speed = L.speed;
   try { sc.run(); } catch (e) { console.error(e); }
   try { history.replaceState(null, '', location.pathname + '?lab=' + sc.id); } catch (e) {}
   panel();
@@ -125,17 +160,20 @@ const PH = {approach: 'Approche en cercle', fight: 'Combat', bomb: 'Coup de grâ
 const HOW = {won: 'victoire', lost: 'flotte anéantie', retreat: 'repli', stall: 'combat rompu', gone: 'flotte partie', order: 'rappel'};
 function status() {
   const el = $('#labst'); if (!el) return; const g = G(), B = L.B;
+  if (L.watch != null) { const fl = g.fleets.find(f => f.id === L.watch); if (fl) { el.innerHTML = `<b>Flotte ennemie en route</b><br>Arrivée dans ${Math.ceil((fl.T - fl.t) / (g.speed || 1))} s. Elle n’apparaît qu’en entrant dans votre zone de surveillance.`; return; } }
   if (!L.scene || !L.scene.bat || !B) { el.textContent = L.scene && L.scene.bat ? 'Sans combat.' : 'Vue libre : faites tourner la caméra.'; return; }
   const live = (g.battles || []).includes(B);
   if (B.end || !live) { el.innerHTML = `Bataille terminée : ${HOW[B.how] || 'fin'} en ${B.round} manches.${L.loop ? ' Nouvelle bataille dans un instant…' : ''}`; return; }
   const next = g.speed ? Math.max(0, (B.next - g.t) / g.speed) : 0, A = B.fl.map(id => g.fleets.find(f => f.id === id)).filter(Boolean).reduce((a, f) => a + shipCount(f.ships), 0);
-  el.innerHTML = `<b>${PH[B.phase] || B.phase}</b>${B.round ? `, manche ${B.round}` : ''}<br>Vos vaisseaux : ${A}<br>${g.speed ? `Prochaine manche dans ${Math.ceil(next)} s` : 'En pause'} (une manche = ${BATTLE.round} s de jeu)`;
+  el.innerHTML = `<b>${PH[B.phase] || B.phase}</b>${B.round ? `, manche ${B.round}` : ''}<br>${B.att === 'me' ? 'Vos vaisseaux' : 'Assaillants'} : ${A}<br>${g.speed ? `Prochaine manche dans ${Math.ceil(next)} s` : 'En pause'} (une manche = ${BATTLE.round} s de jeu)`;
 }
 setInterval(() => {
   if (!LABF.on || !L.scene) return; status();
   const me = F('me'); for (const k of ['M', 'E', 'C']) me.res[k] = Math.max(me.res[k], 1e6); // l'entretien des grosses flottes ne doit rien casser
   const B = L.B, g = G();
-  if (L.loop && !UI.modalOpen && L.scene.bat && B && (B.end || !(g.battles || []).includes(B))) { L.again += .5; if (L.again >= 3) run(L.scene.id); }
+  if (L.reinf === 1 && B && B.round >= 2 && !B.end) { L.reinf = 2; labBattle('me', 'p', B.pid, {chs: 20, fre: 8, cro: 3}); }
+  if (L.watch != null) { const fl = g.fleets.find(f => f.id === L.watch); if (fl && fl.bat) { L.B = (g.battles || []).find(x => x.id === fl.bat) || null; if (L.B) L.B.lab = 1; L.watch = null; } else if (!fl && !L.B) { const bb = (g.battles || []).find(x => x.pid === F('me').capital && !x.end); if (bb) { L.B = bb; bb.lab = 1; } } }
+  if (L.loop && !UI.modalOpen && L.scene.bat && B && (B.end || !(g.battles || []).includes(B))) { L.again += .5; if (L.again >= 10) run(L.scene.id); } // on laisse l'épilogue se jouer
 }, 500);
 let lastF = performance.now();
 (function dayLoop(now) { const dt = Math.min(.1, (now - lastF) / 1000); lastF = now; if (L.day) window.__CR_TOFS = (window.__CR_TOFS || 0) + dt * 7; requestAnimationFrame(dayLoop); })(lastF);
