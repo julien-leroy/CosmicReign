@@ -650,6 +650,7 @@ function drFleets() {
   const row = (fl, c) => `<button data-act="locfl" data-v="${fl.id}"><span>${fl.owner === 'me' ? '' : `<span style="color:${F(fl.owner).color}">${esc(F(fl.owner).name)}</span> → `}${esc(missionName(fl.mis === 'ret' ? 'ret' : fl.mis)).replace('ret', 'Retour')} · ${esc(tname(fl))}<br><small>${SK.filter(k => fl.ships[k]).map(k => fl.ships[k] + ' ' + SHIP[k].n.toLowerCase()).join(', ')}</small></span><span style="text-align:right;color:${c}">${rt(fl.T - fl.t)}</span></button>`;
   let h = '';
   const spot = g.fleets.filter(f => f.owner !== 'me' && !threats.includes(f) && fleetVisible('me', f));
+  { const reps = (F('me').reps || []).slice(0, 6); if (reps.length) h += `<h3>Rapports de bataille</h3><div class="list">${reps.map(r => { const v = repView(r); return `<button data-act="rep" data-v="${r.id}"><span><span style="color:${v.good ? '#7be3a4' : '#ff9a9d'}">${esc(v.title)}</span><br><small>${r.rounds} manches · ${ago(r.t)}</small></span></button>`; }).join('')}</div>`; }
   if (threats.length) h += `<h3 style="color:#ff9a9d">Menaces en approche</h3><div class="list">${threats.map(f => row(f, '#ff9a9d')).join('')}</div>`;
   const landed = mine.filter(fl => fl.land);
   if (landed.length) h += `<h3>Expéditions minières</h3><div class="list">${landed.map(fl => `<button data-act="open" data-v="${fl.tid}"><span>${esc(P(fl.tid).name)}<br><small>Soute ${Math.floor(cargoOf(fl))} / ${fleetCargo(fl.ships)}${fl.finds ? ` · ${fl.finds} trouvaille${fl.finds > 1 ? 's' : ''}` : ''}</small></span><span>${Math.round(cargoOf(fl) / fleetCargo(fl.ships) * 100)} %</span></button>`).join('')}</div>`;
@@ -676,6 +677,10 @@ if (typeof document !== 'undefined') document.addEventListener('visibilitychange
 function watchEvents() {
   const me = F('me'); if (!me) return;
   if (!seen.init) { seen.init = true; for (const l of me.log || []) { seen.ids.add(l.id); if (l.c === 'art') seen.art.add(l.id); } for (const R of G().raids || []) seen.raids.add(R.id); }
+  seen.reps = seen.reps || new Set(); const firstR = !seen.repInit; seen.repInit = true;
+  for (const r of me.reps || []) { if (seen.reps.has(r.id)) continue; seen.reps.add(r.id); if (firstR) continue;
+    const v = repView(r); sfx(v.good ? 'goal' : 'war', 1200);
+    if (watching(r.loc)) showReport(r.id); else toast(`${v.title}. Le rapport est dans Flottes et dans les messages.`); }
   for (const l of me.log || []) {
     if (seen.ids.has(l.id)) continue; seen.ids.add(l.id);
     if (l.c === 'goal') { modal({title: 'Objectif accompli !', text: l.m.replace(/<[^>]+>/g, ''), choices: [{l: 'Continuer', p: 1}, {l: 'Voir les objectifs', fn: () => { UI.drawer = 'goals'; renderAll(true); }}]}); notify('Objectif accompli', l.m); }
@@ -755,7 +760,7 @@ function renderMsgs() {
   let to = '', list = '';
   const line = m => `<div class="mm ${m.from === 'me' ? 'mine' : ''}"><div>${who(m.from)} <small class="mut">${ago(m.t)}</small></div><p>${esc(m.m)}</p></div>`;
   if (ch === 'ev') {
-    list = mergedLog(80).map(l => `<div class="ev ${l.c}"><small class="mut">${ago(l.t)}</small> ${l.m}</div>`).join('') || '<p class="mut">Aucun événement.</p>';
+    list = mergedLog(80).map(l => `<div class="ev ${l.c}"><small class="mut">${ago(l.t)}</small> ${l.m}${l.rep != null ? ` <button class="btn sm rpb" data-act="rep" data-v="${l.rep}">Rapport</button>` : ''}</div>`).join('') || '<p class="mut">Aucun événement.</p>';
     R.ev = Math.max(R.ev, ...((me.log || []).map(l => l.id || 0)));
   } else if (ch === 'gen') {
     list = myMsgs().filter(m => !m.to).map(line).join('') || '<p class="mut">Le canal général est calme. Lancez la conversation.</p>'; R.gen = maxId();
@@ -954,6 +959,7 @@ function act(b) {
     case 'sheet': { const B = document.body.classList; if (B.contains('sheet-min')) B.remove('sheet-min'); else B.toggle('sheet-full'); break; }
     case 'crumb': UI.ptab = v; document.body.classList.add('sheet-full'); break;
     case 'open': UI.drawer = null; goPlanet(+v); break;
+    case 'rep': showReport(v); break;
     case 'locsys': UI.drawer = null; if (UI.view !== 'map') goMap(); GX.sel = {k: 's', id: +v}; focusOn({k: 's', id: +v}, 160); break;
     case 'locate': UI.drawer = null; if (UI.view !== 'map') goMap(); GX.sel = {k: 'p', id: +v}; focusOn({k: 'p', id: +v}, 260); break;
     case 'locfl': { const fl = G().fleets.find(f => f.id === +v); if (fl) { UI.drawer = null; if (UI.view !== 'map') goMap(); GX.sel = {k: 'f', id: fl.id}; focusOn(GX.sel, 300); } break; }
@@ -1133,6 +1139,45 @@ export function battleCard(B) {
     <div class="bcamp"><b style="color:${d.color}">${zt ? '' : embI(d)}${esc(d.name)}</b><small>${comp(D.T)}${p.tur ? ` · ${p.tur} ${B.kind === 's' ? 'batterie' : 'tourelle'}${p.tur > 1 ? 's' : ''}` : ''}${p.shield > 1 ? ` · bouclier ${fmt(p.shield)}` : ''}</small></div>
     <p class="gh-sub">Dernières manches : ${lost('A')} pertes chez l’assaillant, ${lost('D')} chez le défenseur.</p>`;
 }
+// ---- rapports de bataille ----
+const SHN1 = {chs: 'Chasseurs', fre: 'Frégates', cro: 'Croiseurs', cui: 'Cuirassés', tur: 'Tourelles'};
+function repView(r) {
+  const meAtt = r.att === 'me' || (r.side || []).includes('me') && r.def !== 'me', won = r.how === 'won', nm = r.name;
+  const good = meAtt ? won : !won;
+  const title = meAtt ? (won ? (r.kind === 's' ? `Station détruite : ${nm}` : `Victoire à ${nm}`) : r.how === 'lost' ? `Défaite à ${nm}` : r.how === 'retreat' ? `Repli de ${nm}` : `Combat rompu à ${nm}`)
+    : (won ? (r.kind === 's' ? `Votre station est tombée : ${nm}` : `${nm} est tombée`) : `Défense réussie à ${nm}`);
+  return {meAtt, good, title};
+}
+function repSide(r, sd, label, color) {
+  const E = (sd === 'A' ? r.A0 : r.D0) || {}, Lo = (sd === 'A' ? r.LA : r.LD) || {}, ks = [...MIL, 'tur'].filter(k => (E[k] || 0) > 0 || (Lo[k] || 0) > 0);
+  let e = 0, l = 0; for (const k of ks) { const w = k === 'tur' ? 15 : SHIP[k].atk + SHIP[k].hp / 4; e += (E[k] || 0) * w; l += Math.min(E[k] || 0, Lo[k] || 0) * w; }
+  const keep = e ? Math.round((1 - l / e) * 100) : 0;
+  const rows = ks.map(k => { const en = E[k] || 0, lo = Math.min(en, Lo[k] || 0); return `<tr><td>${k === 'tur' && r.kind === 's' ? 'Batteries' : SHN1[k]}</td><td>${en}</td><td class="${lo ? 'lo' : ''}">${lo ? '−' + lo : '0'}</td><td>${en - lo}</td></tr>`; }).join('');
+  return `<div class="rp-side"><div class="rp-who" style="--c:${color}"><b>${esc(label)}</b><span>${keep} % des forces intactes</span></div><div class="rp-bar"><i style="width:${keep}%;background:${color}"></i></div>
+    ${rows ? `<table class="rp-t"><thead><tr><th></th><th>Engagés</th><th>Perdus</th><th>Restants</th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="mut sm">Aucune force engagée.</p>'}</div>`;
+}
+function reportHTML(r) {
+  const v = repView(r), a = F(r.att), zt = r.kind === 'z' ? ZT[Z(r.loc.id).tier - 1] : null, d = zt ? {name: 'Gardiens', color: zt.col} : F(r.def) || {name: 'Défenseurs', color: '#9aa7bd'};
+  const real = (r.t - r.t0) / (G().speed || 1);
+  let h = `<div class="rp ${v.good ? 'ok' : 'ko'}"><p class="rp-sum">${r.kind === 'z' ? 'Expédition' : r.kind === 's' ? 'Assaut de station' : 'Bataille planétaire'} · ${r.rounds} manche${r.rounds > 1 ? 's' : ''} de combat · ${dur(real)} · ${ago(r.t)}</p>
+    <div class="rp-sides">${repSide(r, 'A', a ? a.name : 'Assaillants', a ? a.color : '#9aa7bd')}${repSide(r, 'D', d.name, d.color)}</div>`;
+  if (r.home) h += `<p class="rp-note">Avantage du défenseur : il se bat chez lui (+${Math.round(BATTLE.home.atk * 100)} % de dégâts, +${Math.round(BATTLE.home.hp * 100)} % de résistance) et ses tourelles sont blindées.</p>`;
+  else if (r.kind === 's') h += `<p class="rp-note">Les batteries de la station sont blindées.</p>`;
+  if (r.story && r.story.length) h += `<h3>Fouille</h3><ol class="rp-story">${r.story.map(x => `<li>${esc(x)}</li>`).join('')}</ol>`;
+  const loot = r.loot ? Object.keys(r.loot).filter(k => r.loot[k] > 0) : [];
+  if (loot.length || (r.gain || []).length) {
+    h += `<h3>${v.meAtt ? 'Ramené' : 'Perdu'}</h3>`;
+    if (loot.length) h += `<div class="rp-loot">${loot.map(k => `<span class="r ${k}">${v.meAtt ? '+' : '−'}${fmt(r.loot[k])}</span>`).join('')}</div>`;
+    for (const x of r.gain || []) h += `<p class="rp-gain">${esc(x)}</p>`;
+  } else if (v.meAtt && !v.good) h += `<p class="mut sm">Aucun butin.</p>`;
+  return h + '</div>';
+}
+export function showReport(id) {
+  const me = F('me'), r = (me.reps || []).find(x => x.id === +id); if (!r) { toast('Ce rapport n’est plus disponible.'); return; }
+  const v = repView(r);
+  modal({title: v.title, wide: true, html: reportHTML(r), choices: [{l: 'Fermer', p: 1}, {l: 'Voir le lieu', fn: () => { if (r.loc.k === 'p') goPlanet(r.loc.id); else { closeSite(); if (UI.view !== 'map') goMap(); GX.sel = {k: r.loc.k, id: r.loc.id}; focusOn(GX.sel, 140); } }}]});
+}
+const watching = l => (SV.open && SV.kind === l.k && SV.id === l.id) || (l.k === 'p' && UI.view === 'planet' && PV.pid === l.id) || (UI.view === 'map' && GX.sel && GX.sel.k === l.k && GX.sel.id === l.id);
 function ghud(o, x, y, sticky) {
   const el = $('#ghud'); if (!el) return;
   if (!sticky && el.dataset.st === '1' && !el.hidden) return; // une fiche ouverte au doigt reste jusqu'au prochain toucher

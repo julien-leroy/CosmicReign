@@ -51,7 +51,7 @@ export function snapshot(u, token) {
     // messages : le joueur ne reçoit que le canal général, ses messages privés et ceux de son alliance
     if (k === 'msgs' && Array.isArray(v)) return v.filter(m => !m.to || m.from === fid || m.to === fid || (m.tos && m.tos.includes(fid))).slice(-150);
     if (this && this.rel && typeof this.rel === 'object' && 'doc' in this) {
-      if ((k === 'log' || k === 'offers') && this.id !== fid) return undefined;
+      if ((k === 'log' || k === 'offers' || k === 'reps') && this.id !== fid) return undefined;
       if (AI_KEYS.has(k)) return undefined;
       if (k === 'human') return !this.npc;
     }

@@ -1,6 +1,7 @@
 // ===== Vue planète en 3D : le globe, sa colonie, ses filons =====
 // Le globe ne tourne pas sur lui-même : c'est l'étoile qui tourne autour (cycle jour/nuit de 4 min),
 // pour que la colonie reste face à la caméra. On fait pivoter la vue à la souris.
+import {applyFix} from './modelfix.js';
 import {PT, STARS, SK} from './data.js';
 import {st, F, P, SY, bus, clamp, depSites} from './state.js';
 import {gen, cityPlan, siteOf, uvOf, offset, tangent, decoSites, planetLook, fib, settlementView, settlementPlan, speciesOf} from './terrain.js';
@@ -242,34 +243,36 @@ function loadFile(f) {
     res(g.scene); }, undefined, e => { console.warn('Modèle introuvable :', f, e); res(null); })));
   return FILES.get(f).then(o => o && o.clone(true));
 }
+// orientation réglée dans le manifeste (ou dans l'atelier du labo) : degrés autour de X, Y, Z
+const turn = (o, d) => { if (d.rotX || d.rotY || d.rotZ) o.rotation.set((d.rotX || 0) * Math.PI / 180, (d.rotY || 0) * Math.PI / 180, (d.rotZ || 0) * Math.PI / 180); };
 async function loadDef(k, m) {
   const def = typeof m === 'string' ? {file: m} : m;
   let o;
   if (def.parts) { // assemblage : chaque pièce peut être posée sur la précédente
     o = new THREE.Group(); let top = 0;
-    for (const pt of def.parts) { const q = await loadFile(pt.file); if (!q) continue; const w = normalize(q, pt.size || 1); if (pt.scale) w.scale.multiplyScalar(pt.scale); if (pt.on === 'top') w.position.y = top; if (pt.at) { w.position.x = pt.at[0]; w.position.z = pt.at[1]; } /* pièces posées côte à côte (ferme et champs) */ o.add(w); top = new THREE.Box3().setFromObject(o).max.y; }
+    for (const pt of def.parts) { const q = await loadFile(pt.file); if (!q) continue; turn(q, pt); const w = normalize(q, pt.size || 1); if (pt.scale) w.scale.multiplyScalar(pt.scale); if (pt.on === 'top') w.position.y = top; if (pt.at) { w.position.x = pt.at[0]; w.position.z = pt.at[1]; } /* pièces posées côte à côte (ferme et champs) */ o.add(w); top = new THREE.Box3().setFromObject(o).max.y; }
   } else { o = await loadFile(def.file); if (!o) return null; }
-  if (def.rotY) o.rotation.y = def.rotY * Math.PI / 180;
-  return {minL: def.minL || 1, obj: normalize(o, def.size || MODEL_SIZE[k] || .8)};
+  turn(o, def); const w = normalize(o, def.size || MODEL_SIZE[k] || .8); if (def.scale && !def.parts) w.scale.multiplyScalar(def.scale);
+  return {minL: def.minL || 1, obj: w};
 }
 export async function loadModels() {
   if (!THREE.GLTFLoader) return 0;
-  let man; try { const r = await fetch('models/manifest.json'); if (!r.ok) return 0; man = await r.json(); } catch (e) { return 0; }
+  let man; try { const r = await fetch('models/manifest.json'); if (!r.ok) return 0; man = applyFix(await r.json()); } catch (e) { return 0; }
   loader = new THREE.GLTFLoader(); if (window.MeshoptDecoder) loader.setMeshoptDecoder(window.MeshoptDecoder); // modèles compressés
   const {deco, gx, ...keys} = man;
   // décors de la carte galactique (station, pirates, astéroïdes, comètes) : chargés à part et transmis à la galaxie
   if (gx) Promise.all(Object.entries(gx).map(async ([k, d]) => [k, await loadDef(k, d)])).then(l => bus.emit('gxmodels', Object.fromEntries(l.filter(x => x[1]).map(([k, v]) => [k, v.obj]))));
   await Promise.all(Object.entries(keys).map(async ([k, m]) => { const list = (await Promise.all((Array.isArray(m) ? m : [m]).map(d => loadDef(k, d)))).filter(Boolean); if (list.length) MODELS[k] = list.sort((a, b) => a.minL - b.minL); }));
   if (deco) {
-    const many = (arr, size) => Promise.all((arr || []).map(f => { const e = typeof f === 'string' ? {file: f, size} : f; return loadFile(e.file).then(o => o && normalize(o, e.size || size)); })).then(l => l.filter(Boolean));
+    const many = (arr, size) => Promise.all((arr || []).map(f => { const e = typeof f === 'string' ? {file: f, size} : f; return loadFile(e.file).then(o => { if (!o) return null; turn(o, e); const w = normalize(o, e.size || size); if (e.scale) w.scale.multiplyScalar(e.scale); return w; }); })).then(l => l.filter(Boolean));
     for (const t in deco.flora || {}) DECOM.flora[t] = await many(deco.flora[t], .42);
     DECOM.rocks = await many(deco.rocks, .28); DECOM.rovers = await many(deco.rovers, .3);
     // végétation et cultures : chargées à la demande, seulement pour le biome affiché (et pas du tout en qualité Économie)
     DECO_MAN = deco; MANY = many;
-    if (deco.camp) for (const k in deco.camp) { const l = await many([deco.camp[k].file], deco.camp[k].size); if (l[0]) DECOM.camp[k] = l[0]; }
-    if (deco.lamp) { const l = await many([deco.lamp.file], deco.lamp.size); if (l[0]) DECOM.lamp = l[0]; }
-    if (deco.farm) for (const k in deco.farm) { const l = await many([deco.farm[k].file], deco.farm[k].size); if (l[0]) DECOM.farm[k] = l[0]; }
-    if (deco.site) for (const k in deco.site) { const l = await many([deco.site[k].file], deco.site[k].size); if (l[0]) DECOM.site[k] = l[0]; }
+    if (deco.camp) for (const k in deco.camp) { const l = await many([deco.camp[k]], deco.camp[k].size); if (l[0]) DECOM.camp[k] = l[0]; }
+    if (deco.lamp) { const l = await many([deco.lamp], deco.lamp.size); if (l[0]) DECOM.lamp = l[0]; }
+    if (deco.farm) for (const k in deco.farm) { const l = await many([deco.farm[k]], deco.farm[k].size); if (l[0]) DECOM.farm[k] = l[0]; }
+    if (deco.site) for (const k in deco.site) { const l = await many([deco.site[k]], deco.site[k].size); if (l[0]) DECOM.site[k] = l[0]; }
     if (deco.houses) for (const k of ['big', 'small', 'extra']) DECOM.houses[k] = await many(deco.houses[k], k === 'small' ? .16 : .22);
   }
   if (R) { R.sig = null; R.decoFor = null; } // reconstruit la colonie et le décor

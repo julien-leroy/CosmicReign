@@ -588,7 +588,7 @@ function resolveRaid(R) {
       for (const r_ in zt.loot) { gain[r_] = Math.round(zt.loot[r_] * k * rnd(.9, 1.2)); if (r_ === 'X') gain.X = Math.max(gain.X, 6); f.res[r_] = (f.res[r_] || 0) + gain[r_]; }
       stat(fid, 'raids'); if (zt.group) stat(fid, 'titan');
       let extra = '';
-      if (Math.random() < zt.art * Math.min(1, .3 + k)) { const free = Object.keys(ARTS).filter(a => !f.arts.includes(a)); if (free.length) { const a = pick(free); f.arts.push(a); plog(fid, `Artefact découvert : ${ARTS[a].n}. ${ARTS[a].d}, pour tout votre empire.`, 'art'); } }
+      if (Math.random() < zt.art * Math.min(1, .3 + k)) { const free = Object.keys(ARTS).filter(a => !f.arts.includes(a)); if (free.length) { const a = pick(free); f.arts.push(a); if (REP) REP.gain.push(`Artefact découvert : ${ARTS[a].n}.`); plog(fid, `Artefact découvert : ${ARTS[a].n}. ${ARTS[a].d}, pour tout votre empire.`, 'art'); } }
       if (Math.random() < zt.tech * Math.min(1, .3 + k)) { const t = pick(Object.keys(TECH)); f.tech[t]++; extra = ` Technologie récupérée : ${TECH[t].n} ${f.tech[t]}.`; }
       plog(fid, `Raid victorieux contre ${esc(z.name)} (part ${Math.round(k * 100)} %) : ${['M', 'E', 'C', 'X'].filter(r_ => gain[r_]).map(r_ => `+${gain[r_]} ${RN_[r_]}`).join(', ')}.${extra}`, 'gold');
     }
@@ -924,8 +924,9 @@ function pveReward(fl, z) {
   for (const k in zt.loot) { gain[k] = Math.round(zt.loot[k] * rnd(.85, 1.25)); f.res[k] += gain[k]; }
   let extra = '';
   if (Math.random() < zt.tech) { const k = pick(Object.keys(TECH)); f.tech[k]++; extra += ` Technologie récupérée : ${TECH[k].n} niveau ${f.tech[k]} !`; }
-  if (Math.random() < zt.art) { const free = Object.keys(ARTS).filter(a => !f.arts.includes(a)); if (free.length) { const a = pick(free); f.arts.push(a); plog(o, `Artefact découvert : ${ARTS[a].n}. ${ARTS[a].d}, pour tout votre empire.`, 'art'); } }
+  if (Math.random() < zt.art) { const free = Object.keys(ARTS).filter(a => !f.arts.includes(a)); if (free.length) { const a = pick(free); f.arts.push(a); if (REP) REP.gain.push(`Artefact découvert : ${ARTS[a].n}.`); plog(o, `Artefact découvert : ${ARTS[a].n}. ${ARTS[a].d}, pour tout votre empire.`, 'art'); } }
   z.cd = g.t + 3 * H * z.tier; f.stats = f.stats || {}; f.stats.pve = (f.stats.pve || 0) + 1;
+  if (REP) { REP.loot = gain; if (extra) REP.gain.push(extra.trim()); }
   plog(o, `Victoire à ${esc(z.name)} : +${gain.M} métal, +${gain.E} énergie, +${gain.C} cristaux.${extra}`, extra ? 'gold' : 'good');
   sendHome(fl);
 }
@@ -952,7 +953,8 @@ function bCtx(B) {
   if (B.kind === 's') { const s = SY(B.sid), S_ = s.sta; if (!S_) return null; S_.ships = S_.ships || zero(); const X = F(S_.o);
     return {name: 'la station de ' + s.name, own: [{ships: S_.ships}], turN: () => S_.n || 0, setTur: v => { S_.n = v; }, tur: {atk: STATION.atk, hp: STATION.hp}, shield: () => 0, setShield() {}, guns: 0, dm: atkM(X), dh: hpM(X)}; }
   const p = P(B.pid), FD = F(p.owner);
-  return {name: p.name, own: [{ships: p.ships}], turN: () => p.tur || 0, setTur: v => { p.tur = v; }, tur: turretStats(p), shield: () => p.shield || 0, setShield: v => { p.shield = v; }, guns: p.b.def || 0, dm: FD ? atkM(FD) : 1, dh: FD ? hpM(FD) : 1};
+  const home = FD && B.def === p.owner, ha = home ? 1 + BATTLE.home.atk : 1, hh = home ? 1 + BATTLE.home.hp : 1; // on défend sa propre colonie
+  return {name: p.name, home, own: [{ships: p.ships}], turN: () => p.tur || 0, setTur: v => { p.tur = v; }, tur: turretStats(p), shield: () => p.shield || 0, setShield: v => { p.shield = v; }, guns: p.b.def || 0, dm: (FD ? atkM(FD) : 1) * ha, dh: (FD ? hpM(FD) : 1) * hh};
 }
 function bPools(B) {
   const g = G(), c = bCtx(B), s = battlePos(B);
@@ -970,7 +972,8 @@ function openBattle(fl, kind = 'p', tid = fl.tid) {
   const p = kind === 'p' ? P(tid) : null, s = kind === 's' ? SY(tid) : null, z = kind === 'z' ? Z(tid) : null;
   const B = {id: g.nid++, kind, pid: p ? p.id : null, sid: s ? s.id : null, zid: z ? z.id : null, sys: p ? p.sys : s ? s.id : null, att: fl.owner, def: p ? p.owner : s ? s.sta.o : null, side: [], fl: [], t0: g.t, next: g.t + BATTLE.round * BATTLE.approach, round: 0, phase: 'approach',
     W: {A: {}, D: {}}, hist: [], kills: {A: 0, D: 0}, pow0: 0, dp0: p ? defPower(p) : 0, tur0: p ? p.tur || 0 : s ? s.sta.n || 0 : 0, sh0: p ? p.shield || 0 : 0, seed: (g.nid * 7919 + tid * 104729 + Math.floor(g.t)) >>> 0, thr: {}};
-  g.battles.push(B); joinBattle(B, fl);
+  g.battles.push(B); { const P0 = bPools(B); B.s0 = {A: zero(), D: Object.assign(bTot(P0.D), {tur: Math.round(P0.c ? P0.c.turN() : 0)})}; B.loss = {A: {}, D: {}}; }
+  joinBattle(B, fl);
   const nm = esc(bName(B));
   plog(fl.owner, kind === 'z' ? `Expédition à ${nm} : vos vaisseaux approchent des gardiens.` : `Bataille de ${nm} : votre flotte encercle sa cible avant de charger.`, 'war');
   if (B.def) { plog(B.def, `${fn(fl.owner)} attaque ${nm} ! La bataille commence : envoyez des renforts.`, 'war'); for (const o of allies(B.def)) plog(o.id, `Votre allié ${fn(B.def)} est attaqué à ${nm} par ${fn(fl.owner)}.`, 'war'); }
@@ -978,7 +981,7 @@ function openBattle(fl, kind = 'p', tid = fl.tid) {
 }
 function joinBattle(B, fl) {
   fl.hold = true; fl.t = fl.T; fl.bat = B.id; if (!B.fl.includes(fl.id)) B.fl.push(fl.id); if (fl.owner !== B.att && !B.side.includes(fl.owner)) B.side.push(fl.owner);
-  B.pow0 += milPow(fl.ships);
+  B.pow0 += milPow(fl.ships); if (B.s0) addShips(B.s0.A, fl.ships);
   if (B.round) { plog(fl.owner, `Vos renforts rejoignent la bataille de ${esc(bName(B))}.`, 'war'); if (B.def) plog(B.def, `Des renforts ennemis arrivent à ${esc(bName(B))}.`, 'war'); }
 }
 // une manche : tirs simultanés des deux camps, puis pertes
@@ -1016,7 +1019,7 @@ function bRound(B) {
   const K = {A: {}, D: {}};
   const apply = (side, pools, T, hm) => {
     for (const t in dmgTo[side]) {
-      const hpE = t === 'tur' ? ts.hp * hm : SHIP[t].hp * hm, have = t === 'tur' ? Math.round(c.turN()) : T[t]; if (!have) continue;
+      const hpE = t === 'tur' ? ts.hp * hm * BATTLE.turArmor : SHIP[t].hp * hm, have = t === 'tur' ? Math.round(c.turN()) : T[t]; if (!have) continue;
       const tot = (B.W[side][t] || 0) + dmgTo[side][t], k = Math.min(have, Math.floor(tot / hpE)); B.W[side][t] = k >= have ? 0 : Math.min(hpE * .99, tot - k * hpE);
       if (!k) continue; K[side][t] = k;
       if (t === 'tur') { c.setTur(Math.max(0, c.turN() - k)); continue; }
@@ -1026,6 +1029,7 @@ function bRound(B) {
     }
   };
   apply('D', D, TD, dh); apply('A', A, TA, ah);
+  if (B.loss) for (const sd of ['A', 'D']) for (const t in K[sd]) B.loss[sd][t] = (B.loss[sd][t] || 0) + K[sd][t];
   for (const sd of ['A', 'D']) for (const t in K[sd]) B.kills[sd] += K[sd][t] * (t === 'tur' ? 15 : (SHIP[t].atk + SHIP[t].hp / 4));
   B.hist.push({r: B.round, t: g.t, ev, K, sh: Math.round(shHit)}); if (B.hist.length > 4) B.hist.shift();
   if (shHit && shield <= 0 && B.sh0 > 0 && !B.shDown) { B.shDown = 1; plog(B.att, `Bataille de ${esc(c.name)} : le bouclier planétaire est tombé !`, 'war'); plog(B.def, `Le bouclier de ${esc(c.name)} est tombé.`, 'war'); }
@@ -1039,7 +1043,20 @@ function bRound(B) {
   if (milPow(RA) < B.pow0 * (1 - thr)) return bEnd(B, 'retreat');
   if (B.round >= BATTLE.maxRounds) return bEnd(B, 'stall');
 }
+// rapport de bataille : forces engagées, pertes, butin ; gardé par chaque empire humain concerné (15 derniers)
+let REP = null;
 function bEnd(B, how) {
+  const g = G(), rep = {id: B.id, t0: B.t0, t: g.t, kind: B.kind || 'p', name: bName(B), loc: B.kind === 'z' ? {k: 'z', id: B.zid} : B.kind === 's' ? {k: 's', id: B.sid} : {k: 'p', id: B.pid},
+    att: B.att, def: B.def, side: [...(B.side || [])], how, rounds: B.round, A0: B.s0 ? B.s0.A : null, D0: B.s0 ? B.s0.D : null, LA: B.loss ? B.loss.A : {}, LD: B.loss ? B.loss.D : {},
+    sh0: B.sh0 || 0, home: B.kind !== 'z' && B.kind !== 's' && !!B.def, loot: null, gain: [], story: []};
+  REP = rep; try { bEnd0(B, how); } finally { REP = null; }
+  for (const fid of new Set([B.att, B.def, ...(B.side || [])])) {
+    const f = fid && F(fid); if (!f || !hum(fid)) continue;
+    (f.reps = f.reps || []).unshift(rep); if (f.reps.length > 15) f.reps.length = 15;
+    if (f.log && f.log[0] && g.t - f.log[0].t < 1) f.log[0].rep = rep.id; // la dernière ligne du journal ouvre le rapport
+  }
+}
+function bEnd0(B, how) {
   if (B.kind === 'z' || B.kind === 's') return bEndOther(B, how);
   const g = G(), p = P(B.pid), o = B.att, victim = B.def, {A} = bPools(B);
   B.end = g.t; B.how = how; B.phase = 'end';
@@ -1065,13 +1082,13 @@ function bEndOther(B, how) {
   for (const q of A) { q.fl.bat = null; q.fl.hold = false; }
   if (B.kind === 's') {
     const s = SY(B.sid), X = B.def;
-    if (how === 'won' && s.sta) { delete s.sta; touchOwnership(); plog(o, `Station de supervision de ${fn(X)} détruite dans ${esc(s.name)} : le système est libre, envoyez-y la vôtre.`, 'good'); plog(X, `Votre station de supervision de ${esc(s.name)} a été détruite par ${fn(o)} !`, 'war'); }
+    if (how === 'won' && s.sta) { if (REP) REP.gain.push(`Station détruite : ${s.name} est libre pour la vôtre.`); delete s.sta; touchOwnership(); plog(o, `Station de supervision de ${fn(X)} détruite dans ${esc(s.name)} : le système est libre, envoyez-y la vôtre.`, 'good'); plog(X, `Votre station de supervision de ${esc(s.name)} a été détruite par ${fn(o)} !`, 'war'); }
     else if (how === 'lost') { plog(o, `Votre flotte est anéantie devant ${nm}.`, 'war'); plog(X, `Votre station de ${esc(s.name)} repousse un assaut de ${fn(o)}.`, 'good'); }
     else if (how !== 'won') { plog(o, `${nm} tient bon. Votre flotte se replie.`, 'war'); plog(X, `Votre station de ${esc(s.name)} repousse un assaut de ${fn(o)}.`, 'good'); }
     for (const q of A) sendHome(q.fl); return;
   }
   const z = Z(B.zid);
-  if (how === 'won') { const [lead, ...rest] = A.map(q => q.fl); for (const fl of rest) { addShips(lead.ships, fl.ships); removeFleet(fl); } if (lead) pveReward(lead, z); return; }
+  if (how === 'won') { if (REP) REP.story = FOUILLE.slice(); const [lead, ...rest] = A.map(q => q.fl); for (const fl of rest) { addShips(lead.ships, fl.ships); removeFleet(fl); } if (lead) pveReward(lead, z); return; }
   if (how === 'lost') plog(o, `Désastre à ${nm} : votre flotte est anéantie.`, 'war');
   else plog(o, `${nm} résiste. Votre flotte se replie avec ses survivants.`, 'war');
   for (const q of A) sendHome(q.fl);
@@ -1112,19 +1129,19 @@ function assaultWon(fl, B) {
   if (X.capital === p.id) {
     // une capitale se pille (une fois toutes les 12 h) ; entre deux pillages, on ne fait que la bombarder
     if (!p.raidT || g.t - p.raidT >= 12 * H) {
-      p.raidT = g.t; for (const k of ['M', 'E', 'C']) { const x = X.res[k] * .12; X.res[k] -= x; f.res[k] += x; }
+      p.raidT = g.t; const lt = {}; for (const k of ['M', 'E', 'C']) { const x = X.res[k] * .12; X.res[k] -= x; f.res[k] += x; lt[k] = Math.round(x); } if (REP) { REP.loot = lt; REP.gain.push('Pillage de la capitale : 12 % de ses stocks.'); }
       if (p.b.def) p.b.def--;
       plog(o, `Raid réussi sur la capitale ${esc(p.name)} : 12 % de ses stocks pillés.`, 'good'); plog(victim, `${fn(o)} pille votre capitale ${esc(p.name)} !`, 'war');
     } else {
       const d = p.pop * .1; p.pop -= d; p.vit = Math.max(0, p.vit - 4);
-      plog(o, `${esc(p.name)} n’a plus rien à piller : la capitale est bombardée.`, 'war'); plog(victim, `${fn(o)} bombarde votre capitale ${esc(p.name)}.`, 'war');
+      if (REP) REP.gain.push('Rien à piller : la capitale a été bombardée (−10 % d’habitants).');       plog(o, `${esc(p.name)} n’a plus rien à piller : la capitale est bombardée.`, 'war'); plog(victim, `${fn(o)} bombarde votre capitale ${esc(p.name)}.`, 'war');
       if (p.pop < .05) { devastate(p, o); }
     }
     sendHome(fl); return;
   }
   setOwner(p, f.id); p.pop *= .5; for (const k in p.b) { p.b[k]--; if (p.b[k] <= 0) delete p.b[k]; }
   p.q = []; p.wq = []; p.pq = null; p.yard = []; p.ships = Object.assign(zero(), fl.ships); removeFleet(fl);
-  plog(o, `${esc(p.name)} est conquise !`, 'good'); plog(victim, `${esc(p.name)} est tombée aux mains de ${fn(f.id)} !`, 'war');
+  if (REP) REP.gain.push(`${p.name} est conquise : elle rejoint votre empire.`);   plog(o, `${esc(p.name)} est conquise !`, 'good'); plog(victim, `${esc(p.name)} est tombée aux mains de ${fn(f.id)} !`, 'war');
   log(`${fn(f.id)} s’empare de ${esc(p.name)}, prise à ${fn(victim)}.`);
   X.att[f.id] = (X.att[f.id] || 0) - 25; stat(f.id, 'conq');
   if (!owned(victim).length) exile(X);

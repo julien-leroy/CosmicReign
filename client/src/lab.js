@@ -68,6 +68,7 @@ function capital() {
 }
 
 const SCENES = [
+  {g: 'Outils', id: 'atelier', n: 'Atelier des modèles', d: 'Orienter et mettre à l’échelle chaque modèle 3D', run: () => { labClear(); const back = L.prev || 'galaxie'; import('./atelier.js').then(m => { if (!document.getElementById('atlcss')) { const c = document.createElement('style'); c.id = 'atlcss'; c.textContent = m.ATELIER_CSS; document.head.appendChild(c); } m.openAtelier(() => run(back)); }); }},
   {g: 'Vues', id: 'galaxie', n: 'Galaxie entière', run: () => { labClear(); closeSite(); if (UI.view !== 'map') goMap(); GX.sel = null; focusOn({k: 's', id: 0}, 900); const R = window.__CRG; if (R) R.focus.t.set(0, 0, 0); renderAll(true); }},
   {g: 'Vues', id: 'capitale', n: 'Capitale développée', d: 'Villes, champs, habitants, lampadaires', run: capital},
   {g: 'Vues', id: 'colonie', n: 'Ma jeune colonie', d: 'Le village de départ', run: () => { labClear(); toPlanet(F('me').capital); }},
@@ -80,7 +81,7 @@ const SCENES = [
 ];
 
 function run(id) {
-  const sc = SCENES.find(s => s.id === id) || SCENES[3];
+  const sc = SCENES.find(s => s.id === id) || SCENES[4]; if (L.scene && L.scene.id !== 'atelier') L.prev = L.scene.id;
   L.scene = sc; L.B = null; L.again = 0; G().speed = L.speed;
   try { sc.run(); } catch (e) { console.error(e); }
   try { history.replaceState(null, '', location.pathname + '?lab=' + sc.id); } catch (e) {}
@@ -134,7 +135,7 @@ setInterval(() => {
   if (!LABF.on || !L.scene) return; status();
   const me = F('me'); for (const k of ['M', 'E', 'C']) me.res[k] = Math.max(me.res[k], 1e6); // l'entretien des grosses flottes ne doit rien casser
   const B = L.B, g = G();
-  if (L.loop && L.scene.bat && B && (B.end || !(g.battles || []).includes(B))) { L.again += .5; if (L.again >= 3) run(L.scene.id); }
+  if (L.loop && !UI.modalOpen && L.scene.bat && B && (B.end || !(g.battles || []).includes(B))) { L.again += .5; if (L.again >= 3) run(L.scene.id); }
 }, 500);
 let lastF = performance.now();
 (function dayLoop(now) { const dt = Math.min(.1, (now - lastF) / 1000); lastF = now; if (L.day) window.__CR_TOFS = (window.__CR_TOFS || 0) + dt * 7; requestAnimationFrame(dayLoop); })(lastF);
