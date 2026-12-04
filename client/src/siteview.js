@@ -127,7 +127,7 @@ function batStep(dt, t) {
   if (!R.bat) {
     if (B.end && (st.G.t - B.end) / (st.G.speed || 1) > 3) return;
     const pos = B.kind === 'z' ? Z(B.zid) : SY(B.sid);
-    R.bat = battleFX({B, L: flatLayout(R.core * .12, R.core), parent: R.scene, geo: shipGeo, cap: CAP, lit: true, center: {x: pos.x, z: pos.z}, flash: flashScreen,
+    R.bat = battleFX({B, L: flatLayout(R.core * .12, R.core, {departMs: 11000, departDist: R.core * 70}), parent: R.scene, geo: shipGeo, cap: CAP, lit: true, center: {x: pos.x, z: pos.z}, flash: flashScreen,
       onDestroy: () => { if (B.kind === 's') destroyMain(); }, onCharge: () => { R.push = {t0: performance.now(), from: R.cam.position.distanceTo(R.ctl.target)}; }});
   }
   R.bat.B = B; if (!R.bat.done) stepFX(R.bat, dt, t, SV.open);

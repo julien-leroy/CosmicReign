@@ -165,7 +165,8 @@ export function stepFX(V, dt, t, active) {
   if (V.endAt) {
     const k = now - V.endAt; V.ts = V.slow ? (k < 1400 ? .35 + .65 * (1 - sstep(0, 400, k)) : .35 + .65 * sstep(1400, 2200, k)) : 1;
     if (k > END.boom) regroup(V, k - END.boom);
-    if (k > END.boom + END.regroup + END.depart) V.done = true;
+    if (k > END.boom + END.regroup + (L.departMs || END.depart)) V.done = true;
+    if (k > END.boom + END.regroup) V.defGone = true; // les défenseurs survivants rendent la main aux vaisseaux de la vue
   }
   // effectifs à l'écran (au plus cap par camp ; chacun peut représenter une escadrille)
   const f = forces(B);
@@ -210,6 +211,7 @@ export function stepFX(V, dt, t, active) {
       const v = tmp2.copy(tmp).sub(s.last); if (v.lengthSq() > 1e-10) s.dir.lerp(v.normalize(), .25).normalize(); s.last.copy(tmp);
       if (L.sphere) _U.copy(tmp).normalize(); else _U.set(0, 1, 0);
       M4.lookAt(_q.copy(tmp).add(s.dir), tmp, _U); Qt.setFromRotationMatrix(M4);
+      if (side === 'D' && V.endAt) s.fade = 1 - clamp((now - V.endAt - END.boom - END.regroup + 1500) / 1500, 0, 1);
       const sc = SIZE[s.k] * (s.fade != null ? s.fade : 1); M4.compose(tmp, Qt, S.set(sc, sc, sc)); m.setMatrixAt(i++, M4);
       // feu des réacteurs pendant l'arrivée et le départ
       if ((s.form || (s.useProg && V.arr < 1) || (s.inT && now - s.inT < 3500)) && s.fade !== 0) V.glow.add(_q.copy(tmp).addScaledVector(s.dir, -L.u * 4 * SIZE[s.k]), L.u * 9 * SIZE[s.k], side === 'A' ? V.cA : V.cD, .9 * (s.fade ?? 1));
@@ -277,11 +279,15 @@ function regroup(V, k) {
       s.slot = V.rally.clone().addScaledVector(V.fF, -row * sp * 1.1).addScaledVector(V.fR, sd * row * sp * .8).addScaledVector(V.fU, (Math.random() - .5) * sp * .4); s.form = new THREE.Vector3().copy(s.p0); });
     if (B.kind === 'z' && B.how === 'won' && surv.length) V.loot = surv.slice(0, Math.min(5, surv.length)).map(s => ({s, o: Math.random()}));
   }
-  const kr = clamp(k / END.regroup, 0, 1), kd = clamp((k - END.regroup) / END.depart, 0, 1), fast = B.how === 'retreat' ? 1.6 : 1;
+  const kr = clamp(k / END.regroup, 0, 1), kd = clamp((k - END.regroup) / (L.departMs || END.depart), 0, 1), fast = B.how === 'retreat' ? 1.6 : 1;
+  // sur la carte, la formation rejoint la vraie flotte (qui a déjà pris la route) puis lui passe la main ;
+  // ailleurs, elle s'éloigne tranquillement, en accélérant peu à peu, avant de disparaître au loin
+  const fol = kd > 0 && V.opts.follow ? V.opts.follow(B) : null;
   for (const s of surv) {
     if (!s.slot) continue;
     s.form.copy(s.p0).lerp(s.slot, ease.io(Math.min(1, kr * fast)));
-    if (kd > 0) { s.form.addScaledVector(V.fF, ease.in2(kd) * L.far * 1.5); s.fade = kd > .75 ? Math.max(0, 1 - (kd - .75) / .25) : 1; }
+    if (kd > 0 && fol) { const c = ease.io(kd); _q.copy(s.slot).sub(V.rally).multiplyScalar(1 - c).add(fol); s.form.lerp(_q, c); s.fade = kd > .8 ? Math.max(.15, 1 - (kd - .8) / .2) : 1; }
+    else if (kd > 0) { s.form.addScaledVector(V.fF, ease.in2(kd) * (L.departDist || L.far * 1.5)); s.fade = kd > .85 ? Math.max(0, 1 - (kd - .85) / .15) : 1; }
   }
   _R.copy(V.fR);
 }

@@ -522,6 +522,8 @@ function planetTex(p) {
   PTEX.set(key, t); return t;
 }
 const orbitR = i => 4.2 + i * 3.1;
+// position d'une planète sur la carte à l'instant t (même orbite que la vue de près), pour que les trajets partent et arrivent sur elle
+export function planetAt(pid, t, out = new THREE.Vector3()) { const p = P(pid), s = SY(p.sys), a = p.ang + t * .02 / (p.orb + 1), r = orbitR(p.orb); return out.set(s.x + Math.cos(a) * r, s.y || 0, s.z + Math.sin(a) * r); }
 function detailFor(s) {
   const g = new THREE.Group(); const planets = [];
   for (const pid of s.planets) {
@@ -795,8 +797,48 @@ function marks() {
 
 // ---------- flottes ----------
 const coneGeo = (() => { const g = new THREE.ConeGeometry(1.6, 4.6, 4); g.rotateX(Math.PI / 2); return g; })();
+// trajet affiché : de la planète de départ à la planète visée (et non d'étoile à étoile), à la vitesse réelle de la flotte
+function routePos(fl, t, out) {
+  const k = clamp(fl.t / fl.T, 0, 1), hp = fl.home != null ? P(fl.home) : null, hs = hp ? SY(hp.sys) : null;
+  const A = hs && Math.abs(fl.sx - hs.x) < .5 && Math.abs(fl.sz - hs.z) < .5 ? planetAt(fl.home, t, _ra) : _ra.set(fl.sx, fl.sy || 0, fl.sz);
+  const tp = fl.tk === 'p' ? P(fl.tid) : null, ts = tp ? SY(tp.sys) : null;
+  const B = ts && Math.abs(fl.ex - ts.x) < .5 && Math.abs(fl.ez - ts.z) < .5 ? planetAt(fl.tid, t, _rb) : _rb.set(fl.ex, fl.ey || 0, fl.ez);
+  out.copy(A).lerp(B, k); out.y += 3 * clamp(Math.min(k, 1 - k) * 14, 0, 1);
+  if (fl.hold && !fl.bat) { const a = t * .35 + fl.id; out.x += Math.cos(a) * 3; out.z += Math.sin(a) * 3; } // en position : la flotte tourne sur place
+  return out;
+}
+const _ra = new THREE.Vector3(), _rb = new THREE.Vector3(), _rp = new THREE.Vector3(), _rq = new THREE.Vector3();
+// vaisseaux garés en orbite autour des planètes (vus de près) : quelques silhouettes par planète, orbites et sens variés
+const PARK_CAP = 260, parkGeo = coneGeoSmall();
+function coneGeoSmall() { const g = new THREE.ConeGeometry(.22, .7, 4); g.rotateX(Math.PI / 2); return g; }
+const hash = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+function parkDef(pid, j) {
+  const key = pid * 16 + j; let d = R.parkDef.get(key); if (d) return d;
+  const h = i => hash(key * 7 + i), n = new THREE.Vector3(h(1) - .5, 1.2 + h(2), h(3) - .5); if (h(4) < .35) n.set(h(5) - .5, h(6) - .5, h(7) - .5); n.normalize();
+  const u = new THREE.Vector3(1, 0, 0).cross(n); if (u.lengthSq() < .01) u.set(0, 0, 1).cross(n); u.normalize();
+  d = {u, w: n.clone().cross(u), r: planetR(P(pid)) + .9 + h(8) * 1.6, om: (.25 + h(9) * .4) * (h(10) < .5 ? -1 : 1), ph: h(11) * 6.283}; R.parkDef.set(key, d); return d;
+}
+function parked(t) {
+  if (!R.parkM) { R.parkM = new THREE.InstancedMesh(parkGeo, new THREE.MeshBasicMaterial({color: '#ffffff', transparent: true}), PARK_CAP); R.parkM.frustumCulled = false; R.parkM.count = 0; R.parkM.setColorAt(0, new THREE.Color('#ffffff')); R.scene.add(R.parkM); R.parkDef = new Map(); } // couleur par vaisseau : l'attribut doit exister dès le premier rendu
+  const G = st.G, k = R.detailK || 0, M = new THREE.Matrix4(), Qt = new THREE.Quaternion(), S = new THREE.Vector3(1, 1, 1), c = new THREE.Color(); let i = 0;
+  R.parked = new Map();
+  if (k > .02) for (const [, d] of R.detail) for (const q of d.planets) {
+    const p = q.p; if (!p.owner || !(p.owner === 'me' || rel('me', p.owner) === 'alliance')) continue;
+    const n = Math.min(6, Math.ceil(MILK.concat(['son', 'col']).reduce((a, x) => a + (p.ships[x] || 0), 0) / 4)); if (!n) continue;
+    const base = planetAt(p.id, t, _rp), list = []; c.set(F(p.owner).color);
+    for (let j = 0; j < n && i < PARK_CAP; j++) {
+      const D = parkDef(p.id, j), a = D.ph + D.om * t, pos = base.clone().addScaledVector(D.u, Math.cos(a) * D.r).addScaledVector(D.w, Math.sin(a) * D.r);
+      const dir = D.u.clone().multiplyScalar(-Math.sin(a) * Math.sign(D.om)).addScaledVector(D.w, Math.cos(a) * Math.sign(D.om));
+      M.lookAt(_rq.copy(pos).add(dir), pos, D.w.clone().cross(D.u)); Qt.setFromRotationMatrix(M); M.compose(pos, Qt, S); R.parkM.setMatrixAt(i, M); R.parkM.setColorAt(i, c); i++;
+      list.push({pos, dir});
+    }
+    R.parked.set(p.id, list);
+  }
+  R.parkM.count = i; R.parkM.instanceMatrix.needsUpdate = true; if (R.parkM.instanceColor) R.parkM.instanceColor.needsUpdate = true; R.parkM.material.opacity = k;
+}
 function fleets() {
-  const G = st.G, seen = new Set(), segs = [], cols = [], tmp = new THREE.Vector3();
+  const G = st.G, seen = new Set(), segs = [], cols = [], now = performance.now(), t = now / 1000;
+  parked(t);
   for (const fl of G.fleets) {
     if (!fleetVisible('me', fl)) continue; // brouillard : hors de nos zones de supervision, on ne voit rien
     seen.add(fl.id);
@@ -809,14 +851,25 @@ function fleets() {
         m = new THREE.Group(); for (let i = 0; i < 3; i++) { const o = R.gxm.pirate.clone(true); o.position.set((i - 1) * 2.2, 0, -Math.abs(i - 1) * 2); m.add(o); } m.material = {dispose() {}};
       } else m = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({color: F(fl.owner).color}));
       R.fleetG.add(m); R.fleets.set(fl.id, m);
+      // elle vient de décoller : elle part de l'un des vaisseaux garés autour de sa planète, sans apparaître d'un coup
+      const pk = fl.home != null && fl.t / fl.T < .05 && R.parked && R.parked.get(fl.home);
+      if (pk && pk.length) { const o = pk[Math.floor(Math.random() * pk.length)]; m.userData.sp = {p: o.pos.clone(), t0: now}; m.userData.dir = o.dir.clone(); }
     }
-    const regroup = fl.batEnd && (G.t - fl.batEnd) / (G.speed || 1) < 8; // la scène de bataille joue encore le regroupement et le départ
-    m.visible = !fl.bat && !regroup; if (fl.bat || regroup) continue; // en bataille : la scène de bataille montre ses vaisseaux
-    const p = fleetPos(fl); m.position.set(p.x, p.y + 3, p.z); tmp.set(fl.ex, fl.ey + 3, fl.ez); if (tmp.distanceToSquared(m.position) > .01) m.lookAt(tmp);
+    // pendant l'épilogue de sa bataille, ce sont les vaisseaux de la scène qui la montrent ; elle reprend la main ensuite
+    const V = fl.lastBat != null && BV.get(fl.lastBat), handing = V && !V.done && (G.t - (fl.batEnd || 0)) / (G.speed || 1) < 20;
+    m.visible = !fl.bat && !handing; if (fl.bat || handing) continue;
+    const p = routePos(fl, t, _rp), sp = m.userData.sp;
+    // de près, les flottes reprennent une taille de vaisseau (de loin, elles restent bien visibles)
+    const zk = clamp(R.cam.position.distanceTo(R.ctl.target) / 140, .22, 1);
+    if (sp) { const w = clamp((now - sp.t0) / 3500, 0, 1), e = w * w * (3 - 2 * w); p.lerpVectors(sp.p, p.clone(), e); m.scale.setScalar((.3 + .7 * e) * zk); if (w >= 1) m.userData.sp = null; } else m.scale.setScalar(zk);
+    // le nez suit la trajectoire réelle (virages doux)
+    const last = m.userData.last || (m.userData.last = p.clone()), mv = _rq.copy(p).sub(last), dir = m.userData.dir || (m.userData.dir = new THREE.Vector3(fl.ex - fl.sx, 0, fl.ez - fl.sz).normalize());
+    if (mv.lengthSq() > 1e-8) dir.lerp(mv.normalize(), .15).normalize(); last.copy(p);
+    m.position.copy(p); if (dir.lengthSq() > .5) m.lookAt(_rq.copy(p).add(dir));
     const hostile = fl.owner !== 'me' && fl.tk === 'p' && P(fl.tid).owner === 'me' && (fl.mis === 'atk' || fl.mis === 'missile' || fl.mis === 'pill');
     if (fl.owner === 'me' || hostile) {
-      const c = new THREE.Color(hostile ? '#ff4d5a' : F('me').color);
-      segs.push(p.x, p.y + 3, p.z, fl.ex, fl.ey + 3, fl.ez); cols.push(c.r, c.g, c.b, c.r * .3, c.g * .3, c.b * .3);
+      const c = new THREE.Color(hostile ? '#ff4d5a' : F('me').color), e = fl.tk === 'p' ? planetAt(fl.tid, t, _rb) : _rb.set(fl.ex, fl.ey || 0, fl.ez);
+      segs.push(p.x, p.y, p.z, e.x, e.y + .5, e.z); cols.push(c.r, c.g, c.b, c.r * .3, c.g * .3, c.b * .3);
     }
   }
   for (const [id, m] of R.fleets) if (!seen.has(id)) { R.fleetG.remove(m); m.material.dispose(); R.fleets.delete(id); }
@@ -885,7 +938,9 @@ function battleScene(dt) {
     const c = battleCenter(B);
     if (!V) {
       const core = B.kind === 's' ? .9 : B.kind === 'z' ? 1.6 : 1.4;
-      V = battleFX({B, L: flatLayout(core * .15, core), parent: R.scene, geo: shipGeoB, cap: BCAP, center: {x: c.x, z: c.z}, flash: flashScreen,
+      const cx = c.clone();
+      V = battleFX({B, L: flatLayout(core * .15, core, {departMs: 3200}), parent: R.scene, geo: shipGeoB, cap: BCAP, center: {x: c.x, z: c.z}, flash: flashScreen,
+        follow: BB => { const fl = st.G.fleets.find(x => x.lastBat === BB.id && x.owner === BB.att) || st.G.fleets.find(x => x.lastBat === BB.id); return fl ? routePos(fl, performance.now() / 1000, new THREE.Vector3()).sub(cx) : null; },
         onCharge: () => { if (GX.sel && !R.focus) focusOn(GX.sel, Math.max(18, camDist() * .8)); }});
       BV.set(B.id, V);
     }

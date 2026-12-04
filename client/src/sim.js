@@ -1069,7 +1069,7 @@ function bEnd0(B, how) {
   if (B.kind === 'z' || B.kind === 's') return bEndOther(B, how);
   const g = G(), p = P(B.pid), o = B.att, victim = B.def, {A} = bPools(B);
   B.end = g.t; B.how = how; B.phase = 'end';
-  for (const q of A) { q.fl.bat = null; q.fl.hold = false; q.fl.batEnd = g.t; }
+  for (const q of A) { q.fl.bat = null; q.fl.hold = false; q.fl.batEnd = g.t; q.fl.lastBat = B.id; }
   if (B.round > 0 && p.owner === victim) warDamage(p, B.pow0 * atkM(F(o)), B.dp0, victim, B.tur0 - (p.tur || 0));
   if (how === 'won') {
     const [lead, ...rest] = A.map(q => q.fl); if (!lead) return;
@@ -1088,7 +1088,7 @@ const FOUILLE = ['Vos sondes balaient les épaves à la recherche de soutes inta
 function bEndOther(B, how) {
   const g = G(), o = B.att, {A} = bPools(B), nm = esc(bName(B));
   B.end = g.t; B.how = how; B.phase = 'end';
-  for (const q of A) { q.fl.bat = null; q.fl.hold = false; q.fl.batEnd = g.t; }
+  for (const q of A) { q.fl.bat = null; q.fl.hold = false; q.fl.batEnd = g.t; q.fl.lastBat = B.id; }
   if (B.kind === 's') {
     const s = SY(B.sid), X = B.def;
     if (how === 'won' && s.sta) { if (REP) REP.gain.push(`Station détruite : ${s.name} est libre pour la vôtre.`); delete s.sta; touchOwnership(); plog(o, `Station de supervision de ${fn(X)} détruite dans ${esc(s.name)} : le système est libre, envoyez-y la vôtre.`, 'good'); plog(X, `Votre station de supervision de ${esc(s.name)} a été détruite par ${fn(o)} !`, 'war'); }

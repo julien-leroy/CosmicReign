@@ -2,7 +2,7 @@
 // play.html?lab (ou ?lab=z3 pour ouvrir directement une scène). Rien n'est sauvegardé.
 import {st, F, P, SY, Z, zero, shipCount, LABF, generate, newFaction, startCandidates, touchOwnership, popMax} from './state.js';
 import {ZT, PCOLORS, BATTLE, BLD, TUR} from './data.js';
-import {presim, joinPlayer, labBattle, labClear, zoneMult, GOALS, step} from './sim.js';
+import {presim, joinPlayer, labBattle, labClear, zoneMult, GOALS, step, dispatch} from './sim.js';
 import {buildGalaxy, setGalaxyVisible, focusOn, GX} from './galaxy.js';
 import {UI, goPlanet, goMap, renderAll, showReport} from './ui.js';
 import {openSite, closeSite, SV, FAKE} from './siteview.js';
@@ -94,12 +94,28 @@ function incoming() {
   g.fleets.push(fl); L.watch = fl.id; L.B = null;
   toMap({k: 's', id: s.id}, 330);
 }
+// une flotte quitte la capitale (au bout de quelques secondes, pour voir les vaisseaux au repos d'abord)
+const neighbour = () => { const g = G(), s = SY(myCap().sys); return g.systems.filter(x => x.id !== s.id).sort((a, b) => Math.hypot(a.x - s.x, a.z - s.z) - Math.hypot(b.x - s.x, b.z - s.z))[0]; };
+function departScene(view) {
+  labClear(); const p = myCap(); Object.assign(p.ships, zero(), {chs: 8, fre: 4, cro: 2});
+  if (view === 'map') toMap({k: 'p', id: p.id}, 34); else toPlanet(p.id);
+  L.pending = {at: performance.now() + (view === 'map' ? 4500 : 6000), fn: () => { const e = dispatch('me', 'launch', {from: p.id, tk: 's', tid: neighbour().id, mis: 'pos', ships: {chs: 5, fre: 3, cro: 1}}); const fl = G().fleets[G().fleets.length - 1]; if (!e && fl) { fl.lab = 1; if (view === 'map') GX.sel = {k: 'f', id: fl.id}; } }};
+}
+// une flotte rentre à la capitale depuis un système voisin
+function returnScene() {
+  labClear(); const g = G(), p = myCap(), s = SY(p.sys), n = neighbour(); Object.assign(p.ships, zero(), {chs: 3});
+  g.fleets.push({id: g.nid++, owner: 'me', ships: Object.assign(zero(), {chs: 5, fre: 3, cro: 1}), home: p.id, mis: 'move', tk: 'p', tid: p.id, sx: n.x, sy: n.y || 0, sz: n.z, ex: s.x, ey: s.y || 0, ez: s.z, t: 0, T: 8 * g.speed, lab: 1});
+  toPlanet(p.id);
+}
 const SCENES = [
   {g: 'Outils', id: 'atelier', n: 'Atelier des modèles', d: 'Orienter et mettre à l’échelle chaque modèle 3D', run: () => { labClear(); const back = L.prev || 'galaxie'; import('./atelier.js').then(m => { if (!document.getElementById('atlcss')) { const c = document.createElement('style'); c.id = 'atlcss'; c.textContent = m.ATELIER_CSS; document.head.appendChild(c); } m.openAtelier(() => run(back)); }); }},
   {g: 'Vues', id: 'galaxie', n: 'Galaxie entière', run: () => { labClear(); closeSite(); if (UI.view !== 'map') goMap(); GX.sel = null; focusOn({k: 's', id: 0}, 900); const R = window.__CRG; if (R) R.focus.t.set(0, 0, 0); renderAll(true); }},
   {g: 'Vues', id: 'capitale', n: 'Capitale développée', d: 'Villes, champs, habitants, lampadaires', run: capital},
   {g: 'Vues', id: 'colonie', n: 'Ma jeune colonie', d: 'Le village de départ', run: () => { labClear(); toPlanet(F('me').capital); }},
   {g: 'Vues', id: 'repos', n: 'Flotte au repos', d: 'Vos vaisseaux en attente autour de la capitale : orbites, atterrissages, décollages', run: () => { labClear(); const p = myCap(); Object.assign(p.ships, zero(), {chs: 6, fre: 4, cro: 2, cui: 1}); toPlanet(p.id); }},
+  {g: 'Flottes en mouvement', id: 'depart-pl', n: 'Départ, vue planète', d: 'Une partie de la flotte au repos part vers un système voisin', run: () => departScene('planet')},
+  {g: 'Flottes en mouvement', id: 'depart-gx', n: 'Départ, sur la carte', d: 'La flotte décolle de son orbite et prend sa route à sa vraie vitesse', run: () => departScene('map')},
+  {g: 'Flottes en mouvement', id: 'retour', n: 'Retour d’une flotte, vue planète', d: 'Une flotte rentre : ses vaisseaux arrivent de loin et se mettent en orbite', run: returnScene},
   {g: 'Vues', id: 'ville', n: 'Grande ville', d: 'Votre capitale très développée : tous les bâtiments haut niveau, pleine de monde', run: () => { labClear(); develop(12); toPlanet(F('me').capital); }},
   {g: 'Vues', id: 'ville-moy', n: 'Ville moyenne', d: 'Votre capitale à mi-parcours', run: () => { labClear(); develop(5); toPlanet(F('me').capital); }},
   {g: 'Défense de votre planète', id: 'detect', n: 'Une flotte ennemie approche', d: 'Elle part hors de votre zone de surveillance : regardez-la apparaître en y entrant, puis attaquer', bat: 1, run: incoming},
@@ -118,7 +134,7 @@ const SCENES = [
 
 function run(id) {
   const sc = SCENES.find(s => s.id === id) || SCENES[4]; if (L.scene && L.scene.id !== 'atelier') L.prev = L.scene.id;
-  L.scene = sc; L.B = null; L.again = 0; L.watch = null; L.reinf = 0; G().speed = L.speed;
+  L.scene = sc; L.B = null; L.again = 0; L.watch = null; L.reinf = 0; L.pending = null; G().speed = L.speed;
   try { sc.run(); } catch (e) { console.error(e); }
   try { history.replaceState(null, '', location.pathname + '?lab=' + sc.id); } catch (e) {}
   panel();
@@ -172,6 +188,7 @@ setInterval(() => {
   if (!LABF.on || !L.scene) return; status();
   const me = F('me'); for (const k of ['M', 'E', 'C']) me.res[k] = Math.max(me.res[k], 1e6); // l'entretien des grosses flottes ne doit rien casser
   const B = L.B, g = G();
+  if (L.pending && performance.now() > L.pending.at) { const f = L.pending.fn; L.pending = null; f(); }
   if (L.reinf === 1 && B && B.round >= 2 && !B.end) { L.reinf = 2; labBattle('me', 'p', B.pid, {chs: 20, fre: 8, cro: 3}); }
   if (L.watch != null) { const fl = g.fleets.find(f => f.id === L.watch); if (fl && fl.bat) { L.B = (g.battles || []).find(x => x.id === fl.bat) || null; if (L.B) L.B.lab = 1; L.watch = null; } else if (!fl && !L.B) { const bb = (g.battles || []).find(x => x.pid === F('me').capital && !x.end); if (bb) { L.B = bb; bb.lab = 1; } } }
   if (L.loop && !UI.modalOpen && L.scene.bat && B && (B.end || !(g.battles || []).includes(B))) { L.again += .5; if (L.again >= 10) run(L.scene.id); } // on laisse l'épilogue se jouer

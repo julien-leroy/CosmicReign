@@ -1329,6 +1329,64 @@ function landPads(p) {
   }
   R.pads = {sig: R.sig, list}; return list;
 }
+// les vaisseaux affichés restent les mêmes : quand une flotte part, ce sont eux qui se regroupent et s'en vont ;
+// quand une flotte arrive, ses vaisseaux viennent de loin ; les nouveaux vaisseaux sortent du chantier spatial
+function idleFleet(p, t) {
+  const g = st.G, col = p.owner ? F(p.owner).color : '#ccc', ships = () => R.orbit.children.filter(o => o.userData.ship);
+  if (R.kPid !== p.id) { for (const o of ships()) R.orbit.remove(o); R.kPid = p.id; R.kInit = false; R.seenFl = new Set(g.fleets.map(f => f.id)); R.inbound = new Map(); R.lastIn = null; }
+  const sysDir = (fx, fz) => { const s0 = SY(p.sys), v = new THREE.Vector3(fx - s0.x, 0, fz - s0.z); if (v.lengthSq() < .01) v.set(Math.random() - .5, 0, Math.random() - .5); return v.normalize().add(new THREE.Vector3(0, .18, 0)).normalize(); };
+  // départs : une flotte vient de quitter cette planète
+  for (const fl of g.fleets) {
+    if (R.seenFl.has(fl.id)) continue; R.seenFl.add(fl.id);
+    if (fl.home !== p.id || fl.owner !== p.owner || fl.t / fl.T > .1 || fl.mis === 'missile') continue;
+    const dir = sysDir(fl.ex, fl.ez); let n = 0;
+    for (const k of SK) { const want = Math.min(fl.ships[k] || 0, 6); const pool = ships().filter(o => o.userData.kind === k && !o.userData.gone).sort((a, b) => (a.userData.fly && a.userData.fly.mode === 'land') - (b.userData.fly && b.userData.fly.mode === 'land'));
+      for (let i = 0; i < want && n < 10; i++) { let o = pool[i]; if (!o) { o = newShip(k, col); placeNear(o); } depart(o, dir, n++, t); } }
+    R.lastOut = t;
+  }
+  // arrivées : on retient la direction des flottes qui approchent ; à leur arrivée, les nouveaux vaisseaux viennent de là
+  for (const fl of g.fleets) if (fl.tk === 'p' && fl.tid === p.id && fl.owner === p.owner && !fl.bat) R.inbound.set(fl.id, {dir: sysDir(fl.sx, fl.sz), t});
+  for (const [id, v] of R.inbound) if (!g.fleets.some(f => f.id === id)) { R.inbound.delete(id); R.lastIn = {dir: v.dir, t}; }
+  // effectifs à l'écran (au plus 8 par type)
+  for (const k of SK) {
+    const want = Math.min(p.ships[k] || 0, 8), have = ships().filter(o => o.userData.kind === k && !o.userData.gone);
+    for (let i = have.length; i < want; i++) { const o = newShip(k, col);
+      if (!R.kInit) continue; // à l'ouverture de la vue, ils sont déjà là
+      if (R.lastIn && t - R.lastIn.t < 4) arrive(o, R.lastIn.dir, i, t); else if (R.station && !(R.lastOut && t - R.lastOut < 4)) fromYard(o, t); else o.userData.fi = t; }
+    for (let i = want; i < have.length; i++) { have[i].userData.gone = 1; have[i].userData.fadeOut = t; } // perdus ou partis sans être vus : ils s'effacent
+  }
+  R.kInit = true;
+  const hide = !!battleFor('p', p.id) || (R.pbat && !R.pbat.defGone);
+  for (const o of ships()) {
+    if (o.userData.done || (o.userData.fadeOut && t - o.userData.fadeOut > 1.2)) { R.orbit.remove(o); continue; }
+    if (hide && !o.userData.dep) { o.visible = false; o.userData.hid = 1; continue; }
+    if (o.userData.hid) { o.userData.hid = 0; o.userData.fi = t; } // la bataille finie, les défenseurs reprennent leur ronde
+    o.visible = true; idleShip(p, o, t);
+  }
+}
+function newShip(k, col) { const m = model(k, col) || new THREE.Mesh(shipGeo, new THREE.MeshBasicMaterial({color: col})); m.userData.ship = 1; m.userData.kind = k; R.orbit.add(m); return m; }
+function placeNear(o) { const O = orbitDef(); orbP(O, performance.now() / 1000, o.position); }
+// départ : décollage si besoin, regroupement en V à l'écart, puis route au loin, en accélérant doucement
+function depart(o, dir, i, t) {
+  o.userData.gone = 1; o.userData.dep = 1;
+  const up = new THREE.Vector3(0, 1, 0), side = new THREE.Vector3().crossVectors(dir, up).normalize(), row = Math.ceil(i / 2), sd = i % 2 ? 1 : -1;
+  const slot = dir.clone().multiplyScalar(8.2).addScaledVector(up, 1.4).addScaledVector(dir, -row * .75).addScaledVector(side, sd * row * .6);
+  const S = o.userData.fly || (o.userData.fly = {vel: new THREE.Vector3(), last: o.position.clone(), dir: dir.clone()});
+  const go = () => { S.leg = {p0: o.position.clone(), v0: S.vel.clone(), p1: slot, v1: dir.clone().multiplyScalar(.5), T: 4.5 + Math.random() * .8, t0: performance.now() / 1000, then: () => { S.mode = 'cruise'; S.c0 = performance.now() / 1000; S.cp = slot.clone(); S.cd = dir.clone(); }}; S.mode = 'leg'; };
+  if (S.mode === 'land' && S.pad) { const pad = S.pad; S.leg = {p0: o.position.clone(), v0: pad.up.clone().multiplyScalar(.05), p1: pad.p.clone().addScaledVector(pad.up, .8), v1: pad.up.clone().multiplyScalar(.5), T: 2.4, t0: t, then: () => { pad.busy = null; S.pad = null; go(); }}; S.mode = 'leg'; }
+  else go();
+}
+// arrivée : depuis le lointain, dans la direction d'où vient la flotte, jusqu'à une orbite
+function arrive(o, dir, i, t) {
+  const O = orbitDef(), T = 9 + Math.random() * 3, far = dir.clone().multiplyScalar(70 + i * 3).add(new THREE.Vector3((Math.random() - .5) * 4, (Math.random() - .5) * 2, (Math.random() - .5) * 4));
+  o.position.copy(far); const S = o.userData.fly = {vel: dir.clone().multiplyScalar(-14), last: far.clone(), dir: dir.clone().negate()};
+  S.leg = {p0: far, v0: dir.clone().multiplyScalar(-14), p1: orbP(O, t + T, new THREE.Vector3()), v1: orbV(O, t + T, new THREE.Vector3()), T, t0: t, then: () => { S.mode = 'orbit'; S.O = O; S.until = performance.now() / 1000 + 10 + Math.random() * 20; }}; S.mode = 'leg';
+}
+// vaisseau tout juste construit : il quitte le chantier spatial et gagne son orbite
+function fromYard(o, t) {
+  const O = orbitDef(), T = 6, p0 = R.station.position.clone(); o.position.copy(p0); const S = o.userData.fly = {vel: new THREE.Vector3(), last: p0.clone(), dir: new THREE.Vector3(0, 0, 1)};
+  S.leg = {p0, v0: p0.clone().normalize().multiplyScalar(.6), p1: orbP(O, t + T, new THREE.Vector3()), v1: orbV(O, t + T, new THREE.Vector3()), T, t0: t, then: () => { S.mode = 'orbit'; S.O = O; S.until = performance.now() / 1000 + 10 + Math.random() * 20; }}; S.mode = 'leg';
+}
 function idleShip(p, o, t) {
   let S = o.userData.fly;
   const startLeg = (p1, v1, T, then) => { S.leg = {p0: o.position.clone(), v0: S.vel.clone(), p1, v1, T, t0: t, then}; S.mode = 'leg'; };
@@ -1351,6 +1409,9 @@ function idleShip(p, o, t) {
     const L = S.leg, k = Math.min(1, (t - L.t0) / L.T);
     _hq.copy(o.position); hermite(L, k, o.position); S.vel.copy(o.position).sub(_hq).divideScalar(Math.max(1 / 240, t - (S.lt || t - 1 / 60)));
     if (k >= 1) L.then();
+  } else if (S.mode === 'cruise') { // en route au loin : vitesse qui monte doucement, longtemps visible avant de disparaître
+    const c = t - S.c0; o.position.copy(S.cp).addScaledVector(S.cd, .5 * c + .22 * c * c); S.vel.copy(S.cd).multiplyScalar(.5 + .44 * c);
+    if (c > 38) o.userData.done = 1;
   } else if (S.mode === 'land') {
     o.position.copy(S.pad.p);
     if (t > S.until) { const pad = S.pad; S.vel.copy(pad.up).multiplyScalar(.05); startLeg(pad.p.clone().addScaledVector(pad.up, .8), pad.up.clone().multiplyScalar(.5), 2.6, () => { pad.busy = null; S.pad = null; toOrbit(6 + Math.random() * 3); }); }
@@ -1361,7 +1422,8 @@ function idleShip(p, o, t) {
   if (S.mode !== 'land' && mv.lengthSq() > 1e-9) { mv.addScaledVector(up, -mv.dot(up) * (S.mode === 'leg' && S.pad ? .9 : 0)); if (mv.lengthSq() > 1e-9) S.dir.lerp(mv.normalize(), .12).normalize(); }
   _hq.copy(o.position).add(S.dir); _hm.lookAt(_hq, o.position, up); o.quaternion.setFromRotationMatrix(_hm);
   // posés près des maisons, les vaisseaux rapetissent (à l'échelle de la colonie)
-  const alt = o.position.length() - RP; o.scale.setScalar(.4 + .6 * clamp(alt / 1.4, 0, 1));
+  const alt = o.position.length() - RP, fi = o.userData.fi != null ? clamp((t - o.userData.fi) / 1.5, 0, 1) : 1, fo = o.userData.fadeOut ? clamp(1 - (t - o.userData.fadeOut) / 1.2, 0, 1) : 1;
+  o.scale.setScalar((.4 + .6 * clamp(alt / 1.4, 0, 1)) * fi * fo);
 }
 // ---------- bataille vue depuis la planète : assaillants en orbite au-dessus de la ville, défenseurs plus bas,
 // tourelles qui tirent vers le ciel, bouclier qui encaisse, explosions (rejoué depuis les manches calculées)
@@ -1373,7 +1435,7 @@ function battlePlanet(p, dt, t) {
   if (!B) return;
   if (!R.pbat) {
     if (B.end && (g.t - B.end) / (g.speed || 1) > 3) return; // fin déjà ancienne
-    const c = V3(siteOf(p)), {E, N} = tangent(siteOf(p)), Lp = sphereLayout(RP, c, V3(E), V3(N), {onGround: (q, k) => smoke(q.clone(), Math.min(1.4, k * .55))});
+    const c = V3(siteOf(p)), {E, N} = tangent(siteOf(p)), Lp = sphereLayout(RP, c, V3(E), V3(N), {onGround: (q, k) => smoke(q.clone(), Math.min(1.4, k * .55)), departMs: 18000, departDist: 90});
     const cs = SY(p.sys); R.pbat = battleFX({B, L: Lp, parent: R.scene, geo: pShipGeo, cap: PBC, center: {x: cs.x, z: cs.z}, flash: flashScreen});
     // direction d'arrivée : on la ramène dans le plan tangent au-dessus de la ville
     if (B.hx != null) R.pbat.a0 = Math.atan2(B.hz - cs.z, B.hx - cs.x);
@@ -1431,12 +1493,7 @@ export function renderPlanet(dt) {
   for (const k in R.deps) { const D = R.deps[k], hv = PV.hover && PV.hover.k === 'dep' && PV.hover.s === +k; D.userData.beam.material.opacity = (hv ? .45 : .2) * clamp((R.cam.position.length() - RP - 1) / 8, .15, 1); const h = D.userData.halo; h.material.opacity = (hv ? .75 : .3) + .1 * Math.sin(t * 3); }
   // orbite : station et vaisseaux
   if (R.station) { const a = t * .05; R.station.position.set(Math.sin(a) * 9, 2.5 + Math.sin(a * .7), Math.cos(a) * 9); R.station.lookAt(0, 0, 0); R.station.rotateZ(t * .2); }
-  const want = SK.reduce((a, k) => a + Math.min(p.ships[k] || 0, 8), 0);
-  const kinds = []; for (const k of SK) for (let n = 0; n < Math.min(p.ships[k] || 0, 8); n++) kinds.push(k);
-  const kSig = kinds.join(); if (R.kSig !== kSig) { R.kSig = kSig; for (const o of R.orbit.children.filter(o => o.userData.ship)) R.orbit.remove(o); }
-  while (R.orbit.children.filter(o => o.userData.ship).length < want) { const kind = kinds[R.orbit.children.filter(o => o.userData.ship).length], col = p.owner ? F(p.owner).color : '#ccc'; const m = model(kind, col) || new THREE.Mesh(shipGeo, new THREE.MeshBasicMaterial({color: col})); m.userData.ship = 1 + R.orbit.children.length; R.orbit.add(m); }
-  { const inBattle = !!battleFor('p', p.id); let si = 0; // pendant une bataille, ce sont les vaisseaux de la scène de bataille qui défendent
-    for (const o of R.orbit.children) { if (!o.userData.ship) continue; if (si >= want || inBattle) { o.visible = false; si++; continue; } o.visible = true; idleShip(p, o, t); si++; } }
+  idleFleet(p, t);
   // bouclier
   const ms = maxShield(p); R.shield.visible = ms > 0 && p.shield > 0; if (R.shield.visible) { R.shieldMat.uniforms.k.value = .35 + .5 * p.shield / ms; R.shieldMat.uniforms.t.value = t; }
   // éclats de minage

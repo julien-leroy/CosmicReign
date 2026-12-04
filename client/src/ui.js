@@ -681,7 +681,7 @@ function watchEvents() {
   seen.reps = seen.reps || new Set(); const firstR = !seen.repInit; seen.repInit = true;
   for (const r of me.reps || []) { if (seen.reps.has(r.id)) continue; seen.reps.add(r.id); if (firstR) continue;
     const v = repView(r); sfx(v.good ? 'goal' : 'war', 1200);
-    if (watching(r.loc)) setTimeout(() => showReport(r.id), 7200); else // on laisse d'abord se jouer l'épilogue (regroupement, départ)
+    if (watching(r.loc)) setTimeout(() => showReport(r.id), 9000); else // on laisse d'abord se jouer l'épilogue (regroupement, départ)
       toast(`${v.title}. Le rapport est dans Flottes et dans les messages.`); }
   for (const l of me.log || []) {
     if (seen.ids.has(l.id)) continue; seen.ids.add(l.id);
